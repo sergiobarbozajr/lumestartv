@@ -21,6 +21,8 @@ class Meta(
     var trailer: String? = null,
     /** Nome em português (pt-BR) dado pelo TMDB; vazio quando não há. */
     var name: String = "",
+    /** Serviços de assinatura no Brasil (TMDB watch providers); null = ainda não buscado, "" = nenhum. */
+    var prov: String? = null,
 ) {
     fun posterUrl(w: Int = 342) = if (poster.isBlank()) "" else "https://image.tmdb.org/t/p/w$w$poster"
     fun backdropUrl(w: Int = 1280) = if (backdrop.isBlank()) "" else "https://image.tmdb.org/t/p/w$w$backdrop"
@@ -60,7 +62,7 @@ object Tmdb {
             try {
                 if (file.exists()) {
                     val o = JSONObject(file.readText())
-                    o.keys().forEach { k -> val m = o.getJSONObject(k); cache[k] = Meta(m.optInt("i"), m.optBoolean("tv"), m.optString("p"), m.optString("b"), m.optString("o"), m.optDouble("v", 0.0), m.optInt("y"), m.optString("g"), m.optString("c"), m.optInt("r"), m.optString("k"), if (m.has("t")) m.optString("t") else null, m.optString("n")) }
+                    o.keys().forEach { k -> val m = o.getJSONObject(k); cache[k] = Meta(m.optInt("i"), m.optBoolean("tv"), m.optString("p"), m.optString("b"), m.optString("o"), m.optDouble("v", 0.0), m.optInt("y"), m.optString("g"), m.optString("c"), m.optInt("r"), m.optString("k"), if (m.has("t")) m.optString("t") else null, m.optString("n"), if (m.has("sv")) m.optString("sv") else null) }
                     main.post { rev++ }
                 }
             } catch (e: Exception) {}
@@ -155,6 +157,48 @@ object Tmdb {
         } finally { pending.remove(k) }
     }
 
+    /** Nome do serviço no TMDB -> nome usado no app (o mesmo dos cartões da aba Streaming). */
+    private fun servico(n: String): String? {
+        val x = norm(n)
+        return when {
+            "netflix" in x -> "Netflix"
+            "amazon" in x || "prime video" in x -> "Prime Video"
+            "disney" in x -> "Disney+"
+            x == "max" || "hbo" in x -> "Max"
+            "globoplay" in x -> "Globoplay"
+            "apple tv" in x -> "Apple TV"
+            "paramount" in x -> "Paramount+"
+            "star plus" in x || x == "star+" -> "Star+"
+            "crunchyroll" in x -> "Crunchyroll"
+            "pluto" in x -> "Pluto TV"
+            "discovery" in x -> "Discovery+"
+            "universal" in x -> "Universal+"
+            else -> null
+        }
+    }
+    private val provPend = ConcurrentHashMap.newKeySet<Int>()
+    /** O TMDB já foi consultado e não achou este título. */
+    fun naoAchou(it: Item) = it.kind != LIVE && cache[cacheKey(it)]?.tid == 0
+
+    /**
+     * Serviços em que o título está no Brasil (assinatura), pelo TMDB. null = ainda não se sabe
+     * (agenda a busca: primeiro acha o título, depois os serviços).
+     */
+    fun servicos(it: Item, buscar: Boolean = false): List<String>? {
+        if (it.kind == LIVE || !on && cache.isEmpty()) return null
+        val m = (if (buscar) meta(it) else cache[cacheKey(it)]?.takeIf { x -> x.tid > 0 }) ?: return null
+        m.prov?.let { p -> return if (p.isEmpty()) emptyList() else p.split(',') }
+        if (buscar && on && provPend.add(m.tid)) pool.execute {
+            try {
+                val br = get((if (m.tv) "tv/" else "movie/") + m.tid + "/watch/providers").optJSONObject("results")?.optJSONObject("BR")
+                val l = LinkedHashSet<String>()
+                for (tipo in listOf("flatrate", "free", "ads")) br?.optJSONArray(tipo)?.let { a -> for (i in 0 until a.length()) servico(a.getJSONObject(i).optString("provider_name"))?.let { s -> l.add(s) } }
+                m.prov = l.joinToString(","); dirty = true; scheduleSave(); main.post { rev++ }
+            } catch (e: Exception) {} finally { provPend.remove(m.tid) }
+        }
+        return null
+    }
+
     /** Gêneros, duração e elenco: só quando abre o detalhe. */
     fun details(m: Meta, done: () -> Unit) {
         if (!on || m.tid == 0 || ((m.genres.isNotEmpty() || m.cast.isNotEmpty()) && m.trailer != null)) return
@@ -216,7 +260,7 @@ object Tmdb {
                 try {
                     dirty = false
                     val o = JSONObject()
-                    cache.forEach { (k, m) -> o.put(k, JSONObject().put("i", m.tid).put("tv", m.tv).put("p", m.poster).put("b", m.backdrop).put("o", m.overview).put("v", m.vote).put("y", m.year).put("g", m.genres).put("c", m.cast).put("r", m.runtime).put("k", m.cert).put("n", m.name).also { j -> m.trailer?.let { t -> j.put("t", t) } }) }
+                    cache.forEach { (k, m) -> o.put(k, JSONObject().put("i", m.tid).put("tv", m.tv).put("p", m.poster).put("b", m.backdrop).put("o", m.overview).put("v", m.vote).put("y", m.year).put("g", m.genres).put("c", m.cast).put("r", m.runtime).put("k", m.cert).put("n", m.name).also { j -> m.trailer?.let { t -> j.put("t", t) }; m.prov?.let { p -> j.put("sv", p) } }) }
                     file.writeText(o.toString())
                 } catch (e: Exception) {}
                 saving = false

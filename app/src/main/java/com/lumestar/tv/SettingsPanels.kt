@@ -37,7 +37,7 @@ import kotlin.concurrent.thread
 /** Linha de campo: aperte OK para abrir o teclado virtual. */
 /** [ocultar]: depois de salvo, o valor não aparece mais (nem no teclado); para trocar, digita-se de novo. */
 @Composable
-fun FieldRow(st: AppState, label: String, value: String, locked: Boolean, secret: Boolean = false, hint: String = "", ocultar: Boolean = false, onDone: (String) -> Unit) {
+fun FieldRow(st: AppState, label: String, value: String, locked: Boolean, secret: Boolean = false, hint: String = "", ocultar: Boolean = false, salvarAoVoltar: Boolean = false, onDone: (String) -> Unit) {
     val oculto = ocultar && value.isNotEmpty()
     var f by remember { mutableStateOf(false) }
     val req = remember { FocusRequester() }
@@ -50,8 +50,8 @@ fun FieldRow(st: AppState, label: String, value: String, locked: Boolean, secret
                 .onFocusChanged { val x = it.isFocused; if (x && !f) Sfx.tick(); f = x }
                 .clickable(remember { MutableInteractionSource() }, null) {
                     Sfx.ok()
-                    st.kb = if (oculto) KbTarget(label, "", secret, "Digite de novo para trocar", ret = req) { if (it.isNotBlank()) onDone(it) }
-                            else KbTarget(label, value, secret, hint, ret = req, done = onDone)
+                    st.kb = if (oculto) KbTarget(label, "", secret, "Digite de novo para trocar", ret = req, salvarAoVoltar = salvarAoVoltar) { if (it.isNotBlank()) onDone(it) }
+                            else KbTarget(label, value, secret, hint, ret = req, salvarAoVoltar = salvarAoVoltar, done = onDone)
                 }
                 .padding(horizontal = 12.dp),
             contentAlignment = Alignment.CenterStart

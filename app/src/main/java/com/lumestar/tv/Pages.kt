@@ -283,7 +283,7 @@ fun DetailDialog(st: AppState, it: Item) {
         if (it.kind == SERIES) Catalog.loadEpisodes(it) { l -> eps = l; season = l.firstOrNull()?.season ?: -1 }
         delay(80); try { playBtn.requestFocus() } catch (e: Exception) {}
     }
-    BackHandler(enabled = !locked) { st.detail = null; st.refocus++ }
+    BackHandler(enabled = !locked) { st.detail = null; st.voltarParaCartao() }
     val fav = remember(Store.rev) { Store.favs.contains(it.id) }
     val p = remember(Store.rev) { Store.progress[it.id] }
     Tmdb.rev.let { }
@@ -298,7 +298,7 @@ fun DetailDialog(st: AppState, it: Item) {
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xF504050C), .58f to Color(0x8C04050C), 1f to Color.Transparent)))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.35f to Color.Transparent, 1f to Color(0xE604050C))))
         Column(Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 22.dp).focusGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Btn("‹ Voltar", locked = locked) { st.detail = null; st.refocus++ }
+            Btn("‹ Voltar", locked = locked) { st.detail = null; st.voltarParaCartao() }
             Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 Box(Modifier.width(160.dp).height(240.dp).clip(RoundedCornerShape(14.dp)).background(coverBrush(it.title)).border(1.dp, C.line, RoundedCornerShape(14.dp))) {
                     Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.Bottom) { T(it.title, 14, Color.White, FontWeight.Bold) }

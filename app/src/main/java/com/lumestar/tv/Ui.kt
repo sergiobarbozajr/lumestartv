@@ -30,6 +30,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
@@ -80,8 +81,9 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
     val prog = remember(Store.rev) { Store.progress[it.id] }
     val w = if (wide) 168.dp else 106.dp
     val h = if (wide) 95.dp else 158.dp
+    val meuFoco = remember { androidx.compose.ui.focus.FocusRequester() }
     Column(
-        Modifier.width(w)
+        Modifier.width(w).focusRequester(meuFoco)
             .graphicsLayer { val s = if (f) 1.08f else 1f; scaleX = s; scaleY = s }
             .focusProperties { canFocus = !locked }
             .onFocusChanged { val n = it.isFocused; if (n && !f) Sfx.tick(); f = n }
@@ -94,7 +96,7 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
                 } else {
                     st.lastTapId = it.id; st.lastTapAt = now
                     st.pendingOpen?.cancel()
-                    st.pendingOpen = scope.launch { delay(450); Sfx.ok(); if (onOpen != null) onOpen() else openItem(st, it) }
+                    st.pendingOpen = scope.launch { delay(450); Sfx.ok(); st.voltarFoco = meuFoco; if (onOpen != null) onOpen() else openItem(st, it) }
                 }
             },
         verticalArrangement = Arrangement.spacedBy(5.dp)

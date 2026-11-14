@@ -46,17 +46,31 @@ object Catalogos {
         return cache.getOrPut(i.group) { val g = norm(i.group); REGRAS.entries.firstOrNull { it.value.containsMatchIn(g) }?.key ?: "" }
     }
 
+    /** Serviços do título: o citado na categoria da lista e, para filme e série, os do TMDB (onde está no Brasil). */
+    fun servicos(i: Item): Set<String> {
+        val g = de(i)
+        val t = if (i.kind == LIVE) null else Tmdb.servicos(i)
+        if (t.isNullOrEmpty()) return if (g.isEmpty()) emptySet() else setOf(g)
+        return if (g.isEmpty()) t.toSet() else t.toSet() + g
+    }
+
+    /** Pede ao TMDB os serviços dos títulos da aba que ainda não se sabe (aos poucos, sem travar). */
+    fun preparar(tab: String, limite: Int = 600) {
+        var n = 0
+        for ((_, l) in Catalog.rows(tab)) for (i in l) { if (n >= limite) return; if (i.kind != LIVE && !Tmdb.naoAchou(i) && Tmdb.servicos(i, buscar = true) == null) n++ }
+    }
+
     /** Serviços que aparecem nesta aba, com quantos títulos cada um tem. */
     fun presentes(tab: String): List<Pair<String, Int>> {
         val c = HashMap<String, Int>()
-        Catalog.rows(tab).forEach { (_, l) -> l.forEach { val s = de(it); if (s.isNotEmpty()) c[s] = (c[s] ?: 0) + 1 } }
+        Catalog.rows(tab).forEach { (_, l) -> l.forEach { for (s in servicos(it)) c[s] = (c[s] ?: 0) + 1 } }
         return REGRAS.keys.mapNotNull { k -> c[k]?.let { k to it } }
     }
 
     /** Fileiras da aba só com o serviço escolhido ("" = todos). */
     fun rows(tab: String, servico: String): List<Pair<String, List<Item>>> =
         if (servico.isEmpty()) Catalog.rows(tab)
-        else Catalog.rows(tab).map { (g, l) -> g to l.filter { de(it) == servico } }.filter { it.second.isNotEmpty() }
+        else Catalog.rows(tab).map { (g, l) -> g to l.filter { servico in servicos(it) } }.filter { it.second.isNotEmpty() }
 
     /** Tudo do serviço na lista, separado por categoria (filmes, séries, canais…). */
     fun tudo(servico: String): List<Pair<String, List<Item>>> =
@@ -70,7 +84,9 @@ object Catalogos {
 /** Filtro por catálogo no topo de Filmes, Séries etc. Só aparece quando a lista tem categorias com nome de serviço. */
 @Composable
 fun FiltroCatalogo(tab: String, atual: String, locked: Boolean, onPick: (String) -> Unit) {
-    val pres = remember(Catalog.rev, Store.adultOpen, tab) { Catalogos.presentes(tab) }
+    // a cada ~20 respostas do TMDB pede o próximo lote (até 600 títulos sem resposta por vez)
+    LaunchedEffect(tab, Catalog.rev, Tmdb.rev / 20) { try { Catalogos.preparar(tab) } catch (e: Throwable) {} }
+    val pres = remember(Catalog.rev, Store.adultOpen, tab, Tmdb.rev / 20) { Catalogos.presentes(tab) }
     if (pres.isEmpty()) return
     Row(Modifier.padding(start = 28.dp, top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         T("Catálogo", 12, C.muted, FontWeight.SemiBold)
@@ -84,7 +100,7 @@ fun FiltroCatalogo(tab: String, atual: String, locked: Boolean, onPick: (String)
 fun StreamingEscolha(st: AppState, a: TvApp) {
     val ctx = LocalContext.current
     val primeiro = remember { FocusRequester() }
-    val n = remember(Catalog.rev) { Catalogos.total(a.name) }
+    val n = remember(Catalog.rev, Tmdb.rev / 20) { Catalogos.total(a.name) }
     LaunchedEffect(Unit) { delay(60); try { primeiro.requestFocus() } catch (e: Exception) {} }
     Box(Modifier.fillMaxSize().background(Color(0xBF02040C)), contentAlignment = Alignment.Center) {
         Column(
@@ -101,7 +117,7 @@ fun StreamingEscolha(st: AppState, a: TvApp) {
                 Btn("☰ Acesso interno · $n títulos da sua lista", locked = false) { st.streamApp = null; st.catalogo = a.name }
                 T("Mostra só o que já está nas suas listas, nas categorias com \"${a.name}\" no nome, separado por categoria.", 12, C.muted, lineHeight = 17)
             } else T("Acesso interno: nenhuma categoria das suas listas tem \"${a.name}\" no nome.", 12, C.dim, lineHeight = 17)
-            Btn("‹ Voltar", locked = false) { st.streamApp = null; st.refocus++ }
+            Btn("‹ Voltar", locked = false) { st.streamApp = null; st.voltarParaCartao() }
         }
     }
 }

@@ -44,7 +44,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 /** Campo que abriu o teclado: o texto atual e o que fazer com o texto ao apertar Pronto. */
-class KbTarget(val label: String, val value: String, val secret: Boolean = false, val hint: String = "", val search: Boolean = false, val ret: FocusRequester? = null, val done: (String) -> Unit)
+class KbTarget(val label: String, val value: String, val secret: Boolean = false, val hint: String = "", val search: Boolean = false, val ret: FocusRequester? = null,
+               /** Voltar também guarda o que foi digitado (formulários como a tela Entrar) */ val salvarAoVoltar: Boolean = false, val done: (String) -> Unit)
 
 private val ROWS = listOf("1234567890", "qwertyuiop", "asdfghjklç", "zxcvbnm,.-", ":/_@?=&#~%")
 
@@ -74,7 +75,7 @@ fun Keyboard(st: AppState, t: KbTarget) {
         onDispose { if (Controle.noTeclado === h) Controle.noTeclado = null }
     }
     fun type(s: String) { draft += if (caps && s.length == 1) s.uppercase() else s; Sfx.kb() }
-    BackHandler { close() }
+    BackHandler { if (t.salvarAoVoltar) { val d = draft; close(); t.done(d) } else close() }
     LaunchedEffect(t) { delay(60); try { first.requestFocus() } catch (e: Exception) {} }
 
     Box(Modifier.fillMaxSize().background(Color(0x99020410)), contentAlignment = Alignment.BottomCenter) {
