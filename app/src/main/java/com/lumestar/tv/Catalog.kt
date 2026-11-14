@@ -111,7 +111,9 @@ object Catalog {
     fun visible(i: Item) = (Store.adultOpen || !i.adult) && !(i.kind == LIVE && PP.offlineMode == "ocultar" && i.id in PP.offline)
 
     /** Catálogo já separado e ordenado. Montado em segundo plano, nunca na linha da tela. */
-    class Built(val items: List<Item>, val byId: Map<String, Item>, val byTab: Map<String, List<Pair<String, List<Item>>>>)
+    class Built(val items: List<Item>, val byId: Map<String, Item>, val byTab: Map<String, List<Pair<String, List<Item>>>>, val versoes: Map<String, List<Item>> = emptyMap())
+    /** id de um item -> todas as versões do mesmo título (dublado, legendado, HD…), só quando há mais de uma */
+    @Volatile var versoes: Map<String, List<Item>> = emptyMap(); private set
 
     fun build(list: List<Item>): Built {
         val dedup = LinkedHashMap<String, Item>()
@@ -124,12 +126,12 @@ object Catalog {
             out[t] = groups.entries.map { Triple(norm(it.key), it.key, it.value) }.sortedBy { it.first }
                 .map { (_, g, l) -> g to l.sortedBy { it.nt } }
         }
-        return Built(all, dedup, out)
+        return Built(all, dedup, out, try { Versoes.montar(all) } catch (e: Throwable) { emptyMap() })
     }
 
     /** Só troca as referências (instantâneo); chamar na linha da tela. */
     fun apply(b: Built) {
-        items = b.items; byId = b.byId; byTab = b.byTab
+        items = b.items; byId = b.byId; byTab = b.byTab; versoes = b.versoes
         rowsCache.clear()
         rev++
     }
@@ -141,7 +143,7 @@ object Catalog {
     fun rows(tab: String): List<Pair<String, List<Item>>> {
         val key = tab + "|" + Store.adultOpen + "|" + PP.offlineMode + PP.offline.size
         return rowsCache.getOrPut(key) {
-            (byTab[tab] ?: emptyList()).map { (g, l) -> g to l.filter { visible(it) } }.filter { it.second.isNotEmpty() }
+            (byTab[tab] ?: emptyList()).map { (g, l) -> g to Versoes.juntar(Versoes.ordenarFila(l.filter { visible(it) }, versoes), versoes) }.filter { it.second.isNotEmpty() }
         }
     }
 
@@ -153,7 +155,7 @@ object Catalog {
         val n = norm(q.trim())
         if (n.length < 1) return emptyList()
         return items.asSequence().filter { visible(it) && it.nt.contains(n) }
-            .sortedBy { if (it.nt.startsWith(n)) 0 else 1 }.take(limit).toList()
+            .sortedBy { if (it.nt.startsWith(n)) 0 else 1 }.toList().let { Versoes.juntar(it, versoes) }.take(limit)
     }
 
     // ---------- guardar no aparelho, para abrir rápido ----------

@@ -191,6 +191,7 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
         }
     }
     st.detail?.let { MDetail(st, it) }
+    if (st.detail == null) st.versoes?.let { DesignScale { VersoesDialog(st, it) } }
     st.newsOpen?.let { n -> MNews(st, n) }
     st.kb?.let { MKeyboard(st, it) }
     MToast(st)
@@ -198,6 +199,7 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
         when {
             st.kb != null -> st.kb = null
             st.detail != null -> st.detail = null
+            st.versoes != null -> st.versoes = null
             st.newsOpen != null -> st.newsOpen = null
             stack.isNotEmpty() -> stack.removeAt(stack.lastIndex)
             tab != "inicio" -> tab = "inicio"
