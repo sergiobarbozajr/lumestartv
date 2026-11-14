@@ -185,6 +185,8 @@ class AppState(val prefs: Prefs) {
     var versoes: List<Item>? by mutableStateOf(null)
     /** Streaming: serviço escolhido (balão Assinatura externa / Acesso interno) e o catálogo aberto */
     var streamApp: TvApp? by mutableStateOf(null)
+    /** tela de entrar (usuário e senha) */
+    var loginAsk by mutableStateOf(false)
     var catalogo: String? by mutableStateOf(null)
     fun say(msg: String) { toast = msg; toastId++ }
 
@@ -207,7 +209,7 @@ class AppState(val prefs: Prefs) {
     /** Recria o reprodutor do zero (ex.: trocar o modo de som), mesmo que seja o mesmo vídeo. */
     var playerGen by mutableIntStateOf(0)
     fun reabrirPlayer(r: PlayReq) { playerGen++; player = r }
-    val overlay get() = detail != null || player != null || kb != null || newsOpen != null || exitAsk || versoes != null || updAsk || streamApp != null
+    val overlay get() = detail != null || player != null || kb != null || newsOpen != null || exitAsk || versoes != null || updAsk || streamApp != null || loginAsk
 }
 
 /** Notícias do Início (carregadas em segundo plano). */
@@ -309,11 +311,12 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
     val opening by remember { derivedStateOf { st.openT >= 0f } }
     LaunchedEffect(st.refocus) { if (st.refocus > 0) { delay(60); try { st.navReq[st.page]?.requestFocus() } catch (e: Exception) {} } }
     LaunchedEffect(st.focusTick) { val r = st.focusTarget; if (r != null) { delay(60); try { r.requestFocus() } catch (e: Exception) { st.refocus++ } } }
-    BackHandler(enabled = !opening && !st.overlay || st.exitAsk || (st.updAsk && st.player == null) || (st.versoes != null && st.player == null) || (st.streamApp != null && st.player == null)) {
+    BackHandler(enabled = !opening && !st.overlay || st.exitAsk || (st.updAsk && st.player == null) || (st.versoes != null && st.player == null) || (st.streamApp != null && st.player == null) || (st.loginAsk && st.player == null)) {
         when {
             st.exitAsk -> st.closeExit()
             st.versoes != null -> { st.versoes = null; st.refocus++ }
             st.streamApp != null -> { st.streamApp = null; st.refocus++ }
+            st.loginAsk -> { if (!Conta.convidado && !Conta.logado) Conta.escolherConvidado(); st.loginAsk = false; st.refocus++ }
             st.updAsk -> { st.updAsk = false; st.refocus++ }
             !st.navHasFocus -> try { st.navReq[st.page]?.requestFocus() } catch (e: Exception) {}
             st.page != "inicio" -> { st.page = "inicio"; try { st.navReq["inicio"]?.requestFocus() } catch (e: Exception) {} }
@@ -335,7 +338,10 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
         st.player?.let { key(it.id, it.url, st.playerGen) { PlayerScreen(st, it) } }
         if (st.player == null && st.detail == null && st.kb == null) st.versoes?.let { VersoesDialog(st, it) }
         if (st.player == null) st.streamApp?.let { StreamingEscolha(st, it) }
-        if (st.updAsk && st.player == null && st.kb == null && st.detail == null && st.versoes == null && st.openT < 0f) UpdateDialog(st)
+        // ao fim da abertura: entrar ou continuar como convidado (só até o usuário escolher)
+        LaunchedEffect(st.openT < 0f) { if (st.openT < 0f && !BuildConfig.TESTE && !Conta.logado && !Conta.convidado) st.loginAsk = true }
+        if (st.loginAsk && st.player == null && st.kb == null && st.openT < 0f) LoginDialog(st)
+        if (st.updAsk && st.player == null && st.kb == null && st.detail == null && st.versoes == null && !st.loginAsk && st.openT < 0f) UpdateDialog(st)
         if (st.exitAsk) ExitDialog(st, finish)
         Toast(st)
     }
@@ -456,7 +462,7 @@ private fun Page(st: AppState, locked: Boolean) {
     Block(st, 1) {
         Box(Modifier.fillMaxSize()) {
             when (n.id) {
-                "config" -> Settings(st, locked)
+                "config" -> if (Conta.premium) Settings(st, locked) else ConfigBloqueada(st, locked)
                 "inicio" -> HomePage(st, locked)
                 "pesquisa" -> SearchPage(st, locked)
                 "lista" -> MyListPage(st, locked)
@@ -543,7 +549,7 @@ private fun Settings(st: AppState, locked: Boolean) {
     var sel by remember { mutableStateOf(st.cfgSel) }
     LaunchedEffect(sel) { st.cfgSel = sel }
     Column(Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 56.dp)) {
-        Block(st, 1) { T("Configurações", 30, C.fg, FontWeight.ExtraBold) }
+        Block(st, 1) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) { T("Configurações", 30, C.fg, FontWeight.ExtraBold); ContaResumo(st, locked) } }
         Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             Block(st, 2) {
