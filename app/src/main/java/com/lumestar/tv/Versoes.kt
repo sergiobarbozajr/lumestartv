@@ -149,7 +149,7 @@ fun VersoesDialog(st: AppState, lista: List<Item>) {
                     }
                 }
             }
-            Btn("‹ Voltar", locked = false) { st.versoes = null; st.refocus++ }
+            Btn("‹ Voltar", locked = false) { st.versoes = null; st.voltarParaCartao() }
         }
     }
 }

@@ -204,8 +204,11 @@ class AppState(val prefs: Prefs) {
     var focusTarget by mutableStateOf<FocusRequester?>(null)
     var focusTick by mutableIntStateOf(0)
     fun focusLater(r: FocusRequester) { focusTarget = r; focusTick++ }
+    /** cartão (título, canal ou app) que abriu o balão/detalhe/vídeo: ao voltar, o foco volta para ele, não para o menu */
+    var voltarFoco: FocusRequester? = null
+    fun voltarParaCartao() { val r = voltarFoco; if (r != null) focusLater(r) else refocus++ }
     fun play(r: PlayReq) { pendingOpen?.cancel(); try { Radio.parar() } catch (e: Throwable) {}; player = r }
-    fun closePlayer() { player = null; refocus++ }
+    fun closePlayer() { player = null; voltarParaCartao() }
     /** Recria o reprodutor do zero (ex.: trocar o modo de som), mesmo que seja o mesmo vídeo. */
     var playerGen by mutableIntStateOf(0)
     fun reabrirPlayer(r: PlayReq) { playerGen++; player = r }
@@ -314,8 +317,8 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
     BackHandler(enabled = !opening && !st.overlay || st.exitAsk || (st.updAsk && st.player == null) || (st.versoes != null && st.player == null) || (st.streamApp != null && st.player == null) || (st.loginAsk && st.player == null)) {
         when {
             st.exitAsk -> st.closeExit()
-            st.versoes != null -> { st.versoes = null; st.refocus++ }
-            st.streamApp != null -> { st.streamApp = null; st.refocus++ }
+            st.versoes != null -> { st.versoes = null; st.voltarParaCartao() }
+            st.streamApp != null -> { st.streamApp = null; st.voltarParaCartao() }
             st.loginAsk -> { if (!Conta.convidado && !Conta.logado) Conta.escolherConvidado(); st.loginAsk = false; st.refocus++ }
             st.updAsk -> { st.updAsk = false; st.refocus++ }
             !st.navHasFocus -> try { st.navReq[st.page]?.requestFocus() } catch (e: Exception) {}
@@ -474,7 +477,7 @@ private fun Page(st: AppState, locked: Boolean) {
                 "assistente" -> AssistantPage(st, locked)
                 "filmes", "series", "novelas", "infantil", "documentarios", "esportes", "noticias" -> {
                     var servico by remember(n.id) { mutableStateOf("") }
-                    TabPage(st, n.id, n.label, n.desc, locked, rowsKey = servico, rowsOf = { Catalogos.rows(n.id, servico) },
+                    TabPage(st, n.id, n.label, n.desc, locked, rowsKey = servico + if (servico.isEmpty()) "" else "|" + Tmdb.rev / 20, rowsOf = { Catalogos.rows(n.id, servico) },
                         top = { FiltroCatalogo(n.id, servico, locked) { servico = it } })
                 }
                 else -> Column(Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 56.dp)) {

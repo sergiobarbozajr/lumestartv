@@ -192,6 +192,7 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
     }
     st.detail?.let { MDetail(st, it) }
     if (st.detail == null) st.versoes?.let { DesignScale { VersoesDialog(st, it) } }
+    st.streamApp?.let { DesignScale { StreamingEscolha(st, it) } }
     LaunchedEffect(Unit) { if (!BuildConfig.TESTE && !Conta.logado && !Conta.convidado) st.loginAsk = true }
     if (st.loginAsk && st.kb == null) DesignScale { LoginDialog(st) }
     st.newsOpen?.let { n -> MNews(st, n) }
@@ -203,6 +204,8 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
             st.loginAsk -> { if (!Conta.convidado && !Conta.logado) Conta.escolherConvidado(); st.loginAsk = false }
             st.detail != null -> st.detail = null
             st.versoes != null -> st.versoes = null
+            st.streamApp != null -> st.streamApp = null
+            st.catalogo != null -> st.catalogo = null
             st.newsOpen != null -> st.newsOpen = null
             stack.isNotEmpty() -> stack.removeAt(stack.lastIndex)
             tab != "inicio" -> tab = "inicio"
@@ -247,6 +250,7 @@ private fun MCard(st: AppState, it: Item, caption: String? = null, width: Int = 
             if (live) CanalArte(it, cover)
             else if (cover.isNotBlank()) Img(cover, 240, 360, Modifier.fillMaxSize(), crop = true)
             else ModeloCard(modeloDe(it), Tmdb.title(it), Modifier.fillMaxSize())
+            Catalog.versoes[it.id]?.size?.let { nv -> Box(Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xD8050816)).padding(horizontal = 6.dp, vertical = 2.dp)) { T("$nv versões", 9, Color.White, FontWeight.Bold) } }
             Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(28.dp).clip(CircleShape).background(Color(0xB0050816)).clickable { Store.toggleFav(it.id); st.say(if (!fav) "♥ Na Minha lista" else "Removido da Minha lista") }, contentAlignment = Alignment.Center) {
                 T(if (fav) "♥" else "♡", 14, if (fav) Color(0xFFFF8FB8) else Color.White, FontWeight.Bold)
             }
@@ -435,21 +439,30 @@ private fun MLive(st: AppState) {
 
 /** Filmes, Séries, Novelas, Infantil…: categorias em chips e grade de capas. */
 @Composable
-private fun MSection(st: AppState, tab: String, top: (@Composable () -> Unit)? = null) {
+private fun MSection(st: AppState, tab: String, titulo: String? = null, rowsOf: (() -> List<Pair<String, List<Item>>>)? = null,
+                     voltar: (() -> Unit)? = null, top: (@Composable () -> Unit)? = null) {
     Catalog.rev.let { }; Store.rev.let { }
     val (menuItem, setMenu) = rememberMenu(st)
-    val rows = remember(Catalog.rev, Store.adultOpen, tab) { Catalog.rows(tab) }
+    var servico by remember(tab) { mutableStateOf("") }
+    val pres = remember(Catalog.rev, Store.adultOpen, tab, Tmdb.rev / 20) { if (rowsOf == null) Catalogos.presentes(tab) else emptyList() }
+    LaunchedEffect(tab, Catalog.rev, Tmdb.rev / 20) { if (rowsOf == null) try { Catalogos.preparar(tab) } catch (e: Throwable) {} }
+    val rows = remember(Catalog.rev, Store.adultOpen, tab, servico, titulo, if (servico.isEmpty()) 0 else Tmdb.rev / 20) { rowsOf?.invoke() ?: Catalogos.rows(tab, servico) }
     var cat by remember(tab) { mutableStateOf("Tudo") }
     var recent by remember(tab) { mutableStateOf(false) }
     val base = if (cat == "Tudo") rows.flatMap { it.second }.distinctBy { it.id } else rows.firstOrNull { it.first == cat }?.second ?: emptyList()
     val list = remember(base, recent) { if (recent) base.sortedByDescending { it.year } else base.sortedBy { it.nt } }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            T(TAB_NAMES[tab] ?: tab, 24, C.fg, FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+            if (voltar != null) MChip("‹ Voltar", false) { voltar() }
+            T(titulo ?: TAB_NAMES[tab] ?: tab, 24, C.fg, FontWeight.ExtraBold, modifier = Modifier.weight(1f).padding(start = if (voltar != null) 8.dp else 0.dp))
             MChip(if (recent) "Mais recentes" else "A–Z", false) { recent = !recent }
         }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             items(listOf("Tudo") + rows.map { it.first }) { c -> MChip(c, c == cat) { cat = c } }
+        }
+        if (pres.isNotEmpty()) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            item { MChip("Catálogo: todos", servico.isEmpty()) { servico = ""; cat = "Tudo" } }
+            items(pres) { (sv, n) -> MChip("$sv · $n", servico == sv) { servico = sv; cat = "Tudo" } }
         }
         top?.invoke()
         if (list.isEmpty()) T("Nada aqui ainda. Os títulos da sua lista aparecem sozinhos nesta aba.", 13, C.muted, modifier = Modifier.padding(16.dp))
@@ -489,9 +502,10 @@ private fun MPage(st: AppState, pg: String, back: () -> Unit, go: (String) -> Un
         pg == "noticias" -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(NewsState.list) { n -> MNewsCard(st, n, 0) } }
         pg == "radio" -> Box(Modifier.fillMaxSize()) { RadioPage(st, false) }
         pg == "musicas" -> MSection(st, "musicas") { Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { MUSIC_APPS.forEach { AppTile(st, it, false) } } }
+        pg == "streaming" && st.catalogo != null -> MSection(st, "catalogo", titulo = st.catalogo, rowsOf = { Catalogos.tudo(st.catalogo ?: "") }, voltar = { st.catalogo = null })
         pg == "streaming" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             T("Abre o app oficial de cada serviço instalado no celular. Os que faltam abrem na Play Store.", 13, C.muted, lineHeight = 19)
-            STREAM_APPS.chunked(2).forEach { r -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { r.forEach { AppTile(st, it, false) } } }
+            STREAM_APPS.chunked(2).forEach { r -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { r.forEach { AppTile(st, it, false, escolha = true) } } }
         }
         pg == "assistente" -> AssistantPage(st, false, compact = true)
         pg == "config" && !Conta.premium -> Box(Modifier.fillMaxSize()) { DesignScale { ConfigBloqueada(st, false) } }

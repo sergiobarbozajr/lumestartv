@@ -165,6 +165,8 @@ object Catalog {
     fun loadCache(c: Context) {
         val f = file(c)
         if (!f.exists()) return
+        // sem assinatura, o cache (que pode ter a conta IPTV do usuário) não é usado; a atualização carrega só as listas de fábrica
+        if (!Conta.premium && (Store.accounts.any { it.filled } || Store.lists.any { l -> Store.NATIVAS.none { it.second == l.url } })) return
         try {
             val list = ArrayList<Item>()
             JsonReader(f.bufferedReader()).use { r ->
@@ -211,19 +213,22 @@ object Catalog {
         thread(name = "catalogo") {
             val all = ArrayList<Item>()
             val notes = ArrayList<String>()
-            val acc = Store.accounts.getOrNull(Store.activeAcc)
+            // conta IPTV e listas próprias só com a assinatura do app ativa; convidado fica com as listas de fábrica
+            val liberado = Conta.premium
+            val acc = Store.accounts.getOrNull(Store.activeAcc)?.takeIf { liberado }
             if (acc != null && acc.filled) {
                 try { val l = Xtream.load(acc); all.addAll(l); notes.add("${acc.name.ifBlank { "Conta" }}: ${l.size} itens") }
                 catch (e: Throwable) { notes.add("${acc.name.ifBlank { "Conta" }}: ${Net.why(e)}") }
             }
-            for (ls in Store.lists.toList()) {
+            for (ls in Store.lists.toList().filter { l -> liberado || Store.NATIVAS.any { it.second == l.url } }) {
                 try {
                     val l = Lists.load(ls)
                     all.addAll(l); ls.info = "${l.size} itens"; notes.add("${ls.name}: ${l.size} itens")
                 } catch (e: Throwable) { ls.info = Net.why(e); notes.add("${ls.name}: ${Net.why(e)}") }
             }
             val msg = if (notes.isEmpty()) "Nenhuma conta ou lista configurada." else notes.joinToString(" · ")
-            val ok = all.isNotEmpty() || (acc == null || !acc.filled) && Store.lists.isEmpty()
+            if (!liberado && (Store.accounts.any { it.filled } || Store.lists.any { l -> Store.NATIVAS.none { it.second == l.url } })) notes.add("Conta IPTV e listas próprias pausadas: entre com a assinatura ativa")
+            val ok = all.isNotEmpty() || (acc == null || !acc.filled) && Store.lists.isEmpty() || !liberado
             if (ok) saveCache(c, all)
             val built = if (ok) build(all) else null
             main.post {

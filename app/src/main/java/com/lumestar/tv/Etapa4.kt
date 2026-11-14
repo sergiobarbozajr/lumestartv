@@ -39,6 +39,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
@@ -115,15 +116,16 @@ fun AppTile(st: AppState, a: TvApp, locked: Boolean, escolha: Boolean = false) {
     // logo oficial: o banner/ícone que o próprio app instalado entrega ao Android; se não estiver instalado, o ícone do site da marca
     val banner = remember(a) { appArte(ctx, a) }
     var f by remember { mutableStateOf(false) }
+    val meuFoco = remember { androidx.compose.ui.focus.FocusRequester() }
     Box(
-        Modifier.width(160.dp).height(96.dp)
+        Modifier.width(160.dp).height(96.dp).focusRequester(meuFoco)
             .graphicsLayer { val k = if (f) 1.06f else 1f; scaleX = k; scaleY = k }
             .shadow(if (f) 16.dp else 0.dp, RoundedCornerShape(14.dp), ambientColor = C.a1, spotColor = C.a1)
             .clip(RoundedCornerShape(14.dp)).background(coverBrush(a.name))
             .border(if (f) 2.dp else 0.dp, if (f) Color.White else Color.Transparent, RoundedCornerShape(14.dp))
             .focusProperties { canFocus = !locked }
             .onFocusChanged { val n = it.isFocused; if (n && !f) Sfx.tick(); f = n }
-            .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); if (escolha) st.streamApp = a else openApp(ctx, st, a) }
+            .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); st.voltarFoco = meuFoco; if (escolha) st.streamApp = a else openApp(ctx, st, a) }
     ) {
         if (banner != null && banner.second) {
             // banner de TV (16:9): ocupa o card inteiro, como na tela inicial da TV

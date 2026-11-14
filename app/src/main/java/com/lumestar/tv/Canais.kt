@@ -10,26 +10,37 @@ object Canais {
     const val GERAL = "geral"
     val NOMES = linkedMapOf(NACIONAL to "Nacional", INTERNACIONAL to "Internacional", GERAL to "Geral")
 
-    private val INTER = Regex(
-        "\\b(internacional|international|inter|usa|us|uk|eua|latam|latino|latin|espanol|mexico|argentina|chile|colombia|peru|" +
-        "portugal|europe|europa|world|mundo|english|france|francais|french|italia|italiano|deutsch|german|japan|korea|anime jp|" +
-        "es|au|ca|mx|ar|cl|co|fr|it|de|jp|kr)\\b|^pt\\s*[-:]|^(us|uk|es|mx|ar|fr|it|de)\\s*[-:|]"
-    )
+    // Brasil primeiro: redes, palavras e regiões brasileiras ganham de qualquer outra pista
     private val NAC = Regex(
-        "\\b(brasil|brazil|br|nacional|nacionais|aberta|abertos|regional|regionais|globo|globonews|sbt|record|recordnews|band|bandnews|" +
-        "redetv|rede tv|cultura|futura|tv brasil|cazetv|sportv|premiere|combate|gnt|multishow|viva|gloob|cnn brasil|jovem pan|" +
-        "tv camara|tv senado|tv justica|ra tim bum|canal brasil|tv aparecida|cancao nova|rede vida|novo tempo|tv escola|" +
-        "ac|al|ap|am|ba|ce|df|go|ma|mt|ms|mg|pa|pb|pr|pe|pi|rj|rn|rs|ro|rr|sc|sp|se|to)\\b"
+        "\\b(brasil|brazil|brasileir[ao]s?|br|nacional|nacionais|aberta|abertos|regional|regionais|" +
+        "globo|globonews|gnt|multishow|viva|gloob|gloobinho|sportv|premiere|combate|canal brasil|megapix|universal tv|" +
+        "sbt|record|recordnews|record news|band|bandnews|band news|bandsports|redetv|rede tv|cultura|futura|tv brasil|" +
+        "cnn brasil|jovem pan|cazetv|tv camara|tv senado|tv justica|ra tim bum|tv aparecida|cancao nova|rede vida|novo tempo|" +
+        "tv escola|intertv|inter tv|tv gazeta|tv tem|eptv|nsc|rbs|rpc|tv anhanguera|tv bahia|tv verdes mares|tv mirante|" +
+        "tv liberal|tv tribuna|tv vanguarda|tv cabo branco|tv clube|tv integracao|tv morena|tv centro america|" +
+        "sao paulo|rio de janeiro|minas|bahia|parana|pernambuco|ceara|goias|amazonas|para|santa catarina|rio grande|" +
+        "ac|al|ap|am|ba|ce|df|es|go|ma|mt|ms|mg|pa|pb|pr|pe|pi|rj|rn|rs|ro|rr|sc|sp|se|to)\\b"
+    )
+    // internacional: só palavras longas e inequívocas (siglas curtas como "es", "de", "it" confundem com UF e português)
+    private val INTER = Regex(
+        "\\b(internacional|international|usa|uk|eua|latam|latino|latin america|espanol|mexico|argentina|chile|colombia|" +
+        "peru|uruguai|portugal|europe|europa|world|english|france|francais|french|italia|italiano|deutsch|german|" +
+        "japan|japao|korea|coreia|india|arab|arabic|africa|canada|australia)\\b|^(pt|us|uk|mx|ar|fr|it|de|es)\\s*[-:|]"
     )
     private val REALITY = Regex("\\b(reality|bbb|big brother|a fazenda|power couple|ilha record|casa do patrao|de ferias com o ex|estrela da casa|no limite|masterchef)\\b")
     private val ACENTO_BR = Regex("[ãõç]")
+    // palavras em português no nome do canal ("Pluto TV Esportes", "Canal de Notícias")
+    private val PALAVRA_PT = Regex("\\b(noticias|esportes|futebol|filmes|novelas?|series|desenhos|infantil|musicas?|cinema|jornada|estrelas|culinaria|receitas|igreja|gospel|evangelho|catolica|agro|rural|humor|comedia|misterios|historia|familia|classicos|aventura|acao|policial|investigacao|bichos|natureza|viagem|cozinha)\\b")
 
-    /** Nacional, internacional ou geral, pelo grupo e pelo nome do canal. */
+    /** Nacional, internacional ou geral, pelo nome do canal e pelo grupo. Sem pista nenhuma = geral. */
     fun regiao(i: Item): String {
         val g = norm(i.group); val n = i.nt
-        if (INTER.containsMatchIn(g) || INTER.containsMatchIn(n)) return INTERNACIONAL
-        if (NAC.containsMatchIn(g) || NAC.containsMatchIn(n)) return NACIONAL
-        if (ACENTO_BR.containsMatchIn(i.title.lowercase()) || g.startsWith("em portugues")) return NACIONAL
+        if (n.startsWith("pt ") || n.startsWith("pt-")) return INTERNACIONAL // Portugal ("PT - Sport TV")
+        if (NAC.containsMatchIn(n)) return NACIONAL
+        if (INTER.containsMatchIn(n)) return INTERNACIONAL
+        if (NAC.containsMatchIn(g)) return NACIONAL
+        if (INTER.containsMatchIn(g)) return INTERNACIONAL
+        if (ACENTO_BR.containsMatchIn(i.title.lowercase()) || PALAVRA_PT.containsMatchIn(n) || g.startsWith("em portugues")) return NACIONAL
         return GERAL
     }
 
