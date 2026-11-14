@@ -829,7 +829,7 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
                     Btn("+", locked = false) { vol = (vol + .1f).coerceAtMost(1f); player.volume = vol; say("Volume ${(vol * 100).toInt()}") }
                     Spacer(Modifier.width(4.dp))
                     listOf("imagem" to "☀ Imagem", "tela" to "⛶ Tela", "som" to "♪ Som", "legendas" to "CC Legendas", "audio" to "🗣 Áudio", "sync" to "⏱ Sincronia").forEach { (k, l) ->
-                        Btn(l, on = panel == k, locked = false) { panel = if (panel == k) null else k }
+                        Btn(if (Conta.premium) l else "🔒 " + l, on = panel == k, locked = false) { if (!Conta.premium) say("Entre com a sua conta para mudar os ajustes") else panel = if (panel == k) null else k }
                     }
                     Spacer(Modifier.weight(1f))
                     val favId = remember(req.id) { Catalog.byId[req.id]?.let { (Catalog.versoes[it.id]?.firstOrNull() ?: it).id } ?: req.id }

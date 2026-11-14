@@ -192,12 +192,15 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
     }
     st.detail?.let { MDetail(st, it) }
     if (st.detail == null) st.versoes?.let { DesignScale { VersoesDialog(st, it) } }
+    LaunchedEffect(Unit) { if (!BuildConfig.TESTE && !Conta.logado && !Conta.convidado) st.loginAsk = true }
+    if (st.loginAsk && st.kb == null) DesignScale { LoginDialog(st) }
     st.newsOpen?.let { n -> MNews(st, n) }
     st.kb?.let { MKeyboard(st, it) }
     MToast(st)
     BackHandler(enabled = true) {
         when {
             st.kb != null -> st.kb = null
+            st.loginAsk -> { if (!Conta.convidado && !Conta.logado) Conta.escolherConvidado(); st.loginAsk = false }
             st.detail != null -> st.detail = null
             st.versoes != null -> st.versoes = null
             st.newsOpen != null -> st.newsOpen = null
@@ -491,6 +494,7 @@ private fun MPage(st: AppState, pg: String, back: () -> Unit, go: (String) -> Un
             STREAM_APPS.chunked(2).forEach { r -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { r.forEach { AppTile(st, it, false) } } }
         }
         pg == "assistente" -> AssistantPage(st, false, compact = true)
+        pg == "config" && !Conta.premium -> Box(Modifier.fillMaxSize()) { DesignScale { ConfigBloqueada(st, false) } }
         pg == "config" -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(cfgList()) { (id, name) ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.panel).clickable { go("cfg:$id") }.padding(horizontal = 14.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
