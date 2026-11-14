@@ -35,8 +35,10 @@ import androidx.compose.ui.unit.dp
 import kotlin.concurrent.thread
 
 /** Linha de campo: aperte OK para abrir o teclado virtual. */
+/** [ocultar]: depois de salvo, o valor não aparece mais (nem no teclado); para trocar, digita-se de novo. */
 @Composable
-fun FieldRow(st: AppState, label: String, value: String, locked: Boolean, secret: Boolean = false, hint: String = "", onDone: (String) -> Unit) {
+fun FieldRow(st: AppState, label: String, value: String, locked: Boolean, secret: Boolean = false, hint: String = "", ocultar: Boolean = false, onDone: (String) -> Unit) {
+    val oculto = ocultar && value.isNotEmpty()
     var f by remember { mutableStateOf(false) }
     val req = remember { FocusRequester() }
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.bg).padding(start = 14.dp, top = 5.dp, bottom = 5.dp, end = 5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -46,11 +48,15 @@ fun FieldRow(st: AppState, label: String, value: String, locked: Boolean, secret
                 .border(if (f) 2.dp else 1.dp, if (f) C.a1 else C.line, RoundedCornerShape(10.dp))
                 .focusRequester(req).focusProperties { canFocus = !locked }
                 .onFocusChanged { val x = it.isFocused; if (x && !f) Sfx.tick(); f = x }
-                .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); st.kb = KbTarget(label, value, secret, hint, ret = req, done = onDone) }
+                .clickable(remember { MutableInteractionSource() }, null) {
+                    Sfx.ok()
+                    st.kb = if (oculto) KbTarget(label, "", secret, "Digite de novo para trocar", ret = req) { if (it.isNotBlank()) onDone(it) }
+                            else KbTarget(label, value, secret, hint, ret = req, done = onDone)
+                }
                 .padding(horizontal = 12.dp),
             contentAlignment = Alignment.CenterStart
         ) {
-            val shown = if (value.isEmpty()) (hint.ifBlank { "Vazio · OK para digitar" }) else if (secret) "•".repeat(minOf(value.length, 14)) else value
+            val shown = if (value.isEmpty()) (hint.ifBlank { "Vazio · OK para digitar" }) else if (oculto) "🔒 Salvo e oculto · OK para trocar" else if (secret) "•".repeat(minOf(value.length, 14)) else value
             T(shown, 13, if (value.isEmpty()) C.dim else C.fg, FontWeight.SemiBold, maxLines = 1)
         }
     }
@@ -64,12 +70,12 @@ fun AccountsPanel(st: AppState, locked: Boolean) {
     var busy by remember { mutableStateOf(false) }
     tick.let { }
     val a = Store.accounts[slot]
-    T("Até 3 contas no padrão Xtream Codes (URL do servidor + usuário + senha). A conta em uso alimenta TV ao vivo, Filmes, Séries e as demais abas. A senha fica guardada criptografada no aparelho.", 13, C.muted, lineHeight = 19)
+    T("Até 3 contas no padrão Xtream Codes (URL do servidor + usuário + senha). A conta em uso alimenta TV ao vivo, Filmes, Séries e as demais abas. Depois de salvos, servidor, usuário e senha ficam ocultos; a senha fica criptografada no aparelho.", 13, C.muted, lineHeight = 19)
     Seg("Contas salvas", (0..2).map { i -> i to (Store.accounts[i].name.ifBlank { "Conta ${i + 1}" } + if (Store.activeAcc == i) " · em uso" else "") }, slot, locked) { slot = it }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         FieldRow(st, "Nome da conta", a.name, locked, hint = "Ex.: Minha IPTV") { a.name = it.trim(); Store.saveAccounts(); tick++ }
-        FieldRow(st, "URL do servidor", a.url, locked, hint = "Ex.: http://servidor.com:8080") { a.url = it.trim(); a.ok = false; a.info = ""; Store.saveAccounts(); tick++ }
-        FieldRow(st, "Usuário", a.user, locked) { a.user = it.trim(); a.ok = false; a.info = ""; Store.saveAccounts(); tick++ }
+        FieldRow(st, "URL do servidor", a.url, locked, hint = "Ex.: http://servidor.com:8080", ocultar = true) { a.url = it.trim(); a.ok = false; a.info = ""; Store.saveAccounts(); tick++ }
+        FieldRow(st, "Usuário", a.user, locked, ocultar = true) { a.user = it.trim(); a.ok = false; a.info = ""; Store.saveAccounts(); tick++ }
         FieldRow(st, "Senha", a.pass, locked, secret = true) { a.pass = it; a.ok = false; a.info = ""; Store.saveAccounts(); tick++ }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -107,7 +113,7 @@ fun ListsPanel(st: AppState, locked: Boolean) {
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.bg).padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f)) {
                 T(l.name, 13, C.fg, FontWeight.Bold, maxLines = 1)
-                T(l.url, 11, C.dim, maxLines = 1)
+                T(if (Store.NATIVAS.any { it.second == l.url }) "Lista de fábrica" else "🔒 Endereço oculto", 11, C.dim, maxLines = 1)
                 if (l.info.isNotBlank()) T(l.info, 11, C.muted, maxLines = 1)
             }
             Btn("Remover", locked = locked) { Store.lists.removeAt(i); Store.saveLists(); tick++; Catalog.refresh(ctx) }
@@ -149,6 +155,17 @@ fun PhoneBox(st: AppState) {
                 st.say("Chave do TMDB recebida. Testando…")
                 val k = f["chave"].orEmpty()
                 Tmdb.test(k) { m, ok -> if (ok) { Tmdb.setKey(k); st.say("TMDB ligado. As capas vão aparecendo nas abas.") } else st.say(m) }
+            } else if (f["tipo"] == "site" || f["tipo"] == "fluxo") {
+                val site = f["tipo"] == "site"
+                val vagas = if (site) PP.webs else PP.streams
+                val u = f["url"].orEmpty().trim()
+                val i = vagas.indexOfFirst { it.url.isBlank() }
+                if (vagas.any { it.url == u }) st.say("Esse endereço já está salvo na TV.")
+                else if (i < 0) st.say(if (site) "Os 5 sites já estão ocupados. Apague um para receber outro." else "As vagas de transmissão já estão ocupadas. Apague uma para receber outra.")
+                else {
+                    vagas[i] = Slot(f["nome"].orEmpty().ifBlank { u.substringAfter("://").substringBefore('/') }, u); PP.saveSlots()
+                    st.say(if (site) "Site recebido do celular" else "Transmissão recebida do celular")
+                }
             } else if (f["tipo"] == "lista") {
                 if (!Store.addList(f["nome"].orEmpty().ifBlank { "Lista ${Store.lists.size + 1}" }, f["url"].orEmpty())) st.say("Essa lista já está salva. Não foi adicionada de novo.")
                 else { st.say("Lista recebida do celular. Carregando…"); Catalog.refresh(ctx) { st.say(it) } }
@@ -180,9 +197,18 @@ fun PhoneBox(st: AppState) {
         T("ENVIAR PELO CELULAR", 10, C.a2, FontWeight.Bold)
         if (ip == null) T("A TV não está conectada a uma rede.", 13, C.fg, FontWeight.SemiBold)
         else {
-            T("No celular, conectado ao mesmo Wi-Fi da TV, abra no navegador:", 12, C.muted)
-            T("http://$ip:${PhoneServer.PORT}", 20, C.fg, FontWeight.ExtraBold)
-            T("Cole o link da lista, os dados da conta, a chave do TMDB ou escolha a imagem do tema e toque em Enviar. A TV recebe na hora.", 12, C.muted)
+            Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                val qr = remember(ip) { Controle.qr("http://$ip:${PhoneServer.PORT}") }
+                if (qr != null) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    androidx.compose.foundation.Image(qr, "QR Code para enviar pelo celular", Modifier.size(132.dp).clip(RoundedCornerShape(8.dp)), filterQuality = androidx.compose.ui.graphics.FilterQuality.None)
+                    T("Aponte a câmera do celular", 10, C.a1, FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    T("Ou, no celular (mesmo Wi-Fi da TV), abra no navegador:", 12, C.muted)
+                    T("http://$ip:${PhoneServer.PORT}", 20, C.fg, FontWeight.ExtraBold)
+                    T("Cole a lista, a conta IPTV, uma transmissão de rede, um site, a chave do TMDB ou a imagem do tema e toque em Enviar. A TV recebe na hora.", 12, C.muted, lineHeight = 17)
+                }
+            }
         }
     }
 }

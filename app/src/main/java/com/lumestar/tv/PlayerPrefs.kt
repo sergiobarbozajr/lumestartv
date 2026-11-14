@@ -79,7 +79,7 @@ object PP {
     var fitH by IntP("telaHorizontal", 0)
     var faixasAuto by BoolP("faixasAuto", true)     // mede e tira as faixas pretas sozinho em cada vídeo
     // som
-    var audioAi by StrP("iaAudio", "auto")     // off | auto | dialogo | cinema | noturno
+    var audioAi by StrP("iaAudio", "off")      // off (som nativo, padrão) | auto | dialogo | cinema | noturno
     var eq by StrP("equalizador", "padrao")
     var bass by IntP("graves", 0)
     var treble by IntP("agudos", 0)

@@ -71,7 +71,7 @@ object PhoneServer {
         val boundary = Regex("(?i)content-type:\\s*multipart/form-data;\\s*boundary=([^\\r\\n;]+)").find(head)?.groupValues?.get(1)?.trim('"')
         if (first.startsWith("POST") && onReceive == null) {
             // a página fica ligada por causa do controle, mas a tela de receber listas não está aberta
-            msg = "<p class=err>Na TV, abra Configurações › Contas IPTV (ou Listas) para receber e envie de novo.</p>"
+            msg = "<p class=err>Na TV, abra Configurações › Contas IPTV, Listas, Transmissão de rede ou Endereços de navegador para receber e envie de novo.</p>"
         } else if (first.startsWith("POST") && boundary != null && len in 1..20_000_000) {
             // imagem do tema (envio de arquivo)
             val body = ByteArray(len); var got = 0
@@ -86,6 +86,7 @@ object PhoneServer {
                 val kv = it.split("=", limit = 2); if (kv.size == 2) URLDecoder.decode(kv[0], "UTF-8") to URLDecoder.decode(kv[1], "UTF-8").trim() else null
             }.toMap()
             val ok = (form["tipo"] == "lista" && form["url"].orEmpty().contains("://")) ||
+                ((form["tipo"] == "site" || form["tipo"] == "fluxo") && form["url"].orEmpty().contains("://")) ||
                 (form["tipo"] == "tmdb" && form["chave"].orEmpty().length >= 20) ||
                 (form["tipo"] == "conta" && form["servidor"].orEmpty().isNotBlank() && form["usuario"].orEmpty().isNotBlank() && form["senha"].orEmpty().isNotBlank())
             val dup = ok && form["tipo"] == "lista" && Store.hasList(form["url"].orEmpty())
@@ -207,6 +208,12 @@ button{font-size:16px;font-weight:700;padding:12px;border:0;border-radius:10px;b
 <input name="nome" placeholder="Nome da conta"><input name="servidor" placeholder="URL do servidor (ex.: http://servidor.com:8080)" required>
 <input name="usuario" placeholder="Usuário" required autocapitalize="off"><input name="senha" type="password" placeholder="Senha" required>
 <button>Enviar conta para a TV</button></form>
+<form method="post"><h2>Transmissão de rede (um canal ou vídeo)</h2><input type="hidden" name="tipo" value="fluxo">
+<input name="nome" placeholder="Nome (ex.: Câmera, Rádio)"><input name="url" type="url" placeholder="Endereço (http://… .m3u8, .ts, .mp4)" required>
+<button>Enviar transmissão para a TV</button></form>
+<form method="post"><h2>Site para o navegador da TV</h2><input type="hidden" name="tipo" value="site">
+<input name="nome" placeholder="Nome (ex.: YouTube)"><input name="url" type="url" placeholder="Endereço (https://…)" required>
+<button>Enviar site para a TV</button></form>
 <form method="post"><h2>Chave do TMDB (capas e sinopses)</h2><input type="hidden" name="tipo" value="tmdb">
 <input name="chave" placeholder="Chave da API do TMDB" required autocapitalize="off" autocomplete="off" spellcheck="false">
 <button>Enviar chave para a TV</button></form>

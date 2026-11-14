@@ -32,6 +32,7 @@ private val main = Handler(Looper.getMainLooper())
 fun StreamPanel(st: AppState, locked: Boolean) {
     var slot by remember { mutableIntStateOf(0) }
     PP.rev.let { }
+    PhoneBox(st)
     val s = PP.streams[slot]
     T("Cole o endereço de um vídeo ou transmissão e assista direto, como no VLC. Aceita http, https, HLS (.m3u8), DASH (.mpd), .ts, .mp4, .mkv, RTSP, RTMP e UDP.", 13, C.muted, lineHeight = 19)
     Seg("Endereços salvos", (0..4).map { i -> i to PP.streams[i].name.ifBlank { "${i + 1}" } }, slot, locked) { slot = it }
@@ -58,6 +59,7 @@ fun WebPanel(st: AppState, locked: Boolean) {
     val ctx = LocalContext.current
     PP.rev.let { }
     T("Guarde até 5 sites para abrir com um clique no navegador da TV.", 13, C.muted, lineHeight = 19)
+    PhoneBox(st)
     (0..4).forEach { i ->
         val w = PP.webs[i]
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
