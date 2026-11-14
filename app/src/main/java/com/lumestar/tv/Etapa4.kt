@@ -109,7 +109,7 @@ fun openApp(c: Context, st: AppState, a: TvApp) {
 }
 
 @Composable
-fun AppTile(st: AppState, a: TvApp, locked: Boolean) {
+fun AppTile(st: AppState, a: TvApp, locked: Boolean, escolha: Boolean = false) {
     val ctx = LocalContext.current
     val installed = remember(a) { appIntent(ctx, a) != null }
     // logo oficial: o banner/ícone que o próprio app instalado entrega ao Android; se não estiver instalado, o ícone do site da marca
@@ -123,7 +123,7 @@ fun AppTile(st: AppState, a: TvApp, locked: Boolean) {
             .border(if (f) 2.dp else 0.dp, if (f) Color.White else Color.Transparent, RoundedCornerShape(14.dp))
             .focusProperties { canFocus = !locked }
             .onFocusChanged { val n = it.isFocused; if (n && !f) Sfx.tick(); f = n }
-            .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); openApp(ctx, st, a) }
+            .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); if (escolha) st.streamApp = a else openApp(ctx, st, a) }
     ) {
         if (banner != null && banner.second) {
             // banner de TV (16:9): ocupa o card inteiro, como na tela inicial da TV
@@ -171,9 +171,9 @@ fun appArte(c: Context, a: TvApp): Pair<androidx.compose.ui.graphics.ImageBitmap
 }
 
 @Composable
-fun AppsGrid(st: AppState, apps: List<TvApp>, locked: Boolean, perRow: Int = 4) {
+fun AppsGrid(st: AppState, apps: List<TvApp>, locked: Boolean, perRow: Int = 4, escolha: Boolean = false) {
     Column(Modifier.focusGroup(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        apps.chunked(perRow).forEach { r -> Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { r.forEach { AppTile(st, it, locked) } } }
+        apps.chunked(perRow).forEach { r -> Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { r.forEach { AppTile(st, it, locked, escolha) } } }
     }
 }
 
@@ -181,9 +181,9 @@ fun AppsGrid(st: AppState, apps: List<TvApp>, locked: Boolean, perRow: Int = 4) 
 fun StreamingPage(st: AppState, locked: Boolean) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 28.dp, end = 28.dp, top = 56.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         T("Streaming", 30, C.fg, FontWeight.ExtraBold)
-        T("Abre o app oficial de cada serviço instalado na TV, com a sua assinatura. Os que não estão instalados abrem na Play Store.", 13, C.muted, lineHeight = 19, modifier = Modifier.width(620.dp))
+        T("Escolha um serviço: Assinatura externa abre o app oficial com a sua conta; Acesso interno mostra o que já está nas suas listas com o nome do serviço na categoria.", 13, C.muted, lineHeight = 19, modifier = Modifier.width(640.dp))
         Spacer(Modifier.height(6.dp))
-        AppsGrid(st, STREAM_APPS, locked)
+        AppsGrid(st, STREAM_APPS, locked, escolha = true)
         Spacer(Modifier.height(10.dp))
         T("Filmes e séries dublados grátis", 20, C.fg, FontWeight.ExtraBold)
         T("Serviços gratuitos e legais, pagos por anúncios: filmes e séries dublados em português do Brasil e cinema nacional. Os que não estão instalados abrem na Play Store.", 13, C.muted, lineHeight = 19, modifier = Modifier.width(620.dp))
