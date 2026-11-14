@@ -192,7 +192,7 @@ object Tmdb {
             try {
                 val br = get((if (m.tv) "tv/" else "movie/") + m.tid + "/watch/providers").optJSONObject("results")?.optJSONObject("BR")
                 val l = LinkedHashSet<String>()
-                for (tipo in listOf("flatrate", "free", "ads")) br?.optJSONArray(tipo)?.let { a -> for (i in 0 until a.length()) servico(a.getJSONObject(i).optString("provider_name"))?.let { s -> l.add(s) } } }
+                for (tipo in listOf("flatrate", "free", "ads")) br?.optJSONArray(tipo)?.let { a -> for (i in 0 until a.length()) servico(a.getJSONObject(i).optString("provider_name"))?.let { s -> l.add(s) } }
                 m.prov = l.joinToString(","); dirty = true; scheduleSave(); main.post { rev++ }
             } catch (e: Exception) {} finally { provPend.remove(m.tid) }
         }
