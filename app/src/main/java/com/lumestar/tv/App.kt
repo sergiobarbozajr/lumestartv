@@ -179,6 +179,10 @@ class AppState(val prefs: Prefs) {
     val exitReq = FocusRequester()
     val contentReq = FocusRequester()
     var update: Updater.Check? by mutableStateOf(null)
+    /** balão "nova versão": aparece ao abrir o app quando há atualização; "Depois" fecha até a próxima abertura */
+    var updAsk by mutableStateOf(false)
+    /** balão com as versões do título escolhido (dub 1, dub 2, leg 1…) */
+    var versoes: List<Item>? by mutableStateOf(null)
     fun say(msg: String) { toast = msg; toastId++ }
 
     // camadas por cima das telas
@@ -200,7 +204,7 @@ class AppState(val prefs: Prefs) {
     /** Recria o reprodutor do zero (ex.: trocar o modo de som), mesmo que seja o mesmo vídeo. */
     var playerGen by mutableIntStateOf(0)
     fun reabrirPlayer(r: PlayReq) { playerGen++; player = r }
-    val overlay get() = detail != null || player != null || kb != null || newsOpen != null || exitAsk
+    val overlay get() = detail != null || player != null || kb != null || newsOpen != null || exitAsk || versoes != null || updAsk
 }
 
 /** Notícias do Início (carregadas em segundo plano). */
@@ -289,7 +293,7 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
         Catalog.refresh(ctx)
         Updater.check(ctx) { r ->
             st.update = r
-            if (r.status == "new") st.say("Nova versão ${r.remote} disponível: Configurações › Atualização do app")
+            if (r.status == "new" && r.apkUrl != null) st.updAsk = true
         }
     }
     LaunchedEffect(Unit) {
@@ -302,9 +306,11 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
     val opening by remember { derivedStateOf { st.openT >= 0f } }
     LaunchedEffect(st.refocus) { if (st.refocus > 0) { delay(60); try { st.navReq[st.page]?.requestFocus() } catch (e: Exception) {} } }
     LaunchedEffect(st.focusTick) { val r = st.focusTarget; if (r != null) { delay(60); try { r.requestFocus() } catch (e: Exception) { st.refocus++ } } }
-    BackHandler(enabled = !opening && !st.overlay || st.exitAsk) {
+    BackHandler(enabled = !opening && !st.overlay || st.exitAsk || (st.updAsk && st.player == null) || (st.versoes != null && st.player == null)) {
         when {
             st.exitAsk -> st.closeExit()
+            st.versoes != null -> { st.versoes = null; st.refocus++ }
+            st.updAsk -> { st.updAsk = false; st.refocus++ }
             !st.navHasFocus -> try { st.navReq[st.page]?.requestFocus() } catch (e: Exception) {}
             st.page != "inicio" -> { st.page = "inicio"; try { st.navReq["inicio"]?.requestFocus() } catch (e: Exception) {} }
             else -> st.exitAsk = true
@@ -323,6 +329,8 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
         st.detail?.let { DetailDialog(st, it) }
         st.kb?.let { Keyboard(st, it) }
         st.player?.let { key(it.id, it.url, st.playerGen) { PlayerScreen(st, it) } }
+        if (st.player == null && st.detail == null && st.kb == null) st.versoes?.let { VersoesDialog(st, it) }
+        if (st.updAsk && st.player == null && st.kb == null && st.detail == null && st.versoes == null && st.openT < 0f) UpdateDialog(st)
         if (st.exitAsk) ExitDialog(st, finish)
         Toast(st)
     }
@@ -770,6 +778,43 @@ fun KVPequeno(rows: List<Pair<String, String>>) {
 }
 
 // ---------------- sair e avisos ----------------
+/** Balão de atualização: atalho para baixar e instalar sem passar por Configurações. */
+@Composable
+private fun UpdateDialog(st: AppState) {
+    val ctx = LocalContext.current
+    val u = st.update ?: return
+    val agora = remember { FocusRequester() }
+    var prog by remember { mutableIntStateOf(-2) }
+    var status by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) { delay(80); try { agora.requestFocus() } catch (e: Exception) {} }
+    Box(Modifier.fillMaxSize().background(Color(0xBF02040C)), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.width(440.dp).clip(RoundedCornerShape(20.dp)).background(C.panel).border(1.dp, C.a1, RoundedCornerShape(20.dp)).padding(26.dp).focusGroup(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            T("ATUALIZAÇÃO", 11, C.a1, FontWeight.Bold)
+            T("Nova versão ${u.remote} disponível", 22, C.fg, FontWeight.ExtraBold)
+            T("Você está na ${Updater.currentVersion(ctx)}. Suas listas e configurações continuam como estão.", 13, C.muted, lineHeight = 18)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.focusRequester(agora)) {
+                    Btn(if (prog in 0..99) "Baixando… $prog%" else "Atualizar agora", locked = false, primary = true) {
+                        val url = u.apkUrl ?: return@Btn
+                        if (prog in 0..99) return@Btn
+                        prog = 0; status = ""
+                        Updater.downloadAndInstall(ctx, url) { p ->
+                            prog = p
+                            status = when { p < 0 -> "O download falhou. Confira a internet e tente de novo."; p >= 100 -> "Download pronto. Confirme a instalação na tela da TV."; else -> status }
+                        }
+                    }
+                }
+                Btn("Depois", locked = false) { st.updAsk = false; st.refocus++ }
+            }
+            if (status.isNotEmpty()) T(status, 13, if (status.startsWith("Download")) C.ok else C.warn, FontWeight.SemiBold)
+            if (!Updater.canInstall(ctx)) T("Na primeira atualização a TV pede para liberar \"instalar apps desconhecidos\" para o LumeStarTV. Libere e volte aqui.", 12, C.warn, lineHeight = 17)
+        }
+    }
+}
+
 @Composable
 private fun ExitDialog(st: AppState, finish: () -> Unit) {
     val stay = remember { FocusRequester() }

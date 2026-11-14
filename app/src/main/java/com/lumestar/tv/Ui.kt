@@ -64,6 +64,8 @@ fun Img(url: String, w: Int, h: Int, modifier: Modifier = Modifier, crop: Boolea
 
 /** Abrir um item: canal toca direto; filme e série mostram os detalhes. */
 fun openItem(st: AppState, it: Item) {
+    val v = Catalog.versoes[it.id]?.filter { x -> Catalog.visible(x) }
+    if (v != null && v.size > 1) { st.versoes = v; return }
     if (it.kind == LIVE) st.play(PlayReq(it.id, it.title, it.url, true, 0L, it.group, it.ext)) else st.detail = it
 }
 
@@ -117,6 +119,7 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
             }
             if (it.kind == LIVE && it.id in PP.offline) Box(Modifier.align(Alignment.TopStart).padding(5.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xE0B0203C)).padding(horizontal = 6.dp, vertical = 2.dp)) { T("FORA DO AR", 8, Color.White, FontWeight.Bold) }
             if (fav) Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(20.dp).clip(CircleShape).background(Color(0xC8050816)), contentAlignment = Alignment.Center) { T("♥", 11, Color(0xFFFF8FB8), FontWeight.Bold) }
+            Catalog.versoes[it.id]?.size?.let { nv -> Box(Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xD8050816)).padding(horizontal = 6.dp, vertical = 2.dp)) { T("$nv versões", 9, Color.White, FontWeight.Bold) } }
             if (prog != null) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x55FFFFFF))) {
                 Box(Modifier.fillMaxWidth((prog.pos.toFloat() / prog.dur).coerceIn(0f, 1f)).height(3.dp).background(Brush.horizontalGradient(listOf(C.a1, C.a2))))
             }
