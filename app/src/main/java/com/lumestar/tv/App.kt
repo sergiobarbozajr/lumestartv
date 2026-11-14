@@ -183,6 +183,9 @@ class AppState(val prefs: Prefs) {
     var updAsk by mutableStateOf(false)
     /** balão com as versões do título escolhido (dub 1, dub 2, leg 1…) */
     var versoes: List<Item>? by mutableStateOf(null)
+    /** Streaming: serviço escolhido (balão Assinatura externa / Acesso interno) e o catálogo aberto */
+    var streamApp: TvApp? by mutableStateOf(null)
+    var catalogo: String? by mutableStateOf(null)
     fun say(msg: String) { toast = msg; toastId++ }
 
     // camadas por cima das telas
@@ -204,7 +207,7 @@ class AppState(val prefs: Prefs) {
     /** Recria o reprodutor do zero (ex.: trocar o modo de som), mesmo que seja o mesmo vídeo. */
     var playerGen by mutableIntStateOf(0)
     fun reabrirPlayer(r: PlayReq) { playerGen++; player = r }
-    val overlay get() = detail != null || player != null || kb != null || newsOpen != null || exitAsk || versoes != null || updAsk
+    val overlay get() = detail != null || player != null || kb != null || newsOpen != null || exitAsk || versoes != null || updAsk || streamApp != null
 }
 
 /** Notícias do Início (carregadas em segundo plano). */
@@ -306,10 +309,11 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
     val opening by remember { derivedStateOf { st.openT >= 0f } }
     LaunchedEffect(st.refocus) { if (st.refocus > 0) { delay(60); try { st.navReq[st.page]?.requestFocus() } catch (e: Exception) {} } }
     LaunchedEffect(st.focusTick) { val r = st.focusTarget; if (r != null) { delay(60); try { r.requestFocus() } catch (e: Exception) { st.refocus++ } } }
-    BackHandler(enabled = !opening && !st.overlay || st.exitAsk || (st.updAsk && st.player == null) || (st.versoes != null && st.player == null)) {
+    BackHandler(enabled = !opening && !st.overlay || st.exitAsk || (st.updAsk && st.player == null) || (st.versoes != null && st.player == null) || (st.streamApp != null && st.player == null)) {
         when {
             st.exitAsk -> st.closeExit()
             st.versoes != null -> { st.versoes = null; st.refocus++ }
+            st.streamApp != null -> { st.streamApp = null; st.refocus++ }
             st.updAsk -> { st.updAsk = false; st.refocus++ }
             !st.navHasFocus -> try { st.navReq[st.page]?.requestFocus() } catch (e: Exception) {}
             st.page != "inicio" -> { st.page = "inicio"; try { st.navReq["inicio"]?.requestFocus() } catch (e: Exception) {} }
@@ -330,6 +334,7 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
         st.kb?.let { Keyboard(st, it) }
         st.player?.let { key(it.id, it.url, st.playerGen) { PlayerScreen(st, it) } }
         if (st.player == null && st.detail == null && st.kb == null) st.versoes?.let { VersoesDialog(st, it) }
+        if (st.player == null) st.streamApp?.let { StreamingEscolha(st, it) }
         if (st.updAsk && st.player == null && st.kb == null && st.detail == null && st.versoes == null && st.openT < 0f) UpdateDialog(st)
         if (st.exitAsk) ExitDialog(st, finish)
         Toast(st)
@@ -456,12 +461,16 @@ private fun Page(st: AppState, locked: Boolean) {
                 "pesquisa" -> SearchPage(st, locked)
                 "lista" -> MyListPage(st, locked)
                 "lancamentos" -> ReleasesPage(st, locked)
-                "aovivo" -> TabPage(st, "aovivo", "TV ao vivo", n.desc, locked, hero = true)
+                "aovivo" -> LivePage(st, n.desc, locked)
                 "radio" -> RadioPage(st, locked)
                 "musicas" -> TabPage(st, "musicas", "Músicas", "Rádios e canais de música da sua lista, e os seus apps de música.", locked, hero = false, top = { MusicApps(st, locked) })
-                "streaming" -> StreamingPage(st, locked)
+                "streaming" -> st.catalogo?.let { CatalogoPage(st, it, locked) } ?: StreamingPage(st, locked)
                 "assistente" -> AssistantPage(st, locked)
-                "filmes", "series", "novelas", "infantil", "documentarios", "esportes", "noticias" -> TabPage(st, n.id, n.label, n.desc, locked)
+                "filmes", "series", "novelas", "infantil", "documentarios", "esportes", "noticias" -> {
+                    var servico by remember(n.id) { mutableStateOf("") }
+                    TabPage(st, n.id, n.label, n.desc, locked, rowsKey = servico, rowsOf = { Catalogos.rows(n.id, servico) },
+                        top = { FiltroCatalogo(n.id, servico, locked) { servico = it } })
+                }
                 else -> Column(Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 56.dp)) {
                     T(n.label, 28, C.fg, FontWeight.ExtraBold)
                     Spacer(Modifier.height(6.dp))

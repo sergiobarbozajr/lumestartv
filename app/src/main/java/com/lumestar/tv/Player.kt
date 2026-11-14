@@ -832,6 +832,9 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
                         Btn(l, on = panel == k, locked = false) { panel = if (panel == k) null else k }
                     }
                     Spacer(Modifier.weight(1f))
+                    val favId = remember(req.id) { Catalog.byId[req.id]?.let { (Catalog.versoes[it.id]?.firstOrNull() ?: it).id } ?: req.id }
+                    val fav = remember(Store.rev, favId) { Store.favs.contains(favId) }
+                    Btn(if (fav) "♥ Favorito" else "♡ Favoritar", on = fav, locked = false) { val on = Store.toggleFav(favId); say(if (on) "♥ Adicionado aos favoritos" else "Removido dos favoritos") }
                     Btn("✕", locked = false) { save(); st.closePlayer() }
                 }
             }
