@@ -132,6 +132,7 @@ object Catalog {
     /** Só troca as referências (instantâneo); chamar na linha da tela. */
     fun apply(b: Built) {
         items = b.items; byId = b.byId; byTab = b.byTab; versoes = b.versoes
+        android.util.Log.i("LumeStar", "versões agrupadas: ${b.versoes.values.distinctBy { it[0].id }.size} títulos em ${b.items.size} itens")
         rowsCache.clear()
         rev++
     }

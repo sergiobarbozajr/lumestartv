@@ -25,19 +25,29 @@ import kotlinx.coroutines.delay
 object Versoes {
     // marcas de versão: somem do nome para descobrir o "título base"
     private val MARCAS = Regex(
-        "\\b(dublado|dublada|dub|legendado|legendada|leg|dual( audio)?|nacional|" +
-        "fhd|full ?hd|uhd|4k|hd|sd|h ?265|h ?264|hevc|1080p?|720p?|480p?|" +
+        "\\b(dublado|dublada|dub|legendado|legendada|leg|dual( audio)?|multi ?audio|nacional|" +
+        "fhd|full ?hd|uhd|4k|hdr|hd|sd|h ?265|h ?264|x ?265|x ?264|hevc|2160p?|1080p?|720p?|480p?|\\d{2}fps|" +
+        "hdcam|cam|web ?dl|webrip|bluray|bdrip|hdrip|hdtv|aac|" +
         "alt|alternativo|op(cao)? ?\\d+|backup|reserva)\\b"
     )
-    private val SOBRA = Regex("[\\[\\](){}|·•*_\\-–—:.,²³¹]+")
+    private val SOBRA = Regex("[\\[\\](){}|·•*_\\-–—:.,²³¹!?'\"]+")
     private val ESPACO = Regex("\\s+")
-    private val DUB = Regex("\\b(dublado|dublada|dub|nacional)\\b")
-    private val LEG = Regex("\\b(legendado|legendada|leg)\\b")
-    private val DUAL = Regex("\\bdual( audio)?\\b")
+    // filme e série: tudo entre colchetes/parênteses é marca ([L], (D), (2019), [4K]) e o ano solto também
+    private val ENTRE = Regex("\\[[^\\]]*\\]|\\([^)]*\\)|\\{[^}]*\\}")
+    private val ANO = Regex("\\b(19|20)\\d{2}\\b")
+    private val DUB = Regex("\\b(dublado|dublada|dub|nacional)\\b|[\\[(]d[\\])]")
+    private val LEG = Regex("\\b(legendado|legendada|leg)\\b|[\\[(]l[\\])]")
+    private val DUAL = Regex("\\b(dual( audio)?|multi ?audio)\\b")
 
-    /** Chave do grupo: tipo + título sem as marcas de versão. */
+    /**
+     * Chave do grupo: tipo + título sem as marcas de versão.
+     * Canal: só o nome (o que está entre parênteses fica, para "Globo (SP)" não virar "Globo (RJ)").
+     * Filme e série: sem nada entre colchetes/parênteses e sem o ano; o ano entra depois, em [montar].
+     */
     fun chave(i: Item): String {
-        val base = ESPACO.replace(SOBRA.replace(MARCAS.replace(i.nt, " "), " "), " ").trim()
+        var t = i.nt
+        if (i.kind != LIVE) t = ANO.replace(ENTRE.replace(t, " "), " ")
+        val base = ESPACO.replace(SOBRA.replace(MARCAS.replace(t, " "), " "), " ").trim()
         // nome feito só de marcas (ex.: "HD") não vira grupo: fica com o nome inteiro
         return i.kind.toString() + "|" + if (base.length >= 2) base else i.nt
     }
@@ -64,12 +74,24 @@ object Versoes {
         }
     }
 
-    /** id de qualquer versão -> todas as versões do mesmo título (só quando há mais de uma). */
+    /**
+     * id de qualquer versão -> todas as versões do mesmo título (só quando há mais de uma).
+     * Filme e série com o mesmo nome e anos diferentes (um filme e o remake) ficam em grupos separados;
+     * quem veio sem ano entra no grupo do ano mais comum.
+     */
     fun montar(todos: List<Item>): Map<String, List<Item>> {
         val porChave = HashMap<String, ArrayList<Item>>()
         for (i in todos) porChave.getOrPut(chave(i)) { ArrayList() }.add(i)
         val out = HashMap<String, List<Item>>()
-        for (l in porChave.values) if (l.size > 1) { val o = ordenar(l); for (i in o) out[i.id] = o }
+        fun fecha(l: List<Item>) { if (l.size > 1) { val o = ordenar(l); for (i in o) out[i.id] = o } }
+        for (l in porChave.values) {
+            if (l.size < 2) continue
+            val anos = if (l[0].kind == LIVE) emptyMap() else l.filter { it.year > 0 }.groupBy { it.year }
+            if (anos.size <= 1) { fecha(l); continue }
+            val maior = anos.maxByOrNull { it.value.size }!!.key
+            val semAno = l.filter { it.year <= 0 }
+            for ((ano, itens) in anos) fecha(if (ano == maior) itens + semAno else itens)
+        }
         return out
     }
 
