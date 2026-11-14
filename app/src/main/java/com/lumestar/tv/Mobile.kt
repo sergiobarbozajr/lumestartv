@@ -397,12 +397,18 @@ private fun MEmpty(st: AppState, go: (String) -> Unit) {
 @Composable
 private fun MLive(st: AppState) {
     Catalog.rev.let { }; PP.rev.let { }
-    val rows = remember(Catalog.rev, Store.adultOpen) { Catalog.rows("aovivo") }
-    var cat by remember { mutableStateOf("Todos") }
+    val cont = remember(Catalog.rev, Store.adultOpen) { Canais.contagem() }
+    var modelo by remember { mutableStateOf("") }
+    if (modelo.isEmpty() && cont.isNotEmpty()) modelo = Canais.NOMES.keys.firstOrNull { (cont[it] ?: 0) > 0 } ?: Canais.NACIONAL
+    val rows = remember(Catalog.rev, Store.adultOpen, Store.rev, modelo) { Canais.rows(modelo.ifEmpty { Canais.NACIONAL }) }
+    var cat by remember(modelo) { mutableStateOf("Todos") }
     val list = if (cat == "Todos") rows.flatMap { it.second }.distinctBy { it.id } else rows.firstOrNull { it.first == cat }?.second ?: emptyList()
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { T("Ao vivo", 24, C.fg, FontWeight.ExtraBold, modifier = Modifier.weight(1f)); T("${list.size} canais", 12, C.dim, FontWeight.SemiBold) }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            items(Canais.NOMES.keys.filter { (cont[it] ?: 0) > 0 || it == modelo }.toList()) { k -> MChip("${Canais.NOMES[k]} · ${cont[k] ?: 0}", k == modelo) { modelo = k } }
+        }
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             items(listOf("Todos") + rows.map { it.first }) { c -> MChip(c, c == cat) { cat = c } }
         }
         if (list.isEmpty()) T("Nenhum canal ao vivo. Adicione sua lista em Mais › Configurações.", 13, C.muted, modifier = Modifier.padding(16.dp))
@@ -414,6 +420,10 @@ private fun MLive(st: AppState) {
                     }
                     Column(Modifier.weight(1f).padding(start = 12.dp)) { T(c.title, 14, C.fg, FontWeight.Bold, maxLines = 1); T(c.group, 12, C.muted, maxLines = 1) }
                     if (c.id in PP.offline) T("FORA DO AR", 9, C.bad, FontWeight.ExtraBold) else T("● AO VIVO", 9, C.bad, FontWeight.ExtraBold)
+                    val fav = remember(Store.rev) { Store.favs.contains(c.id) }
+                    Box(Modifier.padding(start = 8.dp).size(34.dp).clip(CircleShape).clickable { val on = Store.toggleFav(c.id); st.say(if (on) "♥ Nos favoritos" else "Removido dos favoritos") }, contentAlignment = Alignment.Center) {
+                        T(if (fav) "♥" else "♡", 18, if (fav) Color(0xFFFF8FB8) else C.muted, FontWeight.Bold)
+                    }
                 }
             }
         }

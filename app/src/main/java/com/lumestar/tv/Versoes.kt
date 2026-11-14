@@ -44,8 +44,21 @@ object Versoes {
      * Canal: só o nome (o que está entre parênteses fica, para "Globo (SP)" não virar "Globo (RJ)").
      * Filme e série: sem nada entre colchetes/parênteses e sem o ano; o ano entra depois, em [montar].
      */
+    // canal: número, região (UF/cidade) ou câmera no fim do nome são versões do mesmo canal
+    // ("Globo 1", "Globo 2", "SBT RJ", "SBT SP", "Reality Câmera 3")
+    private val UF = "ac|al|ap|am|ba|ce|df|es|go|ma|mt|ms|mg|pa|pb|pr|pe|pi|rj|rn|rs|ro|rr|sc|sp|se|to"
+    private val CIDADE = "sao paulo|rio( de janeiro)?|brasilia|bh|belo horizonte|recife|salvador|fortaleza|curitiba|porto alegre|goiania|manaus|belem|campinas|nordeste|sul|norte|interior|capital|internacional"
+    private val FIM_CANAL = Regex("(\\s+((cam(era)?|camara|tela|sinal|feed)\\s*\\d+|\\d{1,2}|$UF|$CIDADE))+$")
+    // nomes em que o número é o próprio canal, não versão (ex.: "Canal 4", "TV 3", "Rede 21")
+    private val NUMERO_E_NOME = Regex("^(canal|tv|rede|channel|band|record|ch)$")
+
     fun chave(i: Item): String {
         var t = i.nt
+        if (i.kind == LIVE) {
+            val limpo = ESPACO.replace(SOBRA.replace(MARCAS.replace(t, " "), " "), " ").trim()
+            val semFim = FIM_CANAL.replace(limpo, "").trim()
+            t = if (semFim.length >= 2 && !NUMERO_E_NOME.matches(semFim)) semFim else limpo
+        }
         if (i.kind != LIVE) t = ANO.replace(ENTRE.replace(t, " "), " ")
         val base = ESPACO.replace(SOBRA.replace(MARCAS.replace(t, " "), " "), " ").trim()
         // nome feito só de marcas (ex.: "HD") não vira grupo: fica com o nome inteiro
@@ -62,11 +75,12 @@ object Versoes {
     }
 
     /** Ordem dentro do grupo: dublado, dual, legendado, outros; em cada um, a melhor qualidade primeiro. */
-    fun ordenar(l: List<Item>): List<Item> = l.sortedWith(compareBy<Item> { tipo(it.nt) }.thenByDescending { qualidade(it.nt).first })
+    fun ordenar(l: List<Item>): List<Item> = if (l.firstOrNull()?.kind == LIVE) l.sortedBy { it.nt } else l.sortedWith(compareBy<Item> { tipo(it.nt) }.thenByDescending { qualidade(it.nt).first })
 
     /** Nomes curtos para o balão: "Dub 1", "Dub 2 · FHD", "Leg 1"… (lista já ordenada). */
     fun rotulos(l: List<Item>): List<String> {
         val conta = IntArray(4)
+        if (l.firstOrNull()?.kind == LIVE) return l.map { it.title }
         return l.map { i ->
             val t = tipo(i.nt); conta[t]++
             val q = qualidade(i.nt).second

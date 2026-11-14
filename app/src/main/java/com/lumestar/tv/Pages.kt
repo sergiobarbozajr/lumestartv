@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -145,11 +146,12 @@ private fun Hint(title: String, text: String) {
 
 // ---------------- abas por categoria ----------------
 @Composable
-fun TabPage(st: AppState, tab: String, title: String, desc: String, locked: Boolean, hero: Boolean = true, top: (@Composable () -> Unit)? = null) {
+fun TabPage(st: AppState, tab: String, title: String, desc: String, locked: Boolean, hero: Boolean = true, top: (@Composable () -> Unit)? = null,
+            rowsKey: Any? = null, rowsOf: (() -> List<Pair<String, List<Item>>>)? = null) {
     val rev = Catalog.rev
     var recent by remember(tab) { mutableStateOf(false) }
-    val rows = remember(rev, tab, recent, Store.adultOpen) {
-        Catalog.rows(tab).map { (g, l) -> g to if (recent) l.sortedByDescending { it.year } else l }
+    val rows = remember(rev, tab, recent, Store.adultOpen, rowsKey, Store.rev) {
+        (rowsOf?.invoke() ?: Catalog.rows(tab)).map { (g, l) -> g to if (recent) l.sortedByDescending { it.year } else l }
     }
     val heroL = remember(rev, tab) { if (hero) heroFrom(rows.flatMap { it.second }) else emptyList() }
     val total = rows.sumOf { it.second.size }
@@ -169,8 +171,26 @@ fun TabPage(st: AppState, tab: String, title: String, desc: String, locked: Bool
                 else T("Nada nesta aba na sua lista por enquanto.", 13, C.muted)
             }
         }
-        items(rows, key = { "$tab|" + it.first }) { (g, l) -> Box(Modifier.padding(start = 28.dp)) { ItemRow(st, g, l, locked) } }
+        items(rows, key = { "$tab|$rowsKey|" + it.first }) { (g, l) -> Box(Modifier.padding(start = 28.dp)) { ItemRow(st, g, l, locked) } }
     }
+}
+
+/** TV ao vivo: modelos Nacional / Internacional / Geral, com ♥ Favoritos e Reality shows no topo. */
+@Composable
+fun LivePage(st: AppState, desc: String, locked: Boolean) {
+    val cont = remember(Catalog.rev, Store.adultOpen) { Canais.contagem() }
+    var modelo by rememberSaveable { mutableStateOf("") }
+    if (modelo.isEmpty() && cont.isNotEmpty()) modelo = Canais.NOMES.keys.firstOrNull { (cont[it] ?: 0) > 0 } ?: Canais.NACIONAL
+    val m = modelo.ifEmpty { Canais.NACIONAL }
+    TabPage(st, "aovivo", "TV ao vivo", desc, locked, hero = true, rowsKey = m, rowsOf = { Canais.rows(m) }, top = {
+        Row(Modifier.padding(start = 28.dp, top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Canais.NOMES.forEach { (k, nome) ->
+                val n = cont[k] ?: 0
+                if (n > 0 || k == m) Chip("$nome · $n", k == m, locked) { modelo = k }
+            }
+        }
+        T("OK duas vezes num canal (ou ♡ Favoritar no reprodutor) põe o canal em ♥ Favoritos.", 11, C.dim, modifier = Modifier.padding(start = 28.dp, top = 6.dp))
+    })
 }
 
 @Composable

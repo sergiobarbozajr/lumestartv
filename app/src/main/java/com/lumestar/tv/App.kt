@@ -456,7 +456,7 @@ private fun Page(st: AppState, locked: Boolean) {
                 "pesquisa" -> SearchPage(st, locked)
                 "lista" -> MyListPage(st, locked)
                 "lancamentos" -> ReleasesPage(st, locked)
-                "aovivo" -> TabPage(st, "aovivo", "TV ao vivo", n.desc, locked, hero = true)
+                "aovivo" -> LivePage(st, n.desc, locked)
                 "radio" -> RadioPage(st, locked)
                 "musicas" -> TabPage(st, "musicas", "Músicas", "Rádios e canais de música da sua lista, e os seus apps de música.", locked, hero = false, top = { MusicApps(st, locked) })
                 "streaming" -> StreamingPage(st, locked)
