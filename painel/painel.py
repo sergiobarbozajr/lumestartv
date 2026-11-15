@@ -61,8 +61,11 @@ def iniciar():
         create table if not exists aparelho(id integer primary key, conta_id integer, aparelho text, nome text, token text unique, visto text);
         create table if not exists historico(id integer primary key, quando text, acao text, usuario text, detalhe text);
         """)
-        try: c.execute("alter table conta add column senha_cifrada text")
-        except sqlite3.OperationalError: pass
+        c.execute("create table if not exists config(chave text primary key, valor text)")
+        for col in ("senha_cifrada text", "sobrenome text", "whatsapp text", "servidor text", "teste integer default 0", "origem text", "aparelho_cad text"):
+            try: c.execute("alter table conta add column " + col)
+            except sqlite3.OperationalError: pass
+        c.execute("insert or ignore into config values('dias_teste','1')")
         # conta de teste criada antes desta versão: guarda a senha conhecida para aparecer no painel
         k = c.execute("select * from conta where usuario='sbj1994' and senha_cifrada is null").fetchone()
         if k and confere("1994", k["hash"], k["sal"]): c.execute("update conta set senha_cifrada=? where id=?", (cifra("1994"), k["id"]))
@@ -78,11 +81,29 @@ def hash_senha(s, sal=None):
     return hashlib.pbkdf2_hmac("sha256", s.encode(), bytes.fromhex(sal), 200_000).hex(), sal
 def confere(s, h, sal): return hmac.compare_digest(hash_senha(s, sal)[0], h)
 
-def criar_conta(c, usuario, senha, nome, vence):
+def criar_conta(c, usuario, senha, nome, vence, sobrenome="", whatsapp="", teste=0, origem="painel", aparelho_cad=None, pago=True):
     h, sal = hash_senha(senha)
-    c.execute("insert into conta(usuario,hash,sal,nome,vence,pago_em,criado,senha_cifrada) values(?,?,?,?,?,?,?,?)",
-              (usuario.strip().lower(), h, sal, nome, vence, hoje().isoformat(), dt.datetime.now().isoformat(timespec="seconds"), cifra(senha)))
-    registrar(c, "Conta criada", usuario.strip().lower(), f"nome: {nome or '—'} · vence {vence}")
+    c.execute("insert into conta(usuario,hash,sal,nome,vence,pago_em,criado,senha_cifrada,sobrenome,whatsapp,teste,origem,aparelho_cad) values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              (usuario.strip().lower(), h, sal, nome, vence, hoje().isoformat() if pago else None, dt.datetime.now().isoformat(timespec="seconds"),
+               cifra(senha), sobrenome, whatsapp, teste, origem, aparelho_cad))
+    registrar(c, "Conta criada" + (" pelo app (teste grátis)" if origem == "app" else ""), usuario.strip().lower(),
+              f"{(nome + ' ' + (sobrenome or '')).strip() or '—'}{' · WhatsApp ' + whatsapp if whatsapp else ''} · vence {vence}")
+
+def config(c, chave, padrao=""):
+    r = c.execute("select valor from config where chave=?", (chave,)).fetchone()
+    return r["valor"] if r else padrao
+
+def novo_codigo(c):
+    """Código do usuário: 7 números (fácil de digitar no controle), sem repetir."""
+    while True:
+        cod = str(secrets.randbelow(9_000_000) + 1_000_000)
+        if not c.execute("select 1 from conta where usuario=?", (cod,)).fetchone(): return cod
+
+def nova_senha():
+    """8 letras minúsculas e números, sem os que se confundem (l, 1, o, 0, i)."""
+    return "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(8))
+
+def so_numeros(s): return "".join(ch for ch in str(s or "") if ch.isdigit())
 
 def estado(conta):
     """ativa | vencida (ainda no prazo para reativar) | expirada | bloqueada"""
@@ -95,19 +116,21 @@ def estado(conta):
 
 def resumo(conta, token=None):
     v = data(conta["vence"]); e = estado(conta)
-    r = {"ok": True, "usuario": conta["usuario"], "nome": conta["nome"] or "", "estado": e, "premium": e == "ativa",
+    r = {"ok": True, "usuario": conta["usuario"], "nome": conta["nome"] or "", "sobrenome": conta["sobrenome"] or "", "estado": e, "premium": e == "ativa",
+         "teste": bool(conta["teste"]), "servidor": (conta["servidor"] or "").strip(), "hoje": hoje().isoformat(),
          "vence": v.isoformat() if v else "", "reativar_ate": (v + dt.timedelta(days=conta["reativar_dias"] or 0)).isoformat() if v else ""}
     if token: r["token"] = token
     return r
 
 falhas = {}
+cadastros = {}  # ip → horários dos cadastros feitos pelo app (limite de 5 por dia por rede)
 def bloqueado(ip):
     agora = time.time(); l = [t for t in falhas.get(ip, []) if agora - t < 900]; falhas[ip] = l
     return len(l) >= 10
 
 # ---------------- páginas do painel ----------------
 CSS = """<meta name=viewport content="width=device-width,initial-scale=1"><style>
-body{margin:0;font-family:system-ui,sans-serif;background:#050816;color:#eef2ff;padding:20px;max-width:1100px}
+body{margin:0;font-family:system-ui,sans-serif;background:#050816;color:#eef2ff;padding:20px}main{max-width:1150px}
 h1{margin:0 0 14px}h2{font-size:17px;margin:22px 0 8px}a{color:#5aa8ff}
 table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:8px;border-bottom:1px solid #243069;text-align:left;vertical-align:top}
 form.box{background:#0e1538;border:1px solid #243069;border-radius:14px;padding:14px;display:flex;gap:8px;flex-wrap:wrap;align-items:end}
@@ -117,7 +140,23 @@ button{font-size:14px;font-weight:700;padding:9px 12px;border:0;border-radius:8p
 button.sec{background:#243069;color:#eef2ff}.ativa{color:#52d6a8}.vencida{color:#ffd166}.expirada,.bloqueada,.sem{color:#ff6f8e}
 .msg{padding:10px;border-radius:10px;background:#0e1538;margin-bottom:12px}
 .senha{font-family:monospace;font-size:15px;letter-spacing:1px}.olho{padding:4px 8px;font-size:12px;margin-left:6px}
-.destaque{outline:2px solid #52d6a8;border-radius:6px;padding:2px 4px}</style>
+.destaque{outline:2px solid #52d6a8;border-radius:6px;padding:2px 4px}
+.barra{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap}form.mini{display:flex;gap:8px;align-items:end}
+.cod{font-family:'Segoe UI Light','Helvetica Neue',system-ui,sans-serif;font-weight:300;letter-spacing:3px;font-size:18px;color:#eef2ff}
+.cod.g{font-size:38px;letter-spacing:6px;margin:4px 0 6px}.senha.g{font-size:20px}
+.tag{background:#243069;border-radius:6px;padding:1px 6px;font-size:11px;color:#9aa6d6}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;vertical-align:middle}
+.dot.verde{background:#52d6a8;box-shadow:0 0 8px #52d6a8}.dot.amarelo{background:#ffd166;box-shadow:0 0 8px #ffd166}
+td.acoes{white-space:nowrap}td.acoes form{display:inline}a.btn{display:inline-block;padding:9px 12px;border-radius:8px;background:#243069;color:#eef2ff;text-decoration:none;font-weight:700;font-size:14px;margin-right:6px}
+tr.sel td{background:#0e1538}
+.com-painel main{margin-right:400px}
+aside{position:fixed;top:0;right:0;bottom:0;width:380px;overflow:auto;background:#0b1130;border-left:1px solid #243069;padding:18px;box-sizing:border-box;box-shadow:-12px 0 40px #0008}
+aside .topo{display:flex;justify-content:space-between;align-items:center}aside h2{margin:0}aside h3{font-size:15px;margin:16px 0 6px}
+aside .fechar{font-size:20px;text-decoration:none;color:#9aa6d6}aside form{margin-top:10px}aside .status{margin:8px 0}
+form.col{display:flex;flex-direction:column;gap:8px}form.col input,form.col select{width:100%;box-sizing:border-box}
+.ap{padding:6px 0;border-bottom:1px solid #243069;font-size:13px}.info{color:#9aa6d6;font-size:12px}
+button.perigo{background:#5a1f33;color:#ffd6df}
+@media(max-width:900px){.com-painel main{margin-right:0}aside{position:static;width:auto;margin-top:16px}}</style>
 <script>
 function olho(b){var s=b.previousElementSibling,v=s.dataset.v==="1";s.textContent=v?"••••••":s.dataset.s;s.dataset.v=v?"0":"1";b.textContent=v?"👁 mostrar":"🙈 ocultar";}
 function todas(m){document.querySelectorAll(".olho").forEach(function(b){var s=b.previousElementSibling;if((s.dataset.v==="1")!==m)olho(b);});}
@@ -168,52 +207,79 @@ class H(BaseHTTPRequestHandler):
             if not self.admin_ok(): return self.responder(200, pagina(f"""<h1>Painel LumeStarTV</h1>{'<div class=msg>Usuário ou senha errados.</div>' if q.get('erro') else ''}
                 <form class=box method=post action=/admin/entrar><label>Usuário<input name=u required></label>
                 <label>Senha<input name=s type=password required></label><button>Entrar</button></form>"""))
-            return self.responder(200, self.lista(q.get("msg", ""), q.get("ver")))
+            return self.responder(200, self.lista(q.get("msg", ""), q.get("ver"), q.get("abrir")))
         if p.path == "/saude": return self.json(200, {"ok": True})
         self.responder(404, pagina("<h1>Não encontrado</h1>"))
 
-    def lista(self, msg, mostrar=None):
+    def lista(self, msg, mostrar=None, abrir=None):
         with db() as c:
             hist = c.execute("select * from historico order by id desc limit 300").fetchall()
-            contas = c.execute("select * from conta order by usuario").fetchall()
+            contas = c.execute("select * from conta order by criado desc").fetchall()
+            dias_teste = config(c, "dias_teste", "1")
             aps = {}
             for a in c.execute("select * from aparelho order by visto desc"): aps.setdefault(a["conta_id"], []).append(a)
-        linhas = ""
-        for k in contas:
-            st = estado(k); lista_ap = aps.get(k["id"], [])
-            ap_html = "".join(f"<div>{e(a['nome'] or 'Aparelho')} · {e((a['visto'] or '')[:16].replace('T',' '))} "
-                              f"<form style=display:inline method=post action=/admin/aparelho><input type=hidden name=id value={a['id']}><button class=sec>remover</button></form></div>" for a in lista_ap) or "—"
+        def senha_html(k, grande=False):
             sv = decifra(k["senha_cifrada"]) if k["senha_cifrada"] else None
-            ver = mostrar == k["usuario"] and sv is not None
-            if sv is None: senha_html = "<span class=senha style=color:#9aa6d6>não guardada · defina uma nova</span>"
-            else: senha_html = (f"<span class='senha{' destaque' if ver else ''}' data-s='{e(sv)}' data-v={'1' if ver else '0'}>{e(sv) if ver else '••••••'}</span>"
-                                f"<button type=button class='sec olho' onclick=olho(this)>{'🙈 ocultar' if ver else '👁 mostrar'}</button>")
-            linhas += f"""<tr><td><b>{e(k['usuario'])}</b><br>{e(k['nome'])}</td><td>{senha_html}</td><td class={st.split()[0]}>{st}{'<br><small>defina o vencimento e salve</small>' if st == 'sem data' else ''}</td>
-              <td>vence {br(k['vence'])}<br>pago {br(k['pago_em'])}<br>reativar até {k['reativar_dias']} dias</td>
-              <td>{len(lista_ap)}/{MAX_APARELHOS}<br>{ap_html}</td>
-              <td><form class=box method=post action=/admin/editar><input type=hidden name=id value={k['id']}>
-                <label>Usuário<input name=usuario value="{e(k['usuario'])}" required style=width:110px></label>
-                <label>Nome<input name=nome value="{e(k['nome'])}" style=width:110px></label>
-                <label>Vence<input type=date name=vence value={e(k['vence'])} required></label>
-                <label>Pago em<input type=date name=pago_em value={e(k['pago_em'])}></label>
-                <label>Dias p/ reativar<input type=number name=reativar_dias min=0 max=90 value={k['reativar_dias']} style=width:70px></label>
-                <label>Situação<select name=ativo><option value=1 {'selected' if k['ativo'] else ''}>liberada</option><option value=0 {'' if k['ativo'] else 'selected'}>bloqueada</option></select></label>
-                <label>Nova senha<input name=senha type=password placeholder="(manter)"></label>
-                <button>Salvar</button></form>
-                <form method=post action=/admin/pagar style=margin-top:6px><input type=hidden name=id value={k['id']}><button>Pagamento recebido: +30 dias</button></form>
-                <form method=post action=/admin/excluir style=margin-top:6px onsubmit="return confirm('Excluir a conta {e(k['usuario'])}? Os aparelhos dela também saem. Isso não tem como desfazer.')"><input type=hidden name=id value={k['id']}><button class=sec>Excluir conta</button></form></td></tr>"""
-        return pagina(f"""<h1>Painel LumeStarTV</h1>{f'<div class=msg>{e(msg)}</div>' if msg else ''}
-          <h2>Nova conta</h2><form class=box method=post action=/admin/nova>
-          <label>Usuário<input name=usuario required></label><label>Senha<input name=senha type=password required></label>
-          <label>Nome<input name=nome></label><label>Vence<input type=date name=vence value={(hoje()+dt.timedelta(days=30)).isoformat()} required></label>
+            if sv is None: return "<span class=senha style=color:#9aa6d6>não guardada · defina uma nova</span>"
+            ver = mostrar == k["usuario"]
+            return (f"<span class='senha{' destaque' if ver else ''}{' g' if grande else ''}' data-s='{e(sv)}' data-v={'1' if ver else '0'}>{e(sv) if ver else '••••••'}</span>"
+                    f"<button type=button class='sec olho' onclick=olho(this)>{'🙈 ocultar' if ver else '👁 mostrar'}</button>")
+        def bolinha(k):
+            st = estado(k); ok = st == "ativa"
+            rot = ("teste grátis" if k["teste"] else "ativo · com acesso") if ok else ("aguardando acesso" if st in ("vencida", "sem data") else st)
+            return f"<span class='dot {'verde' if ok else 'amarelo'}'></span>{rot}"
+        linhas = ""; painel = ""
+        for k in contas:
+            nome = (f"{k['nome'] or ''} {k['sobrenome'] or ''}").strip() or "—"
+            zap = k["whatsapp"] or ""
+            zap_html = f"<a href='https://wa.me/55{e(zap)}' target=_blank rel=noopener>{e(zap)}</a>" if zap else "—"
+            linhas += f"""<tr{' class=sel' if str(k['id']) == str(abrir) else ''}><td><span class=cod>{e(k['usuario'])}</span><br>{e(nome)}{' <small class=tag>app</small>' if k['origem'] == 'app' else ''}</td>
+              <td>{zap_html}</td><td>{senha_html(k)}</td><td>{bolinha(k)}</td><td>{br(k['vence'])}</td><td>{len(aps.get(k['id'], []))}/{MAX_APARELHOS}</td>
+              <td class=acoes><a class=btn href='/admin?abrir={k['id']}'>Detalhes ›</a>
+                <form method=post action=/admin/pagar><input type=hidden name=id value={k['id']}><button>+30 dias</button></form></td></tr>"""
+            if str(k["id"]) == str(abrir):
+                lista_ap = aps.get(k["id"], [])
+                ap_html = "".join(f"<div class=ap>{e(a['nome'] or 'Aparelho')} · {e((a['visto'] or '')[:16].replace('T',' '))} "
+                                  f"<form style=display:inline method=post action=/admin/aparelho><input type=hidden name=id value={a['id']}><input type=hidden name=volta value={k['id']}><button class=sec>remover</button></form></div>" for a in lista_ap) or "<div class=ap>Nenhum aparelho</div>"
+                srv = (k["servidor"] or "").strip()
+                painel = f"""<aside><div class=topo><h2>{e(nome)}</h2><a class=fechar href=/admin>✕</a></div>
+                  <div class='cod g'>{e(k['usuario'])}</div><div>{senha_html(k, True)}</div>
+                  <p class=status>Status serv: {bolinha(k)}</p>
+                  <form method=post action=/admin/editar class=col><input type=hidden name=id value={k['id']}>
+                    <label>Código (usuário)<input name=usuario value="{e(k['usuario'])}" required></label>
+                    <label>Nome<input name=nome value="{e(k['nome'])}"></label>
+                    <label>Sobrenome<input name=sobrenome value="{e(k['sobrenome'])}"></label>
+                    <label>WhatsApp (DDD + número)<input name=whatsapp value="{e(k['whatsapp'])}" inputmode=numeric></label>
+                    <label>Servidor deste usuário (oculto no app; vazio = padrão do app)<input name=servidor value="{e(srv)}" placeholder="ex.: 192.168.2.106:8080"></label>
+                    <label>Vence<input type=date name=vence value={e(k['vence'])} required></label>
+                    <label>Pago em<input type=date name=pago_em value={e(k['pago_em'])}></label>
+                    <label>Dias p/ reativar<input type=number name=reativar_dias min=0 max=90 value={k['reativar_dias']}></label>
+                    <label>Tipo<select name=teste><option value=1 {'selected' if k['teste'] else ''}>teste grátis</option><option value=0 {'' if k['teste'] else 'selected'}>assinatura</option></select></label>
+                    <label>Situação<select name=ativo><option value=1 {'selected' if k['ativo'] else ''}>liberada</option><option value=0 {'' if k['ativo'] else 'selected'}>bloqueada</option></select></label>
+                    <label>Nova senha<input name=senha placeholder="(manter a atual)"></label>
+                    <button>Salvar alterações</button></form>
+                  <form method=post action=/admin/pagar><input type=hidden name=id value={k['id']}><input type=hidden name=volta value={k['id']}><button>Pagamento recebido: +30 dias</button></form>
+                  <h3>Aparelhos ({len(lista_ap)}/{MAX_APARELHOS})</h3>{ap_html}
+                  <p class=info>Criado em {e((k['criado'] or '')[:16].replace('T', ' '))}{' pelo app' if k['origem'] == 'app' else ''}</p>
+                  <form method=post action=/admin/excluir onsubmit="return confirm('Excluir a conta {e(k['usuario'])}? Os aparelhos dela também saem. Isso não tem como desfazer.')"><input type=hidden name=id value={k['id']}><button class=perigo>Excluir conta</button></form>
+                </aside>"""
+        return pagina(f"""<div class='{'com-painel' if painel else ''}'><main>
+          <div class=barra><h1>Painel LumeStarTV</h1>
+            <form method=post action=/admin/config class=mini><label>Dias de teste grátis (novo cadastro pelo app)<input type=number name=dias_teste min=0 max=30 value={e(dias_teste)} style=width:70px></label><button class=sec>Salvar</button></form></div>
+          {f'<div class=msg>{e(msg)}</div>' if msg else ''}
+          <h2>Nova conta pelo painel</h2><form class=box method=post action=/admin/nova>
+          <label>Código (vazio = automático)<input name=usuario></label><label>Senha (vazio = automática)<input name=senha></label>
+          <label>Nome<input name=nome></label><label>Sobrenome<input name=sobrenome></label><label>WhatsApp<input name=whatsapp inputmode=numeric></label>
+          <label>Vence<input type=date name=vence value={(hoje()+dt.timedelta(days=30)).isoformat()} required></label>
           <button>Criar conta</button></form>
           <h2>Contas ({len(contas)}) <button type=button class=sec onclick=todas(true)>👁 mostrar todas as senhas</button> <button type=button class=sec onclick=todas(false)>🙈 ocultar todas</button></h2>
-          <table><tr><th>Conta</th><th>Senha</th><th>Situação</th><th>Datas</th><th>Aparelhos</th><th>Alterar</th></tr>{linhas}</table>
+          <table><tr><th>Código / nome</th><th>WhatsApp</th><th>Senha</th><th>Status serv</th><th>Vence</th><th>Aparelhos</th><th></th></tr>{linhas or "<tr><td colspan=7>Nenhuma conta ainda.</td></tr>"}</table>
           <h2>Histórico de cadastro ({len(hist)}{'+' if len(hist) == 300 else ''})</h2>
           <form method=post action=/admin/limpar-historico onsubmit="return confirm('Apagar todo o histórico? As contas não são apagadas.')"><button class=sec>Limpar histórico</button></form>
           <table><tr><th>Quando</th><th>O que</th><th>Conta</th><th>Detalhe</th></tr>{"".join(f"<tr><td>{e(h['quando'].replace('T', ' '))}</td><td>{e(h['acao'])}</td><td>{e(h['usuario'])}</td><td>{e(h['detalhe'])}</td></tr>" for h in hist) or "<tr><td colspan=4>Nada registrado ainda.</td></tr>"}</table>
-          <p><form method=post action=/admin/sair><button class=sec>Sair do painel</button></form>
-          <form method=post action=/admin/parar style=display:inline onsubmit="return confirm('Parar o servidor? Os aparelhos ligados ao app perdem a conexão até ligar de novo.')"><button class=sec>Parar servidor</button></form></p>""")
+          <p><form method=post action=/admin/sair style=display:inline><button class=sec>Sair do painel</button></form>
+          <form method=post action=/admin/parar style=display:inline onsubmit="return confirm('Parar o servidor? Os aparelhos ligados ao app perdem a conexão até ligar de novo.')"><button class=sec>Parar servidor</button></form></p>
+          </main>{painel}</div>""")
 
     # -------- POST --------
     def do_POST(self):
@@ -235,45 +301,50 @@ class H(BaseHTTPRequestHandler):
                 tok = secrets.token_urlsafe(32); c.execute("insert into sessao values(?,?)", (tok, time.time()))
             return self.ir("/admin", f"painel={tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200")
         if not self.admin_ok(): return self.ir("/admin")
-        msg = "Salvo."; ver = ""
+        msg = "Salvo."; ver = ""; abrir = f.get("volta") or ""
         with trava, db() as c:
             if p == "/admin/sair": c.execute("delete from sessao"); return self.ir("/admin", "painel=; Max-Age=0; Path=/")
             elif p == "/admin/parar":
                 self.responder(200, pagina("<h1>Painel LumeStarTV</h1><p>Servidor parado. Pode fechar esta aba.</p>"))
                 threading.Timer(0.3, lambda: os._exit(0)).start()
                 return
+            elif p == "/admin/config":
+                d_t = max(0, min(30, int(so_numeros(f.get("dias_teste")) or 0)))
+                c.execute("insert or replace into config values('dias_teste',?)", (str(d_t),))
+                registrar(c, "Configuração", "", f"dias de teste grátis para novo cadastro: {d_t}"); msg = f"Novo cadastro pelo app ganha {d_t} dia(s) de teste."
             elif p == "/admin/nova":
+                u = (f.get("usuario") or "").strip().lower() or novo_codigo(c); s = (f.get("senha") or "").strip() or nova_senha()
                 if data(f.get("vence")) is None: msg = "Informe a data de vencimento."
                 else:
-                  try: criar_conta(c, f["usuario"], f["senha"], f.get("nome", ""), f["vence"]); msg = "Conta criada."; ver = f["usuario"].strip().lower()
-                  except sqlite3.IntegrityError: msg = "Esse usuário já existe."
+                  try:
+                      criar_conta(c, u, s, f.get("nome", "").strip(), f["vence"], f.get("sobrenome", "").strip(), so_numeros(f.get("whatsapp")))
+                      msg = f"Conta criada: código {u}."; ver = u; abrir = c.execute("select id from conta where usuario=?", (u,)).fetchone()["id"]
+                  except sqlite3.IntegrityError: msg = "Esse código já existe."
             elif p == "/admin/editar":
-                antes = c.execute("select * from conta where id=?", (int(f["id"]),)).fetchone()
-                if data(f.get("vence")) is None:
-                    return self.ir("/admin?msg=" + urllib.parse.quote("Informe a data de vencimento. Nada foi salvo."))
-                c.execute("update conta set vence=?, pago_em=?, reativar_dias=?, ativo=? where id=?",
-                          (f["vence"], f.get("pago_em") or None, int(f.get("reativar_dias") or 0), int(f.get("ativo", "1")), int(f["id"])))
-                mud = []
+                antes = c.execute("select * from conta where id=?", (int(f["id"]),)).fetchone(); abrir = antes["id"]
                 novo_u = (f.get("usuario") or antes["usuario"]).strip().lower()
-                if novo_u != antes["usuario"]:
-                    if c.execute("select 1 from conta where usuario=? and id<>?", (novo_u, antes["id"])).fetchone():
-                        return self.ir("/admin?msg=" + urllib.parse.quote(f"O usuário {novo_u} já existe. Nada foi trocado no nome de usuário."))
-                    c.execute("update conta set usuario=? where id=?", (novo_u, antes["id"])); mud.append(f"usuário {antes['usuario']} → {novo_u}")
-                if (f.get("nome") or "") != (antes["nome"] or ""):
-                    c.execute("update conta set nome=? where id=?", (f.get("nome", ""), antes["id"])); mud.append(f"nome {antes['nome'] or '—'} → {f.get('nome') or '—'}")
-                if antes["vence"] != f["vence"]: mud.append(f"vencimento {antes['vence']} → {f['vence']}")
-                if (antes["pago_em"] or "") != (f.get("pago_em") or ""): mud.append(f"pagamento {antes['pago_em'] or '—'} → {f.get('pago_em') or '—'}")
-                if antes["reativar_dias"] != int(f.get("reativar_dias") or 0): mud.append(f"prazo de reativação {antes['reativar_dias']} → {f.get('reativar_dias')} dias")
-                if antes["ativo"] != int(f.get("ativo", "1")): mud.append("liberada" if int(f.get("ativo", "1")) else "bloqueada")
-                if f.get("senha"):
-                    h, sal = hash_senha(f["senha"]); c.execute("update conta set hash=?, sal=?, senha_cifrada=? where id=?", (h, sal, cifra(f["senha"]), int(f["id"])))
-                    c.execute("delete from aparelho where conta_id=?", (int(f["id"]),)); msg = "Salvo. Senha trocada: os aparelhos precisam entrar de novo."
-                    mud.append("senha trocada"); ver = antes["usuario"]
-                if mud: registrar(c, "Conta alterada", novo_u, "; ".join(mud))
+                if data(f.get("vence")) is None: msg = "Informe a data de vencimento. Nada foi salvo."
+                elif novo_u != antes["usuario"] and c.execute("select 1 from conta where usuario=? and id<>?", (novo_u, antes["id"])).fetchone():
+                    msg = f"O código {novo_u} já existe. Nada foi salvo."
+                else:
+                    novo = {"usuario": novo_u, "nome": f.get("nome", "").strip(), "sobrenome": f.get("sobrenome", "").strip(),
+                            "whatsapp": so_numeros(f.get("whatsapp")), "servidor": f.get("servidor", "").strip().rstrip("/"),
+                            "vence": f["vence"], "pago_em": f.get("pago_em") or None, "reativar_dias": int(f.get("reativar_dias") or 0),
+                            "teste": int(f.get("teste", "0")), "ativo": int(f.get("ativo", "1"))}
+                    nomes = {"usuario": "código", "nome": "nome", "sobrenome": "sobrenome", "whatsapp": "WhatsApp", "servidor": "servidor",
+                             "vence": "vencimento", "pago_em": "pagamento", "reativar_dias": "prazo de reativação", "teste": "tipo", "ativo": "situação"}
+                    mud = [f"{nomes[k]} {antes[k] if antes[k] not in (None, '') else '—'} → {v if v not in (None, '') else '—'}"
+                           for k, v in novo.items() if (antes[k] if antes[k] is not None else "") != (v if v is not None else "")]
+                    c.execute("update conta set " + ", ".join(k + "=?" for k in novo) + " where id=?", (*novo.values(), antes["id"]))
+                    if f.get("senha"):
+                        h, sal = hash_senha(f["senha"]); c.execute("update conta set hash=?, sal=?, senha_cifrada=? where id=?", (h, sal, cifra(f["senha"]), antes["id"]))
+                        c.execute("delete from aparelho where conta_id=?", (antes["id"],)); msg = "Salvo. Senha trocada: os aparelhos precisam entrar de novo."
+                        mud.append("senha trocada"); ver = novo_u
+                    if mud: registrar(c, "Conta alterada", novo_u, "; ".join(mud))
             elif p == "/admin/pagar":
-                k = c.execute("select * from conta where id=?", (int(f["id"]),)).fetchone()
+                k = c.execute("select * from conta where id=?", (int(f["id"]),)).fetchone(); abrir = abrir or (k["id"] if f.get("volta") else "")
                 base = max(data(k["vence"]) or hoje(), hoje())
-                c.execute("update conta set vence=?, pago_em=?, ativo=1 where id=?", ((base + dt.timedelta(days=30)).isoformat(), hoje().isoformat(), k["id"]))
+                c.execute("update conta set vence=?, pago_em=?, ativo=1, teste=0 where id=?", ((base + dt.timedelta(days=30)).isoformat(), hoje().isoformat(), k["id"]))
                 msg = f"Pagamento registrado: {k['usuario']} vence em {br((base + dt.timedelta(days=30)).isoformat())}."
                 registrar(c, "Pagamento recebido", k["usuario"], f"+30 dias · vence {(base + dt.timedelta(days=30)).isoformat()}")
             elif p == "/admin/aparelho":
@@ -289,7 +360,7 @@ class H(BaseHTTPRequestHandler):
                     c.execute("delete from conta where id=?", (int(f["id"]),))
                     registrar(c, "Conta excluída", k["usuario"], "removida pelo painel")
                     msg = f"Conta {k['usuario']} excluída."
-        self.ir("/admin?msg=" + urllib.parse.quote(msg) + ("&ver=" + urllib.parse.quote(ver) if ver else ""))
+        self.ir("/admin?msg=" + urllib.parse.quote(msg) + ("&ver=" + urllib.parse.quote(ver) if ver else "") + (f"&abrir={abrir}" if abrir else ""))
 
     def api(self, p):
         try: d = json.loads(self.corpo() or "{}")
@@ -314,6 +385,24 @@ class H(BaseHTTPRequestHandler):
                 else: c.execute("insert into aparelho(conta_id,aparelho,nome,token,visto) values(?,?,?,?,?)", (k["id"], ap, str(d.get("nome", ""))[:60], tok, agora))
                 registrar(c, "Entrou no app", k["usuario"], f"{str(d.get('nome', ''))[:60]}{' (novo aparelho)' if not ja else ''} · {estado(k)}")
                 return self.json(200, resumo(k, tok))
+            if p == "/api/cadastrar":
+                agora = time.time(); l = [t for t in cadastros.get(ip, []) if agora - t < 86400]; cadastros[ip] = l
+                if len(l) >= 5: return self.json(429, {"ok": False, "erro": "Muitos cadastros por esta rede hoje. Tente amanhã ou fale com o suporte."})
+                nome = str(d.get("nome_pessoa", "")).strip()[:40]; sobrenome = str(d.get("sobrenome", "")).strip()[:60]
+                zap = so_numeros(d.get("whatsapp"))[:13]; ap = str(d.get("aparelho", ""))[:64]
+                if len(nome) < 2 or len(sobrenome) < 2: return self.json(400, {"ok": False, "erro": "Preencha nome e sobrenome."})
+                if len(zap) < 10: return self.json(400, {"ok": False, "erro": "WhatsApp com DDD, só números (ex.: 22999998888)."})
+                if ap and c.execute("select 1 from conta where aparelho_cad=?", (ap,)).fetchone():
+                    return self.json(409, {"ok": False, "erro": "Este aparelho já fez um cadastro. Entre com o seu código e senha; se perdeu, fale com o suporte."})
+                cod = novo_codigo(c); senha = nova_senha(); dias = int(config(c, "dias_teste", "1") or 0)
+                criar_conta(c, cod, senha, nome, (hoje() + dt.timedelta(days=dias)).isoformat(), sobrenome, zap, teste=1, origem="app", aparelho_cad=ap or None, pago=False)
+                k = c.execute("select * from conta where usuario=?", (cod,)).fetchone()
+                tok = secrets.token_urlsafe(32)
+                c.execute("insert into aparelho(conta_id,aparelho,nome,token,visto) values(?,?,?,?,?)",
+                          (k["id"], ap or secrets.token_hex(8), str(d.get("nome", ""))[:60], tok, dt.datetime.now().isoformat(timespec="seconds")))
+                cadastros[ip].append(agora)
+                r = resumo(k, tok); r["senha"] = senha
+                return self.json(200, r)
             a = c.execute("select * from aparelho where token=?", (str(d.get("token", "")),)).fetchone()
             if not a: return self.json(401, {"ok": False, "erro": "Sessão encerrada. Entre de novo."})
             if p == "/api/sair":
