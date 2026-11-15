@@ -66,11 +66,13 @@ def iniciar():
         # conta de teste criada antes desta versão: guarda a senha conhecida para aparecer no painel
         k = c.execute("select * from conta where usuario='sbj1994' and senha_cifrada is null").fetchone()
         if k and confere("1994", k["hash"], k["sal"]): c.execute("update conta set senha_cifrada=? where id=?", (cifra("1994"), k["id"]))
-        if c.execute("select count(*) from conta").fetchone()[0] == 0:
-            # conta de teste pedida pelo dono do app; troque a senha antes de liberar para clientes
-            criar_conta(c, "sbj1994", "1994", "Teste", (hoje() + dt.timedelta(days=30)).isoformat())
+        # (a conta de teste "sbj1994" não é mais criada automaticamente; crie as contas reais pelo painel)
 
 def hoje(): return dt.date.today()
+def data(txt):
+    """Data do banco; vazia ou inválida vira None (o painel não quebra por causa dela)."""
+    try: return dt.date.fromisoformat(str(txt or "").strip())
+    except ValueError: return None
 def hash_senha(s, sal=None):
     sal = sal or secrets.token_hex(16)
     return hashlib.pbkdf2_hmac("sha256", s.encode(), bytes.fromhex(sal), 200_000).hex(), sal
@@ -85,15 +87,16 @@ def criar_conta(c, usuario, senha, nome, vence):
 def estado(conta):
     """ativa | vencida (ainda no prazo para reativar) | expirada | bloqueada"""
     if not conta["ativo"]: return "bloqueada"
-    v = dt.date.fromisoformat(conta["vence"])
+    v = data(conta["vence"])
+    if v is None: return "sem data"
     if hoje() <= v: return "ativa"
     if hoje() <= v + dt.timedelta(days=conta["reativar_dias"] or 0): return "vencida"
     return "expirada"
 
 def resumo(conta, token=None):
-    v = dt.date.fromisoformat(conta["vence"]); e = estado(conta)
+    v = data(conta["vence"]); e = estado(conta)
     r = {"ok": True, "usuario": conta["usuario"], "nome": conta["nome"] or "", "estado": e, "premium": e == "ativa",
-         "vence": v.isoformat(), "reativar_ate": (v + dt.timedelta(days=conta["reativar_dias"] or 0)).isoformat()}
+         "vence": v.isoformat() if v else "", "reativar_ate": (v + dt.timedelta(days=conta["reativar_dias"] or 0)).isoformat() if v else ""}
     if token: r["token"] = token
     return r
 
@@ -111,7 +114,7 @@ form.box{background:#0e1538;border:1px solid #243069;border-radius:14px;padding:
 label{display:flex;flex-direction:column;font-size:12px;color:#9aa6d6;gap:4px}
 input,select{font-size:15px;padding:8px;border-radius:8px;border:1px solid #243069;background:#050816;color:#eef2ff}
 button{font-size:14px;font-weight:700;padding:9px 12px;border:0;border-radius:8px;background:linear-gradient(90deg,#5aa8ff,#b48cff);color:#050816;cursor:pointer}
-button.sec{background:#243069;color:#eef2ff}.ativa{color:#52d6a8}.vencida{color:#ffd166}.expirada,.bloqueada{color:#ff6f8e}
+button.sec{background:#243069;color:#eef2ff}.ativa{color:#52d6a8}.vencida{color:#ffd166}.expirada,.bloqueada,.sem{color:#ff6f8e}
 .msg{padding:10px;border-radius:10px;background:#0e1538;margin-bottom:12px}
 .senha{font-family:monospace;font-size:15px;letter-spacing:1px}.olho{padding:4px 8px;font-size:12px;margin-left:6px}
 .destaque{outline:2px solid #52d6a8;border-radius:6px;padding:2px 4px}</style>
@@ -124,8 +127,8 @@ def pagina(corpo, titulo="Painel LumeStarTV"):
     return f"<!doctype html><html lang=pt-BR><head><meta charset=utf-8><title>{titulo}</title>{CSS}</head><body>{corpo}</body></html>"
 def e(s): return html.escape(str(s or ""))
 def br(d):
-    try: return dt.date.fromisoformat(d).strftime("%d/%m/%Y")
-    except Exception: return e(d)
+    x = data(d)
+    return x.strftime("%d/%m/%Y") if x else "sem data"
 
 class H(BaseHTTPRequestHandler):
     server_version = "LumeStarPainel"
@@ -185,19 +188,20 @@ class H(BaseHTTPRequestHandler):
             if sv is None: senha_html = "<span class=senha style=color:#9aa6d6>não guardada · defina uma nova</span>"
             else: senha_html = (f"<span class='senha{' destaque' if ver else ''}' data-s='{e(sv)}' data-v={'1' if ver else '0'}>{e(sv) if ver else '••••••'}</span>"
                                 f"<button type=button class='sec olho' onclick=olho(this)>{'🙈 ocultar' if ver else '👁 mostrar'}</button>")
-            linhas += f"""<tr><td><b>{e(k['usuario'])}</b><br>{e(k['nome'])}</td><td>{senha_html}</td><td class={st}>{st}</td>
+            linhas += f"""<tr><td><b>{e(k['usuario'])}</b><br>{e(k['nome'])}</td><td>{senha_html}</td><td class={st.split()[0]}>{st}{'<br><small>defina o vencimento e salve</small>' if st == 'sem data' else ''}</td>
               <td>vence {br(k['vence'])}<br>pago {br(k['pago_em'])}<br>reativar até {k['reativar_dias']} dias</td>
               <td>{len(lista_ap)}/{MAX_APARELHOS}<br>{ap_html}</td>
               <td><form class=box method=post action=/admin/editar><input type=hidden name=id value={k['id']}>
                 <label>Usuário<input name=usuario value="{e(k['usuario'])}" required style=width:110px></label>
                 <label>Nome<input name=nome value="{e(k['nome'])}" style=width:110px></label>
-                <label>Vence<input type=date name=vence value={e(k['vence'])}></label>
+                <label>Vence<input type=date name=vence value={e(k['vence'])} required></label>
                 <label>Pago em<input type=date name=pago_em value={e(k['pago_em'])}></label>
                 <label>Dias p/ reativar<input type=number name=reativar_dias min=0 max=90 value={k['reativar_dias']} style=width:70px></label>
                 <label>Situação<select name=ativo><option value=1 {'selected' if k['ativo'] else ''}>liberada</option><option value=0 {'' if k['ativo'] else 'selected'}>bloqueada</option></select></label>
                 <label>Nova senha<input name=senha type=password placeholder="(manter)"></label>
                 <button>Salvar</button></form>
-                <form method=post action=/admin/pagar style=margin-top:6px><input type=hidden name=id value={k['id']}><button>Pagamento recebido: +30 dias</button></form></td></tr>"""
+                <form method=post action=/admin/pagar style=margin-top:6px><input type=hidden name=id value={k['id']}><button>Pagamento recebido: +30 dias</button></form>
+                <form method=post action=/admin/excluir style=margin-top:6px onsubmit="return confirm('Excluir a conta {e(k['usuario'])}? Os aparelhos dela também saem. Isso não tem como desfazer.')"><input type=hidden name=id value={k['id']}><button class=sec>Excluir conta</button></form></td></tr>"""
         return pagina(f"""<h1>Painel LumeStarTV</h1>{f'<div class=msg>{e(msg)}</div>' if msg else ''}
           <h2>Nova conta</h2><form class=box method=post action=/admin/nova>
           <label>Usuário<input name=usuario required></label><label>Senha<input name=senha type=password required></label>
@@ -234,10 +238,14 @@ class H(BaseHTTPRequestHandler):
         with trava, db() as c:
             if p == "/admin/sair": c.execute("delete from sessao"); return self.ir("/admin", "painel=; Max-Age=0; Path=/")
             elif p == "/admin/nova":
-                try: criar_conta(c, f["usuario"], f["senha"], f.get("nome", ""), f["vence"]); msg = "Conta criada."; ver = f["usuario"].strip().lower()
-                except sqlite3.IntegrityError: msg = "Esse usuário já existe."
+                if data(f.get("vence")) is None: msg = "Informe a data de vencimento."
+                else:
+                  try: criar_conta(c, f["usuario"], f["senha"], f.get("nome", ""), f["vence"]); msg = "Conta criada."; ver = f["usuario"].strip().lower()
+                  except sqlite3.IntegrityError: msg = "Esse usuário já existe."
             elif p == "/admin/editar":
                 antes = c.execute("select * from conta where id=?", (int(f["id"]),)).fetchone()
+                if data(f.get("vence")) is None:
+                    return self.ir("/admin?msg=" + urllib.parse.quote("Informe a data de vencimento. Nada foi salvo."))
                 c.execute("update conta set vence=?, pago_em=?, reativar_dias=?, ativo=? where id=?",
                           (f["vence"], f.get("pago_em") or None, int(f.get("reativar_dias") or 0), int(f.get("ativo", "1")), int(f["id"])))
                 mud = []
@@ -259,7 +267,7 @@ class H(BaseHTTPRequestHandler):
                 if mud: registrar(c, "Conta alterada", novo_u, "; ".join(mud))
             elif p == "/admin/pagar":
                 k = c.execute("select * from conta where id=?", (int(f["id"]),)).fetchone()
-                base = max(dt.date.fromisoformat(k["vence"]), hoje())
+                base = max(data(k["vence"]) or hoje(), hoje())
                 c.execute("update conta set vence=?, pago_em=?, ativo=1 where id=?", ((base + dt.timedelta(days=30)).isoformat(), hoje().isoformat(), k["id"]))
                 msg = f"Pagamento registrado: {k['usuario']} vence em {br((base + dt.timedelta(days=30)).isoformat())}."
                 registrar(c, "Pagamento recebido", k["usuario"], f"+30 dias · vence {(base + dt.timedelta(days=30)).isoformat()}")
@@ -269,6 +277,13 @@ class H(BaseHTTPRequestHandler):
                 if a: registrar(c, "Aparelho removido pelo painel", a["usuario"], a["nome"] or "")
             elif p == "/admin/limpar-historico":
                 c.execute("delete from historico"); msg = "Histórico apagado. As contas continuam como estavam."
+            elif p == "/admin/excluir":
+                k = c.execute("select usuario from conta where id=?", (int(f["id"]),)).fetchone()
+                if k:
+                    c.execute("delete from aparelho where conta_id=?", (int(f["id"]),))
+                    c.execute("delete from conta where id=?", (int(f["id"]),))
+                    registrar(c, "Conta excluída", k["usuario"], "removida pelo painel")
+                    msg = f"Conta {k['usuario']} excluída."
         self.ir("/admin?msg=" + urllib.parse.quote(msg) + ("&ver=" + urllib.parse.quote(ver) if ver else ""))
 
     def api(self, p):

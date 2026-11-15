@@ -40,6 +40,7 @@ Como investigar um fechamento:
 | 28 | Tela Entrar perdia o que foi digitado; senha precisava ser digitada toda vez | O texto ficava dentro da tela, que some quando o teclado abre; Voltar no teclado descartava | Rascunho fora da tela; Voltar no teclado guarda o texto nesses campos; usuário e senha (criptografada) salvos e usados para entrar de novo sozinho; Sair esquece a senha | 0.11.1 |
 | 29 | Conta IPTV e listas próprias funcionavam sem assinatura | O catálogo não olhava a conta do app | Sem assinatura ativa (convidado, vencida, bloqueada): só listas de fábrica; o cache com a IPTV do usuário não é carregado; ao renovar/entrar, o catálogo recarrega sozinho | 0.11.1 |
 | 30 | Celular: Streaming só abria o app; sem selo de versões nem filtro Catálogo | Celular não tinha as telas novas | Balão Assinatura externa / Acesso interno, página do catálogo, selo "N versões" e filtro Catálogo nas abas | 0.11.1 |
+| 31 | App não abria nada depois do login (painel) | Conta com vencimento vazio quebrava `estado()` no servidor, que nunca respondia ao app | `painel.py`: datas vazias/inválidas não quebram mais o servidor (vira estado "sem data"); vencimento passou a ser obrigatório ao criar/editar conta; conta de teste `sbj1994` não é mais criada sozinha; adicionado botão "Excluir conta" | painel (sem versão de app) |
 
 Lições gerais:
 - Testar sempre no aparelho mais fraco do público (o tank), não só no emulador (API 30).
