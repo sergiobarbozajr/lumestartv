@@ -585,45 +585,19 @@ private fun drawName(c: Canvas, plan: IntroPlan, p: Paint, t: Float, s: Float, c
 }
 
 
-/**
- * Título da aba no topo, por cima do conteúdo (não empurra nada). Ao escolher a opção no menu (OK),
- * um buraco negro pequeno nasce, gira, encolhe e dele sai o nome da aba, com o ícone ao lado e a letra da abertura.
- */
+/** Título da aba numa faixa própria no topo, centralizado, parado (sem animação, para não pesar na troca de aba). */
 @Composable
 fun TituloAba(st: AppState, n: Nav) {
-    // lembra o último OK antes de sair (mesmo nas abas sem título), para a próxima aba saber que é um OK novo
-    var tick by remember { androidx.compose.runtime.mutableIntStateOf(st.tituloTick) }
-    if (!temTitulo(n.id)) { tick = st.tituloTick; return }
-    val p = remember(n.id) { androidx.compose.animation.core.Animatable(1f) }
-    LaunchedEffect(st.tituloTick, n.id) {
-        if (st.tituloTick != tick) {
-            tick = st.tituloTick
-            withContext(Dispatchers.Default) { Space.prepararDisco() }
-            p.snapTo(0f); p.animateTo(1f, androidx.compose.animation.core.tween(1350, easing = androidx.compose.animation.core.LinearEasing))
-        }
-    }
-    val t = p.value * 1.35f
-    val nome = kotlin.math.max(0f, kotlin.math.min(1f, (t - .78f) / .45f)).let { 1 - (1 - it).pow(3) }
-    // faixa própria no topo (o destaque começa abaixo dela), com o nome centralizado
+    if (!temTitulo(n.id)) return
     androidx.compose.foundation.layout.Box(
         Modifier.fillMaxWidth().height(58.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(C.bg.copy(alpha = .92f), C.bg.copy(alpha = .6f)))),
         contentAlignment = androidx.compose.ui.Alignment.Center
     ) {
-    androidx.compose.foundation.layout.Box(Modifier.height(48.dp)) {
-        if (p.value < 1f) Canvas(Modifier.offset(x = (-63).dp, y = (-50).dp).size(148.dp)) {
-            drawIntoCanvas { cc ->
-                val nasce = min(1f, t / .3f); val some = ((t - .75f) / .35f).coerceIn(0f, 1f)
-                val R = 13.dp.toPx() * (1 - (1 - nasce).pow(3)) * (1 - some * some)
-                if (R > .5f) Space.blackHole(cc.nativeCanvas, size.width / 2, size.height / 2, R, t * 2.4f, 1f, R / 86f)
-            }
-        }
-        androidx.compose.foundation.layout.Row(Modifier.align(androidx.compose.ui.Alignment.CenterStart), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            androidx.compose.foundation.layout.Box(Modifier.graphicsLayer { alpha = nome; scaleX = .2f + .8f * nome; scaleY = scaleX; rotationZ = -120f * (1 - nome) }) { Icon(n.icon, androidx.compose.ui.graphics.Color(0xFFC9B8FF), 22.dp) }
+        androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Icon(n.icon, androidx.compose.ui.graphics.Color(0xFFC9B8FF), 22.dp)
             androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
             GradientText(n.label, androidx.compose.ui.text.TextStyle(fontFamily = F.logo, fontSize = 34.sp),
-                modifier = Modifier.graphicsLayer { alpha = nome; translationX = -26.dp.toPx() * (1 - nome); val k = .25f + .75f * nome; scaleX = k; scaleY = k; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, .5f) },
                 brush = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color(0xFFF6F2FF), androidx.compose.ui.graphics.Color(0xFFC9B8FF), androidx.compose.ui.graphics.Color(0xFF6B5BE2), androidx.compose.ui.graphics.Color(0xFFD8E6FF), androidx.compose.ui.graphics.Color(0xFF8E7DF0))))
         }
-    }
     }
 }

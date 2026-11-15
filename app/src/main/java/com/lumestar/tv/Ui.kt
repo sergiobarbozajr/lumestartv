@@ -50,6 +50,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -175,7 +178,7 @@ fun ItemRow(st: AppState, title: String, items: List<Item>, locked: Boolean, cap
         }
         var focoI by remember(items) { mutableIntStateOf(-1) }
         val largo = items.firstOrNull()?.kind == LIVE
-        val alt = ((if (largo) 95.dp else 158.dp) + 18.dp) * ZOOM + 16.dp   // cartão + legenda já em zoom, com 8 dp livres em cima e embaixo para o brilho
+        val alt = ((if (largo) 95.dp else 158.dp) + 18.dp) * ZOOM + 28.dp   // cartão + legenda já em zoom, com 14 dp livres em cima e embaixo (fileiras separadas)
         val estado = rememberLazyListState()
         val scope = rememberCoroutineScope()
         val reqs = remember(items) { HashMap<Int, FocusRequester>() }
@@ -250,8 +253,26 @@ fun Hero(st: AppState, list: List<HeroEntry>, locked: Boolean) {
         if (comTema) {
             // com tema de cenário: o destaque divide o topo com o tema. Fica só na metade esquerda e a borda
             // some como fumaça, no tom do tema, deixando a imagem do tema aparecer à direita.
+            // A imagem do conteúdo aparece em sépia no tom do tema, sumindo nas bordas (sem corte reto).
+            val ctxImg = LocalContext.current
+            val t = C.a1
+            val sepia = remember(t) { ColorMatrix(floatArrayOf(
+                .30f * t.red * 1.15f, .59f * t.red * 1.15f, .11f * t.red * 1.15f, 0f, 0f,
+                .30f * t.green * 1.15f, .59f * t.green * 1.15f, .11f * t.green * 1.15f, 0f, 0f,
+                .30f * t.blue * 1.15f, .59f * t.blue * 1.15f, .11f * t.blue * 1.15f, 0f, 0f,
+                0f, 0f, 0f, 1f, 0f)) }
+            if (bgImg.isNotBlank()) AsyncImage(
+                model = remember(bgImg) { coil.request.ImageRequest.Builder(ctxImg).data(bgImg).size(960, 540).build() }, contentDescription = null,
+                contentScale = ContentScale.Crop, colorFilter = ColorFilter.colorMatrix(sepia),
+                modifier = Modifier.fillMaxHeight().fillMaxWidth(.62f)
+                    .graphicsLayer { alpha = .78f; compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(Brush.horizontalGradient(0f to Color.Black, .55f to Color.Black, 1f to Color.Transparent), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                        drawRect(Brush.verticalGradient(0f to Color.Transparent, .22f to Color.Black, .78f to Color.Black, 1f to Color.Transparent), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                    })
             Box(Modifier.fillMaxHeight().fillMaxWidth(.62f).background(Brush.horizontalGradient(
-                0f to C.bg.copy(alpha = .90f), .52f to C.bg.copy(alpha = .78f), .78f to C.a1.copy(alpha = .10f), 1f to Color.Transparent)))
+                0f to C.bg.copy(alpha = .82f), .52f to C.bg.copy(alpha = .55f), .78f to C.a1.copy(alpha = .08f), 1f to Color.Transparent)))
             Box(Modifier.fillMaxHeight().fillMaxWidth(.62f).background(Brush.radialGradient(
                 listOf(C.a2.copy(alpha = .16f), C.a1.copy(alpha = .06f), Color.Transparent),
                 center = androidx.compose.ui.geometry.Offset(380f, 120f), radius = 760f)))
