@@ -438,6 +438,8 @@ private fun NavItem(st: AppState, n: Nav, idx: Int, center: Offset, locked: Bool
         if (focused && n.id != "sair" && st.page != n.id) { delay(280); st.page = n.id }
     }
     val req = st.navReq[n.id] ?: st.exitReq
+    val fm = androidx.compose.ui.platform.LocalFocusManager.current
+    val scope = rememberCoroutineScope()
     Row(
         Modifier.fillMaxWidth().height(26.dp)
             .onGloballyPositioned { pos = it.boundsInRoot().center }
@@ -456,7 +458,8 @@ private fun NavItem(st: AppState, n: Nav, idx: Int, center: Offset, locked: Bool
             .onFocusChanged { val f = it.isFocused; if (f && !focused) { Sfx.tick(); android.util.Log.i("LumeStar", "foco: menu ${n.id}") }; focused = f }
             .clickable(remember { MutableInteractionSource() }, null) {
                 Sfx.ok()
-                if (n.id == "sair") st.exitAsk = true else st.page = n.id
+                // aba principal: OK (como a seta para a direita) entra no lugar escolhido; voltar traz de novo para este item
+                if (n.id == "sair") st.exitAsk = true else { st.page = n.id; scope.launch { delay(140); try { fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Right) } catch (e: Exception) {} } }
             }
             
             .padding(start = 10.dp),

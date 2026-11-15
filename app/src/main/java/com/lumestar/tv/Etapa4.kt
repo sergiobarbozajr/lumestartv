@@ -287,7 +287,7 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
 
     val quick: List<Pair<String, () -> Unit>> = listOf(
         "Por que o canal está travando?" to {
-            me("Por que o canal está travando?"); bot("Verificando a conexão e o último vídeo…")
+            me("Por que o canal está travando?"); bot("Verificando a conexão e o último vídeo…", humor = HUMOR_PENSANDO)
             val info = netInfo(ctx).toMap()
             quickSpeed { m, err ->
                 val tips = ArrayList<String>()
@@ -305,7 +305,7 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
             }
         },
         "Testar minha internet" to {
-            me("Testar minha internet"); bot("Baixando um arquivo de teste por alguns segundos…")
+            me("Testar minha internet"); bot("Baixando um arquivo de teste por alguns segundos…", humor = HUMOR_PENSANDO)
             quickSpeed { m, err -> bot(if (m == null) "Não consegui testar: $err." else "Download: %.1f Mbps. A internet está %s.".format(m, speedVerdict(m)),
                 humor = if (m == null || m < 5) HUMOR_ERRO else HUMOR_OK) }
         },
@@ -313,7 +313,7 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
             me("Quais canais estão fora do ar?")
             if (Catalog.items.none { it.kind == LIVE }) bot("Ainda não há canais ao vivo carregados. Adicione sua lista em Configurações › Listas e formatos.")
             else { OfflineScan.start(); bot("Comecei a testar os canais (8 de cada vez). Você pode acompanhar em Configurações › Canais fora do ar. No último teste, ${PP.offline.size} estavam sem sinal.",
-                listOf("Esconder os que estão fora do ar" to { PP.offlineMode = "ocultar"; Catalog.rev++; bot("Pronto: os canais sem sinal ficam escondidos.") })) }
+                listOf("Esconder os que estão fora do ar" to { PP.offlineMode = "ocultar"; Catalog.rev++; bot("Pronto: os canais sem sinal ficam escondidos.", humor = HUMOR_OK) })) }
         },
         "Como adiciono minha lista IPTV?" to {
             me("Como adiciono minha lista IPTV?")

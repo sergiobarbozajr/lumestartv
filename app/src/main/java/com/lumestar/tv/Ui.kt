@@ -499,13 +499,15 @@ fun FundoFoco(st: AppState) {
 const val HUMOR_NEUTRO = 0   // resposta comum: sorriso
 const val HUMOR_OK = 1       // diagnóstico sem nada de errado: gargalhada
 const val HUMOR_ERRO = 2     // diagnóstico com problema: rosto sereno (parte1)
+const val HUMOR_PENSANDO = 3 // verificando, medindo, baixando: olhos fechados e piscadas até a resposta chegar
 
 /**
  * Assistente IA (elfa) com as 5 partes, na ordem dos nomes enviados; cada troca segura no mínimo 1 segundo:
  * parte1 rosto sereno · parte2 sorriso · parte3 piscadela · parte4 gargalhada · parte5 sorriso.
  * Fora da conversa: parada na parte1. Na conversa: alterna parte2 e parte3.
  * A cada resposta: sorriso (parte5); se o diagnóstico deu tudo certo, gargalhada (parte4) entre dois sorrisos;
- * se deu erro, volta para a parte1 e fica assim até a próxima resposta.
+ * se deu erro, volta para a parte1 e fica assim até a próxima resposta; enquanto verifica algo, alterna
+ * olhos fechados e piscada (está "pensando") até a resposta chegar.
  */
 @Composable
 fun AvatarIA(altura: androidx.compose.ui.unit.Dp, conversando: Boolean = false, respostas: Int = 0, humor: Int = HUMOR_NEUTRO) {
@@ -515,6 +517,7 @@ fun AvatarIA(altura: androidx.compose.ui.unit.Dp, conversando: Boolean = false, 
         if (!conversando) { parte = 0; return@LaunchedEffect }
         if (respostas > 0) when (humor) {
             HUMOR_ERRO -> { parte = 0; return@LaunchedEffect }                 // erro: rosto sereno até a próxima resposta
+            HUMOR_PENSANDO -> while (true) { parte = 0; delay(1400); parte = 2; delay(1000) }   // pensando até a resposta
             HUMOR_OK -> { parte = 4; delay(1000); parte = 3; delay(1000); parte = 4; delay(1000) }
             else -> { parte = 4; delay(2000) }
         }
