@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -101,7 +102,7 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
     // o cartão em foco cresce pouco e os vizinhos encolhem: o conjunto cabe no espaço que já estava reservado
     val alvoEscala = when { !onda -> if (f) 1.06f else 1f; f -> ZOOM; dist == null -> 1f; else -> 1f - .05f * minOf(kotlin.math.abs(dist), 3) }
     val alvoY = 0f   // sem subir: o zoom fica centrado no espaço reservado e não encosta no título da fileira
-    val escala by animateFloatAsState(alvoEscala, mola, label = "escala")
+    val escala by animateFloatAsState(alvoEscala, if (f) mola else spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow), label = "escala")
     val subida by animateFloatAsState(alvoY, mola, label = "y")
     val scope = rememberCoroutineScope()
     val fav = remember(Store.rev) { Store.favs.contains(it.id) }
@@ -210,10 +211,21 @@ fun Hero(st: AppState, list: List<HeroEntry>, locked: Boolean) {
     // os títulos do destaque entram na frente da fila do TMDB, para a capa aparecer logo
     LaunchedEffect(list) { list.forEach { x -> x.item?.let { Tmdb.meta(it) } } }
     Box(Modifier.fillMaxWidth().height(262.dp).padding(end = 0.dp)) {
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(C.bg, cor.copy(alpha = .55f)))))
-        if (!comTema) Img(bgImg, 960, 540, Modifier.fillMaxSize().graphicsLayer { alpha = if (bgImg != e.img) .62f else .5f })
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xF5050816), .5f to Color(0xB8050816), 1f to Color(0x26050816))))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.55f to Color.Transparent, 1f to C.bg)))
+        if (comTema) {
+            // com tema de cenário: o destaque divide o topo com o tema. Fica só na metade esquerda e a borda
+            // some como fumaça, no tom do tema, deixando a imagem do tema aparecer à direita.
+            Box(Modifier.fillMaxHeight().fillMaxWidth(.62f).background(Brush.horizontalGradient(
+                0f to C.bg.copy(alpha = .90f), .52f to C.bg.copy(alpha = .78f), .78f to C.a1.copy(alpha = .10f), 1f to Color.Transparent)))
+            Box(Modifier.fillMaxHeight().fillMaxWidth(.62f).background(Brush.radialGradient(
+                listOf(C.a2.copy(alpha = .16f), C.a1.copy(alpha = .06f), Color.Transparent),
+                center = androidx.compose.ui.geometry.Offset(380f, 120f), radius = 760f)))
+            Box(Modifier.fillMaxHeight().fillMaxWidth(.62f).background(Brush.verticalGradient(0f to C.bg.copy(alpha = .35f), .25f to Color.Transparent, .8f to Color.Transparent, 1f to C.bg.copy(alpha = .55f))))
+        } else {
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(C.bg, cor.copy(alpha = .55f)))))
+            Img(bgImg, 960, 540, Modifier.fillMaxSize().graphicsLayer { alpha = if (bgImg != e.img) .62f else .5f })
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xF5050816), .5f to Color(0xB8050816), 1f to Color(0x26050816))))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.55f to Color.Transparent, 1f to C.bg)))
+        }
         if (!comTema && e.img.isNotBlank() && e.item != null && e.item.kind != LIVE) {
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 56.dp).width(140.dp).height(210.dp).graphicsLayer { rotationZ = 4f }.clip(RoundedCornerShape(12.dp))) {
                 Img(e.img, 280, 420, Modifier.fillMaxSize())

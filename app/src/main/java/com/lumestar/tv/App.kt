@@ -56,6 +56,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -485,12 +486,14 @@ private fun Block(st: AppState, i: Int, content: @Composable () -> Unit) {
     }) { content() }
 }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun Page(st: AppState, locked: Boolean) {
     if (st.page == "modelos") { GaleriaModelos(); return }
     val n = MENU.firstOrNull { it.id == st.page } ?: MENU[0]
     Block(st, 1) {
-        Box(Modifier.fillMaxSize()) {
+        // ao sair para o menu e voltar (seta à direita ou OK), o foco volta para onde estava nesta aba
+        Box(Modifier.fillMaxSize().focusRestorer().focusGroup()) {
             when (n.id) {
                 "config" -> if (Conta.premium) Settings(st, locked) else ConfigBloqueada(st, locked)
                 "inicio" -> HomePage(st, locked)

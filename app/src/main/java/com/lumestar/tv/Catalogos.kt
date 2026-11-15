@@ -298,7 +298,7 @@ private fun OpcaoCatalogo(nome: String, n: Int, marcado: Boolean, modifier: Modi
 private fun FitaServico(st: AppState, tab: String, serv: String, n: Int, titulos: List<Item>, locked: Boolean, onPick: (String) -> Unit) {
     val quadros = remember(serv, titulos) { listOf(Quadro(serv, null, n)) + titulos.map { Quadro(serv, it) } }
     var focoI by remember(quadros) { mutableIntStateOf(-1) }
-    val e = estiloDa(tab)
+    val e = estiloDoServico(serv, tab)
     T(if (serv == Catalogos.OUTROS) "Sem streaming identificado · OK na cartela mostra todos" else "$serv · OK na cartela mostra todos", 11, C.muted,
         modifier = Modifier.padding(top = 2.dp, bottom = 4.dp))
     LazyRow(
@@ -317,7 +317,8 @@ private fun QuadroFita(st: AppState, q: Quadro, atual: String, locked: Boolean, 
     var f by remember { mutableStateOf(false) }
     val meuFoco = remember { FocusRequester() }
     val mola = spring<Float>(dampingRatio = .6f, stiffness = Spring.StiffnessMediumLow)
-    val escala by animateFloatAsState(if (f) 1.1f else if (dist != null && !Perf.lite) 1f - .03f * minOf(abs(dist), 3) else 1f, mola, label = "q")
+    val escala by animateFloatAsState(if (f) 1.1f else if (dist != null && !Perf.lite) 1f - .03f * minOf(abs(dist), 3) else 1f,
+        if (f) mola else spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow), label = "q")
     val larg = if (q.item == null) 150.dp else 84.dp
     Column(
         Modifier.width(larg + 10.dp).background(e.fundo)
@@ -356,11 +357,16 @@ private fun QuadroFita(st: AppState, q: Quadro, atual: String, locked: Boolean, 
                 if (capa.isNotBlank()) AsyncImage(
                     model = remember(capa) { coil.request.ImageRequest.Builder(ctx).data(capa).size(168, 236).build() }, contentDescription = null,
                     contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
-                    // só em Filmes: fora de foco, tom de filme antigo; em foco, cor de verdade
-                    colorFilter = if (f || !e.antigo) null else ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(.2f) })
+                    // com um título em foco: dele em diante, cores vivas; os que ficaram para trás, apagados
+                    colorFilter = when {
+                        f -> null
+                        dist != null && dist < 0 -> ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(.2f) })
+                        dist != null -> ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.3f) })
+                        else -> null
+                    }
                 )
                 else BasicText(Tmdb.title(it), style = TextStyle(fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold), modifier = Modifier.padding(6.dp), maxLines = 4)
-                if (!f && e.antigo) Box(Modifier.fillMaxSize().background(Color(0x332A1A00)))
+                if (!f && dist != null && dist < 0) Box(Modifier.fillMaxSize().background(Color(0x66050816)))
             }
         }
     }
@@ -389,6 +395,22 @@ private fun corDaAba(tab: String): Color = when (tab) {
     "series" -> Color(0xFFB48CFF); "novelas" -> Color(0xFFFF8FB1); "infantil" -> Color(0xFFFFD166)
     "documentarios" -> Color(0xFF5ED6C8); "esportes" -> Color(0xFF52D6A8); "noticias" -> Color(0xFF5AA8FF)
     "aovivo" -> Color(0xFFFF6F8E); else -> Color(0xFF5AA8FF)
+}
+
+/** Cor de cada streaming (a fita do escolhido fica no tom dele, em todas as abas). */
+fun corDoServico(serv: String): Color? = when (serv) {
+    "Netflix" -> Color(0xFFE5303A); "Prime Video" -> Color(0xFF29B6F6); "Disney+" -> Color(0xFF4F7DFF)
+    "Max" -> Color(0xFF9E7BFF); "Globoplay" -> Color(0xFFFF6A4D); "Apple TV" -> Color(0xFFD5D9E0)
+    "Paramount+" -> Color(0xFF3D8BFF); "Star+" -> Color(0xFFC8F25A); "Crunchyroll" -> Color(0xFFFF8A3D)
+    "Pluto TV" -> Color(0xFFFFE14D); "Discovery+" -> Color(0xFF4DA3FF); "Universal+" -> Color(0xFF7FB2FF)
+    else -> null
+}
+
+/** Fita do streaming escolhido: moldura de filetes finos no tom da marca (Outros fica na cor da aba). */
+fun estiloDoServico(serv: String, tab: String): EstiloFita {
+    val c = corDoServico(serv) ?: return estiloDa(tab).let { if (it.tipo == ESTILO_FILETE) it else EstiloFita(ESTILO_FILETE, Color(0xFF0A0D1E), corDaAba(tab), listOf(corDaAba(tab).copy(alpha = .22f), Color(0xFF0A0D1E)), "telaplay", serifa = false, antigo = false) }
+    val fundo = Color(0xFF080A16)
+    return EstiloFita(ESTILO_FILETE, fundo, c, listOf(c.copy(alpha = .26f), fundo), if (tab == "lancamentos") "estrela" else "telaplay", serifa = false, antigo = false)
 }
 
 fun estiloDa(tab: String): EstiloFita = when (tab) {

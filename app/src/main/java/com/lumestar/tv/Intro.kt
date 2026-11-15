@@ -436,12 +436,13 @@ private fun drawIntro(c: Canvas, plan: IntroPlan, text: Paint, t: Float, W: Floa
     } else {
         val k = t - TB
         val cr = (40 + k * 300) * s
-        Space.radial(c, cx, cy, cr, intArrayOf(rgba(0xFFFFFF, max(0f, .9f - k * .35f)), rgba(0xBEA0FF, max(0f, .55f - k * .2f)), rgba(0x5A8CFF, max(0f, .3f - k * .1f)), rgba(0x283CA0, 0f)), floatArrayOf(0f, .3f, .7f, 1f), true)
+        val some = (1f - (t - (IntroPlan.NAME.toFloat() - .4f)) / .4f).coerceIn(0f, 1f)   // apaga até o nome acender
+        Space.radial(c, cx, cy, cr, intArrayOf(rgba(0xFFFFFF, max(0f, .9f - k * .35f) * some), rgba(0xBEA0FF, max(0f, .55f - k * .2f) * some), rgba(0x5A8CFF, max(0f, .3f - k * .1f) * some), rgba(0x283CA0, 0f)), floatArrayOf(0f, .3f, .7f, 1f), true)
         Space.stroke.xfermode = Space.add
         for (i in 0 until 3) {
             val r = (k - i * .18f) * 820 * s
             if (r > 0 && r < 1500 * s) {
-                val a = max(0f, .85f * (1 - r / (1300 * s)))
+                val a = max(0f, .85f * (1 - r / (1300 * s))) * some
                 Space.stroke.strokeWidth = 12f * s; Space.stroke.color = rgba(0x8FB4FF, a * .25f)
                 c.drawOval(cx - r, cy - r * .92f, cx + r, cy + r * .92f, Space.stroke)
                 Space.stroke.strokeWidth = (4 - i) * s; Space.stroke.color = rgba(if (i == 0) 0xE6F0FF else 0xB4A0FF, a)
@@ -542,8 +543,7 @@ private fun drawName(c: Canvas, plan: IntroPlan, p: Paint, t: Float, s: Float, c
             c.restore()
         }
     } else {
-        // moldura ofuscada atrás do nome: a mesma luz do buraco negro contornando as letras (sem reflexo no chão)
-        Space.radial(c, cx, base - alt * .3f, ww * .62f, intArrayOf(rgba(0xC8B4FF, .32f * alfa), rgba(0x8C78FF, .16f * alfa), 0), floatArrayOf(0f, .45f, 1f), true)
+        // moldura ofuscada atrás do nome: luz só contornando as letras (sem reflexo no chão e sem clarão no fundo)
         p.style = Paint.Style.STROKE; p.strokeJoin = Paint.Join.ROUND
         p.xfermode = Space.add
         p.strokeWidth = 26f * s; p.color = rgba(0x7E6CFF, .16f * alfa); c.drawText(word, x0, base, p)
@@ -570,6 +570,5 @@ private fun drawName(c: Canvas, plan: IntroPlan, p: Paint, t: Float, s: Float, c
         p.xfermode = Space.add; p.alpha = (alfa * 255).toInt(); c.drawText(word, x0, base, p); p.xfermode = null; p.shader = null
     }
     p.alpha = 255
-    // 4) brilho estável quando o sinal firma
-    if (falha < .3f && fade > 0f) Space.radial(c, cx, cy, ww * .55f, intArrayOf(rgba(0xA078FF, .07f * fade * (1 - falha)), 0), null, true)
+    // (sem brilho de fundo atrás do nome: a pedido, a luz fica só na moldura das letras)
 }
