@@ -7,3 +7,7 @@ local.properties
 
 # chave de assinatura (nunca no repo — vem de segredo do GitHub)
 *.keystore
+
+# cache do Python (testes locais do painel)
+__pycache__/
+*.pyc
