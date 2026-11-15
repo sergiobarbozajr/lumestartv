@@ -189,6 +189,8 @@ class H(BaseHTTPRequestHandler):
               <td>vence {br(k['vence'])}<br>pago {br(k['pago_em'])}<br>reativar até {k['reativar_dias']} dias</td>
               <td>{len(lista_ap)}/{MAX_APARELHOS}<br>{ap_html}</td>
               <td><form class=box method=post action=/admin/editar><input type=hidden name=id value={k['id']}>
+                <label>Usuário<input name=usuario value="{e(k['usuario'])}" required style=width:110px></label>
+                <label>Nome<input name=nome value="{e(k['nome'])}" style=width:110px></label>
                 <label>Vence<input type=date name=vence value={e(k['vence'])}></label>
                 <label>Pago em<input type=date name=pago_em value={e(k['pago_em'])}></label>
                 <label>Dias p/ reativar<input type=number name=reativar_dias min=0 max=90 value={k['reativar_dias']} style=width:70px></label>
@@ -239,6 +241,13 @@ class H(BaseHTTPRequestHandler):
                 c.execute("update conta set vence=?, pago_em=?, reativar_dias=?, ativo=? where id=?",
                           (f["vence"], f.get("pago_em") or None, int(f.get("reativar_dias") or 0), int(f.get("ativo", "1")), int(f["id"])))
                 mud = []
+                novo_u = (f.get("usuario") or antes["usuario"]).strip().lower()
+                if novo_u != antes["usuario"]:
+                    if c.execute("select 1 from conta where usuario=? and id<>?", (novo_u, antes["id"])).fetchone():
+                        return self.ir("/admin?msg=" + urllib.parse.quote(f"O usuário {novo_u} já existe. Nada foi trocado no nome de usuário."))
+                    c.execute("update conta set usuario=? where id=?", (novo_u, antes["id"])); mud.append(f"usuário {antes['usuario']} → {novo_u}")
+                if (f.get("nome") or "") != (antes["nome"] or ""):
+                    c.execute("update conta set nome=? where id=?", (f.get("nome", ""), antes["id"])); mud.append(f"nome {antes['nome'] or '—'} → {f.get('nome') or '—'}")
                 if antes["vence"] != f["vence"]: mud.append(f"vencimento {antes['vence']} → {f['vence']}")
                 if (antes["pago_em"] or "") != (f.get("pago_em") or ""): mud.append(f"pagamento {antes['pago_em'] or '—'} → {f.get('pago_em') or '—'}")
                 if antes["reativar_dias"] != int(f.get("reativar_dias") or 0): mud.append(f"prazo de reativação {antes['reativar_dias']} → {f.get('reativar_dias')} dias")
@@ -247,7 +256,7 @@ class H(BaseHTTPRequestHandler):
                     h, sal = hash_senha(f["senha"]); c.execute("update conta set hash=?, sal=?, senha_cifrada=? where id=?", (h, sal, cifra(f["senha"]), int(f["id"])))
                     c.execute("delete from aparelho where conta_id=?", (int(f["id"]),)); msg = "Salvo. Senha trocada: os aparelhos precisam entrar de novo."
                     mud.append("senha trocada"); ver = antes["usuario"]
-                if mud: registrar(c, "Conta alterada", antes["usuario"], "; ".join(mud))
+                if mud: registrar(c, "Conta alterada", novo_u, "; ".join(mud))
             elif p == "/admin/pagar":
                 k = c.execute("select * from conta where id=?", (int(f["id"]),)).fetchone()
                 base = max(dt.date.fromisoformat(k["vence"]), hoje())
