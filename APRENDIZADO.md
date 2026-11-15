@@ -62,6 +62,7 @@ Como investigar um fechamento:
 | 50 | Buraco negro da abertura pouco realista | Disco em tons frios e sem efeitos de gravidade | Cor por temperatura (branco quente → dourado → laranja → vermelho), Doppler (lado que vem mais claro e azulado), anel de fótons duplo, sombra suave e estrelas desviadas pela lente gravitacional | 0.12.1 |
 | 51 | Luz do buraco negro em tons quentes não combinava com o app | Paleta de temperatura (dourado/laranja) | Luz lilás puxada pro branco: branco por dentro, lilás claro, lilás e violeta por fora; o lado que vem fica mais branco, o que vai, violeta mais escuro | 0.12.1 |
 | 52 | Luz do disco com cara de geometria (faixas e gomos) | Poucos anéis estreitos e turbulência que mudava de um anel para o outro | Mais anéis, largos e sobrepostos, com turbulência suave que varia devagar entre anéis vizinhos e menos contraste: o disco vira uma superfície contínua, como gás. No simulador: degradê circular e um desfoque só por camada | 0.12.1 |
+| 53 | Nome do app entrava com plasma nas letras | Pedido de entrada estilo interferência de TV | Mesma abertura (buraco negro → big bang); o nome surge de uma interferência: chuvisco, linhas de varredura, faixa rolando, nome rasgado em faixas, cores separadas e piscadas; firma, tem 3 falhas curtas e uma final antes do apagão. Ruído pseudoaleatório fixo: igual a cada abertura | 0.12.1 |
 
 Lições gerais:
 - Testar sempre no aparelho mais fraco do público (o tank), não só no emulador (API 30).
