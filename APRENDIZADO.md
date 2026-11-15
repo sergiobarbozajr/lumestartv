@@ -76,8 +76,10 @@ Como investigar um fechamento:
 | 64 | Filtro de catálogo difícil de usar e repetido | Na TV, a fita com todos os serviços misturava filtro e títulos; no celular havia duas fileiras de filtro | Um bloquinho só ao lado de CATÁLOGO abre a lista (Todos, streamings e Outros); escolhido, aparece a cartela com os títulos dele. "Outros" só existe dentro da lista. Lupa em todas as abas leva à Pesquisa com o campo em foco. |
 | 65 | Estilo de filme antigo em todas as abas | O estilo da fita era o mesmo para quase todas as categorias | Filme antigo só em Filmes; Lançamentos com estrelinhas douradas; demais abas com dois filetes finos na cor da categoria. |
 | 66 | OK no menu esquerdo só trocava a página | O foco continuava no menu | Aba principal: OK (ou seta à direita) entra no destino; voltar devolve ao mesmo item do menu. Assistente com expressão de "pensando" enquanto verifica. |
+| 67 | Correção de faixas pretas pouco eficiente | Esticava só a altura (distorcia), esperava duas medições (~14 s), parava na legenda queimada da faixa e não pegava preto acinzentado | Ampliação sempre igual nos dois sentidos, em 3 níveis (1/3, 2/3, total); 6 fotos em 1,5 s e aplica na 1ª medição; preto adaptado ao vídeo; legenda dentro da faixa é atravessada e o corte para antes dela; aviso quando a TV não deixa ver o quadro. Lição: corrigir enquadramento nunca deforma a imagem. |
 
 Lições gerais:
+- Regra de APIs: para qualquer necessidade de API externa, consultar primeiro github.com/public-apis/public-apis (ex.: legendas → OpenSubtitles, listado lá com chave). Chave sempre no servidor (worker), nunca no app.
 - Regra do simulador: toda correção visual começa por uma nota no simulador. Cada aba é uma página com as suas notas, e cada cena da abertura também. A nota se prende ao template (fileira › cartão, barra, botão, menu) e, na abertura, ao tempo do quadro (pausar e andar de 0,1 s). Antes de corrigir, ler as notas abertas; depois de corrigir, marcar como resolvida.
 - Testar sempre no aparelho mais fraco do público (o tank), não só no emulador (API 30).
 - Toda API nova precisa de `if (Build.VERSION.SDK_INT >= N)`; o lint NewApi no CI acha as que faltarem.

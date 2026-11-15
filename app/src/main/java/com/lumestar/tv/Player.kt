@@ -334,6 +334,9 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
     var faixasAuto by remember { mutableStateOf(PP.faixasAuto) }
     var faixasManual by remember(url) { mutableStateOf(false) } // o usuário ajustou: o automático para neste vídeo
     var medindo by remember { mutableStateOf(false) }
+    var zFaixas by remember(url) { mutableFloatStateOf(1f) }              // ampliação das faixas pretas neste vídeo
+    var medida by remember(url) { mutableStateOf<Faixas.Medida?>(null) }
+    var semFoto by remember { mutableStateOf(false) }                    // a TV não deixa ver o quadro (modo direto)
     var cmpOn by remember { mutableStateOf(false) }
     // estado da IA de imagem neste vídeo: cap = limite do disjuntor (2 Ultra, 1 Alta, 0 sem reforço)
     val ai = remember { object { var key = ""; var cap = 2; var hadFx = false; var compare = false; var lost = 0L; var stable = 0; var tier = 0; var outH = 0; var hot = 0; var bestOn = false; var buffered = false; val hist = LongArray(10); var idx = 0 } }
@@ -361,7 +364,8 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
         var w = W; var h = W / va
         if (h > H) { h = H; w = H * va }
         val u = when (PP.fit) { 1 -> maxOf(W / w, H / h); 2 -> 1.2f; else -> 1f }
-        val sx = u * (1 + PP.fitH / 100f); val sy = u * (1 + PP.fitV / 100f)
+        // sempre a mesma ampliação nos dois sentidos: corta as bordas, nunca estica a imagem
+        val sx = u * zFaixas * (1 + PP.fitV / 100f); val sy = sx
         // SurfaceView não aceita escala de View: no modo direto o zoom vira tamanho (a moldura corta o excesso)
         val lw = if (v is SurfaceView) (w * sx).toInt() else w.toInt(); val lh = if (v is SurfaceView) (h * sy).toInt() else h.toInt()
         val lp = v.layoutParams as FrameLayout.LayoutParams
@@ -458,30 +462,40 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
         if (best.modeId != cur.modeId) act.window.attributes = act.window.attributes.also { it.preferredDisplayModeId = best.modeId }
     }
 
-    /** Junta ~8 quadros em 4 s e mede as faixas (Faixas.medir). null = sem imagem para medir. */
-    suspend fun coletarFaixas(): Pair<Int, Int>? {
+    /** Junta 6 quadros em 1,5 s e mede as faixas (Faixas.medir). null = sem imagem para medir. */
+    suspend fun coletarFaixas(): Faixas.Medida? {
         val q = ArrayList<android.graphics.Bitmap>()
-        repeat(8) { if (player.isPlaying) VideoOut.foto(vview(), Faixas.W, Faixas.H) { b -> q.add(b) }; delay(500) }
+        repeat(6) { if (player.isPlaying) VideoOut.foto(vview(), Faixas.W, Faixas.H) { b -> q.add(b) }; delay(250) }
         delay(300) // no modo direto a foto chega um pouco depois
+        semFoto = q.size < 4
         val r = try { Faixas.medir(q) } catch (e: Throwable) { null }
         q.forEach { it.recycle() }
         return r
     }
 
-    fun aplicarFaixas(r: Pair<Int, Int>, aviso: Boolean) {
-        PP.fit = 0; PP.fitV = r.first; PP.fitH = r.second
+    fun aplicarFaixas(m: Faixas.Medida, aviso: Boolean) {
+        medida = m; PP.fit = 0
+        zFaixas = Faixas.zoom(m, PP.faixasNivel)
         layoutVideo()
-        if (aviso) say(if (r.first == 0 && r.second == 0) "Este vídeo não tem faixas pretas" else "Faixas removidas: " + listOfNotNull(if (r.first > 0) "cima e baixo +${r.first}%" else null, if (r.second > 0) "laterais +${r.second}%" else null).joinToString(" · "))
+        if (aviso) say(when {
+            !m.temFaixa -> "Este vídeo não tem faixas pretas"
+            PP.faixasNivel == 0 -> "Faixas encontradas; corte desligado"
+            else -> Faixas.NOMES_NIVEL[PP.faixasNivel] + ": ampliado ${Math.round((zFaixas - 1) * 100)}%" + if (m.margemLegenda != null) " · legenda protegida" else ""
+        })
     }
 
-    /** Botão "Tirar faixas pretas": mede agora (4 s) e aplica. */
+    /** Botão "Tirar faixas pretas": mede agora (1,5 s) e aplica no nível escolhido. */
     fun autoBars() {
         if (medindo) return
         medindo = true; faixasManual = true
         say("Medindo as faixas pretas…")
         scope.launch {
             val r = coletarFaixas(); medindo = false
-            if (r == null) say("Imagem escura demais para medir: tente numa cena mais clara") else aplicarFaixas(r, true)
+            when {
+                r != null -> aplicarFaixas(r, true)
+                semFoto -> say("Esta TV não deixa o app ver a imagem: use Ampliar")
+                else -> say("Imagem escura demais para medir: tente numa cena mais clara")
+            }
         }
     }
 
@@ -602,9 +616,9 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
     // Só muda o corte quando duas medições seguidas concordam, para a imagem não ficar pulando.
     LaunchedEffect(url, faixasAuto) {
         // com o modo Preencher/Zoom escolhido, o usuário já decidiu o enquadramento: o automático não briga com ele
+        if (PP.fitH != 0) PP.fitH = 0   // ajuste antigo que esticava a imagem
         if (!faixasAuto || PP.fit != 0) return@LaunchedEffect
-        if (PP.fitV != 0 || PP.fitH != 0) { PP.fitV = 0; PP.fitH = 0; layoutVideo() }
-        var anterior: Pair<Int, Int>? = null
+        var anterior: Faixas.Medida? = null
         while (true) {
             var t = 0; while (!player.isPlaying && t < 240) { delay(500); t++ }
             delay(3000)
@@ -612,10 +626,12 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
             if (!player.isPlaying || medindo) continue
             medindo = true; val r = coletarFaixas(); medindo = false
             if (faixasManual) break
-            if (r != null && anterior != null && Faixas.perto(r, anterior!!) && !Faixas.perto(r, PP.fitV to PP.fitH)) aplicarFaixas(r, false)
-            val primeira = anterior == null
+            // 1ª medição: aplica na hora (as 6 fotos já confirmam que a faixa está parada).
+            // Depois: só troca quando duas medições seguidas concordam, para a imagem não ficar pulando.
+            val atual = medida
+            if (r != null && (atual == null || (anterior != null && Faixas.perto(r, anterior!!) && !Faixas.perto(r, atual)))) aplicarFaixas(r, false)
             anterior = r
-            delay(if (primeira) 0L else 23000L)
+            delay(if (medida == null) 3000L else 27000L)
         }
     }
     LaunchedEffect(wait) { if (wait > 0) { delay(1000); wait--; if (wait == 0) { err = null; startAt = player.currentPosition; attempt++ } } }
@@ -881,17 +897,19 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
                         val v = vsize
                         T(if (v.width > 0) "Vídeo ${v.width} × ${v.height}" else "Medindo o vídeo…", 11, C.muted)
                         Box(Modifier.focusRequester(panelFocus)) { Opts("Modo", FITS.indices.associate { it.toString() to FITS[it] }, PP.fit.toString()) { s -> faixasManual = true; PP.fit = s.toInt(); layoutVideo() } }
-                        Stepper("Cima e baixo (ampliar)", PP.fitV, "%") { d -> faixasManual = true; PP.fitV = (PP.fitV + d * 2).coerceIn(0, 40); layoutVideo() }
-                        Stepper("Esquerda e direita (ampliar)", PP.fitH, "%") { d -> faixasManual = true; PP.fitH = (PP.fitH + d * 2).coerceIn(0, 40); layoutVideo() }
+                        Opts("Tirar faixas pretas", Faixas.NOMES_NIVEL.indices.associate { it.toString() to Faixas.NOMES_NIVEL[it] }, PP.faixasNivel.toString()) { s ->
+                            PP.faixasNivel = s.toInt(); medida?.let { aplicarFaixas(it, true) } ?: autoBars()
+                        }
+                        Stepper("Ampliar (sem esticar)", PP.fitV, "%") { d -> faixasManual = true; PP.fitV = (PP.fitV + d * 2).coerceIn(0, 40); layoutVideo() }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Btn(if (medindo) "Medindo…" else "✦ Tirar faixas pretas", locked = false, primary = true) { autoBars() }
-                            Btn("Restaurar", locked = false) { faixasManual = true; PP.fit = 0; PP.fitV = 0; PP.fitH = 0; layoutVideo(); say("Tela restaurada") }
+                            Btn(if (medindo) "Medindo…" else "✦ Medir de novo", locked = false, primary = true) { autoBars() }
+                            Btn("Restaurar", locked = false) { faixasManual = true; PP.fit = 0; PP.fitV = 0; PP.fitH = 0; zFaixas = 1f; layoutVideo(); say("Tela restaurada") }
                         }
                         Btn(if (faixasAuto) "Faixas automáticas: ligado" else "Faixas automáticas: desligado", locked = false) {
                             faixasAuto = !faixasAuto; PP.faixasAuto = faixasAuto
                             if (faixasAuto) { faixasManual = false; say("Faixas automáticas ligadas: medindo em alguns segundos") } else say("Faixas automáticas desligadas")
                         }
-                        T("No automático o app mede as bordas em vários quadros quando o vídeo começa e confere de novo a cada 30 s. Se você ajustar à mão, ele para neste vídeo.", 11, C.dim, lineHeight = 15)
+                        T("Nível 1 tira 1/3 das faixas, o 2 tira 2/3 e o 3 tira tudo. A imagem nunca é esticada: amplia igual nos dois sentidos e, se houver legenda dentro da faixa, o corte para antes dela. No automático, mede quando o vídeo começa e confere a cada 30 s.", 11, C.dim, lineHeight = 15)
                     }
                     "som" -> {
                         T("♪ Som", 16, C.fg, FontWeight.Bold)

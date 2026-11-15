@@ -2,63 +2,117 @@ package com.lumestar.tv
 
 import android.graphics.Bitmap
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /**
- * Faixas pretas medidas em vários quadros (cerca de 8 em 4 s).
- * A faixa de verdade é escura E parada em todos os quadros; uma cena escura muda de um quadro
- * para outro ou tem algum ponto claro. Assim a cena noturna não vira "faixa" e o corte não passa do ponto.
+ * Faixas pretas medidas em vários quadros (6 em 1,5 s).
+ * A faixa de verdade é escura e parada em todos os quadros; uma cena escura muda de um quadro para outro.
+ * Legenda queimada dentro da faixa (texto que acende e apaga) não interrompe a faixa, mas é guardada
+ * para o corte nunca passar por cima dela.
+ * O corte é sempre a mesma ampliação na altura e na largura (nunca estica a imagem), em 3 níveis.
  */
 object Faixas {
     const val W = 192
     const val H = 108
-    private const val ESCURO = 28 // luminância: preto de vídeo (16) + ruído de compressão
 
-    /** Ampliação em % (cima e baixo, laterais). null = não deu para medir (imagem toda escura ou foto preta). */
-    fun medir(quadros: List<Bitmap>): Pair<Int, Int>? {
+    /** [v] e [h]: fração da altura e da largura ocupada pelas faixas (somando os dois lados).
+     *  [margemLegenda]: distância da borda até a legenda queimada mais perto dela (fração da altura), ou null. */
+    class Medida(val v: Float, val h: Float, val margemLegenda: Float?) {
+        val temFaixa get() = v >= .03f || h >= .03f
+    }
+
+    /** Quanto de cada faixa cada nível tira: 1 suave (1/3), 2 médio (2/3), 3 total. */
+    private val NIVEIS = floatArrayOf(0f, .34f, .67f, 1f)
+    val NOMES_NIVEL = listOf("Desligado", "Nível 1 · suave", "Nível 2 · médio", "Nível 3 · total")
+
+    /** null = não deu para medir (menos de 4 fotos, imagem toda escura ou foto preta). */
+    fun medir(quadros: List<Bitmap>): Medida? {
         val qs = quadros.filter { it.width == W && it.height == H }
         if (qs.size < 4) return null
-        val n = qs.size
-        val claroLinha = IntArray(H); val claroCol = IntArray(W)
-        val mediaLinha = Array(n) { IntArray(H) }; val mediaCol = Array(n) { IntArray(W) }
-        var claroTotal = 0L
         val px = IntArray(W * H)
-        qs.forEachIndexed { q, b ->
+        val lum = qs.map { b ->
             b.getPixels(px, 0, W, 0, 0, W, H)
-            val somaCol = IntArray(W)
+            IntArray(W * H) { i -> val p = px[i]; (((p shr 16) and 255) * 3 + ((p shr 8) and 255) * 6 + (p and 255)) / 10 }
+        }
+        return medirLum(lum)
+    }
+
+    /** O cálculo em si, sobre a luminância (0..255) de cada quadro W×H. */
+    fun medirLum(fr: List<IntArray>): Medida? {
+        val n = fr.size
+        if (n < 4) return null
+        // nível do preto deste vídeo: o mais escuro das bordas (canal de TV às vezes manda "preto" acinzentado)
+        var preto = 255
+        for (f in fr) {
+            for (x in 0 until W) preto = minOf(preto, f[x], f[(H - 1) * W + x])
+            for (y in 0 until H) preto = minOf(preto, f[y * W], f[y * W + W - 1])
+        }
+        val escuro = (maxOf(preto, 16) + 14).coerceAtMost(48)
+        val cl = Array(n) { IntArray(H) }; val cc = Array(n) { IntArray(W) }
+        val ml = Array(n) { IntArray(H) }; val mc = Array(n) { IntArray(W) }
+        var claroTotal = 0L
+        fr.forEachIndexed { q, f ->
+            val sc = IntArray(W)
             for (y in 0 until H) {
                 var s = 0
                 for (x in 0 until W) {
-                    val p = px[y * W + x]
-                    val l = (((p shr 16) and 255) * 3 + ((p shr 8) and 255) * 6 + (p and 255)) / 10
-                    s += l; somaCol[x] += l
-                    if (l > ESCURO) { claroLinha[y]++; claroCol[x]++; claroTotal++ }
+                    val l = f[y * W + x]
+                    s += l; sc[x] += l
+                    if (l > escuro) { cl[q][y]++; cc[q][x]++; claroTotal++ }
                 }
-                mediaLinha[q][y] = s / W
+                ml[q][y] = s / W
             }
-            for (x in 0 until W) mediaCol[q][x] = somaCol[x] / H
+            for (x in 0 until W) mc[q][x] = sc[x] / H
         }
-        // tudo escuro: foto preta (algumas TVs no modo direto) ou cena escura demais para decidir
         if (claroTotal < W.toLong() * H * n / 200) return null
 
-        // faixa: quase nenhum ponto claro (aceita logo ou ruído) e brilho parado entre os quadros
         fun parada(m: Array<IntArray>, i: Int) = (0 until n).maxOf { m[it][i] } - (0 until n).minOf { m[it][i] } <= 6
-        fun linhaFaixa(y: Int) = claroLinha[y] <= W * n / 50 && parada(mediaLinha, y)
-        fun colFaixa(x: Int) = claroCol[x] <= H * n / 50 && parada(mediaCol, x)
+        fun linhaLimpa(y: Int) = (0 until n).all { cl[it][y] <= W / 50 } && parada(ml, y)
+        fun colLimpa(x: Int) = (0 until n).all { cc[it][x] <= H / 50 } && parada(mc, x)
+        // texto queimado: apagado na maioria dos quadros e, quando acende, pouco da linha (letras, não cena)
+        fun linhaTexto(y: Int): Boolean {
+            val acesas = (0 until n).count { cl[it][y] > W / 50 }
+            return acesas in 1..(n * 6 / 10) && (0 until n).all { cl[it][y] <= W * 45 / 100 }
+        }
 
-        var top = 0; while (top < H * 3 / 10 && linhaFaixa(top)) top++
-        var bot = 0; while (bot < H * 3 / 10 && linhaFaixa(H - 1 - bot)) bot++
-        var lef = 0; while (lef < W * 3 / 10 && colFaixa(lef)) lef++
-        var rig = 0; while (rig < W * 3 / 10 && colFaixa(W - 1 - rig)) rig++
+        /** Faixa a partir de uma borda: anda enquanto acha linha limpa (ou texto), mas só conta até a última limpa. */
+        fun faixa(limite: Int, limpa: (Int) -> Boolean, texto: ((Int) -> Boolean)?): Pair<Int, Int?> {
+            var fim = 0; var textoMaisPerto: Int? = null; var i = 0
+            while (i < limite) {
+                if (limpa(i)) fim = i + 1
+                else if (texto != null && texto(i)) { if (textoMaisPerto == null) textoMaisPerto = i }
+                else break
+                i++
+            }
+            // texto só vale se ficou dentro da faixa (entre a borda e a última linha limpa)
+            return fim to textoMaisPerto?.takeIf { it < fim }
+        }
+        val (top, txTop) = faixa(H * 3 / 10, { linhaLimpa(it) }, { linhaTexto(it) })
+        val (bot, txBot) = faixa(H * 3 / 10, { linhaLimpa(H - 1 - it) }, { linhaTexto(H - 1 - it) })
+        val (lef, _) = faixa(W * 3 / 10, { colLimpa(it) }, null)
+        val (rig, _) = faixa(W * 3 / 10, { colLimpa(W - 1 - it) }, null)
 
-        // faixas de cinema são iguais dos dois lados; se uma é bem menor (legenda ou logo nela), usa a menor para não cortar
+        // faixas de cinema são iguais dos dois lados; se uma é bem menor (logo ou cena), usa a menor para não cortar demais
         val v = if (abs(top - bot) > 4) 2 * minOf(top, bot) else top + bot
         val h = if (abs(lef - rig) > 6) 2 * minOf(lef, rig) else lef + rig
-        return pct(v / H.toFloat()) to pct(h / W.toFloat())
+        val margem = listOfNotNull(txTop, txBot).minOrNull()?.let { it / H.toFloat() }
+        return Medida(if (v / H.toFloat() > .03f) v / H.toFloat() else 0f, if (h / W.toFloat() > .03f) h / W.toFloat() else 0f, margem)
     }
 
-    private fun pct(f: Float) = if (f > .03f) ((1 / (1 - f) - 1) * 100).roundToInt().coerceAtMost(40) else 0
+    /**
+     * Ampliação igual na altura e na largura para o nível escolhido.
+     * Só uma das faixas (cinema ou 4:3): tira a parte do nível dela. As duas (janela): no nível 3 tira a maior,
+     * nos outros a menor, para não cortar a imagem. Nunca corta por cima de legenda queimada.
+     */
+    fun zoom(m: Medida, nivel: Int): Float {
+        val a = NIVEIS[nivel.coerceIn(0, 3)]
+        if (a == 0f || !m.temFaixa) return 1f
+        val zv = 1f / (1f - a * m.v); val zh = 1f / (1f - a * m.h)
+        var z = when { m.v < .01f -> zh; m.h < .01f -> zv; nivel >= 3 -> maxOf(zv, zh); else -> minOf(zv, zh) }
+        // cada borda perde (1 - 1/z) / 2 da altura: fica antes da legenda, com uma folga de 1%
+        m.margemLegenda?.let { mg -> val c = (mg - .01f).coerceAtLeast(0f); z = minOf(z, 1f / (1f - 2 * c)) }
+        return z.coerceIn(1f, 1.6f)
+    }
 
-    /** Duas medições "iguais" (diferença de até 2%). */
-    fun perto(a: Pair<Int, Int>, b: Pair<Int, Int>) = abs(a.first - b.first) <= 2 && abs(a.second - b.second) <= 2
+    /** Duas medições "iguais" (diferença de até 2% em cada direção). */
+    fun perto(a: Medida, b: Medida) = abs(a.v - b.v) <= .02f && abs(a.h - b.h) <= .02f
 }
