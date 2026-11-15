@@ -92,6 +92,9 @@ class Nav(val id: String, val label: String, val icon: String, val desc: String,
 
 private val IC = mapOf(
     "home" to "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
+    "entrar" to "M10 17l5-5-5-5M15 12H3M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4",
+    "novo" to "M15 19c0-3-2.5-5-6-5s-6 2-6 5M9 11a3.5 3.5 0 1 0 0-7a3.5 3.5 0 1 0 0 7zM19 8v6M16 11h6",
+    "convidado" to "M12 12a4 4 0 1 0 0-8a4 4 0 1 0 0 8zM4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5",
     "search" to "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM20 20l-4-4",
     "live" to "M3 7h18v12H3zM8 3l4 4 4-4",
     "heart" to "M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z",
@@ -319,7 +322,7 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
             st.exitAsk -> st.closeExit()
             st.versoes != null -> { st.versoes = null; st.voltarParaCartao() }
             st.streamApp != null -> { st.streamApp = null; st.voltarParaCartao() }
-            st.loginAsk -> { if (!Conta.convidado && !Conta.logado) Conta.escolherConvidado(); st.loginAsk = false; st.refocus++ }
+            st.loginAsk -> if (LoginRascunho.etapa == "entrar" || LoginRascunho.etapa == "cadastro") { LoginRascunho.msg = ""; LoginRascunho.etapa = "inicio" } else { if (!Conta.convidado && !Conta.logado) Conta.escolherConvidado(); LoginRascunho.etapa = "inicio"; st.loginAsk = false; st.refocus++ }
             st.updAsk -> { st.updAsk = false; st.refocus++ }
             !st.navHasFocus -> try { st.navReq[st.page]?.requestFocus() } catch (e: Exception) {}
             st.page != "inicio" -> { st.page = "inicio"; try { st.navReq["inicio"]?.requestFocus() } catch (e: Exception) {} }

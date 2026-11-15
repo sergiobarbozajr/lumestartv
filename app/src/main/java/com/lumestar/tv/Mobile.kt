@@ -201,7 +201,7 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
     BackHandler(enabled = true) {
         when {
             st.kb != null -> st.kb = null
-            st.loginAsk -> { if (!Conta.convidado && !Conta.logado) Conta.escolherConvidado(); st.loginAsk = false }
+            st.loginAsk -> if (LoginRascunho.etapa == "entrar" || LoginRascunho.etapa == "cadastro") { LoginRascunho.msg = ""; LoginRascunho.etapa = "inicio" } else { if (!Conta.convidado && !Conta.logado) Conta.escolherConvidado(); LoginRascunho.etapa = "inicio"; st.loginAsk = false }
             st.detail != null -> st.detail = null
             st.versoes != null -> st.versoes = null
             st.streamApp != null -> st.streamApp = null
