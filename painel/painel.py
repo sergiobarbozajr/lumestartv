@@ -212,7 +212,8 @@ class H(BaseHTTPRequestHandler):
           <h2>Histórico de cadastro ({len(hist)}{'+' if len(hist) == 300 else ''})</h2>
           <form method=post action=/admin/limpar-historico onsubmit="return confirm('Apagar todo o histórico? As contas não são apagadas.')"><button class=sec>Limpar histórico</button></form>
           <table><tr><th>Quando</th><th>O que</th><th>Conta</th><th>Detalhe</th></tr>{"".join(f"<tr><td>{e(h['quando'].replace('T', ' '))}</td><td>{e(h['acao'])}</td><td>{e(h['usuario'])}</td><td>{e(h['detalhe'])}</td></tr>" for h in hist) or "<tr><td colspan=4>Nada registrado ainda.</td></tr>"}</table>
-          <p><form method=post action=/admin/sair><button class=sec>Sair do painel</button></form></p>""")
+          <p><form method=post action=/admin/sair><button class=sec>Sair do painel</button></form>
+          <form method=post action=/admin/parar style=display:inline onsubmit="return confirm('Parar o servidor? Os aparelhos ligados ao app perdem a conexão até ligar de novo.')"><button class=sec>Parar servidor</button></form></p>""")
 
     # -------- POST --------
     def do_POST(self):
@@ -237,6 +238,10 @@ class H(BaseHTTPRequestHandler):
         msg = "Salvo."; ver = ""
         with trava, db() as c:
             if p == "/admin/sair": c.execute("delete from sessao"); return self.ir("/admin", "painel=; Max-Age=0; Path=/")
+            elif p == "/admin/parar":
+                self.responder(200, pagina("<h1>Painel LumeStarTV</h1><p>Servidor parado. Pode fechar esta aba.</p>"))
+                threading.Timer(0.3, lambda: os._exit(0)).start()
+                return
             elif p == "/admin/nova":
                 if data(f.get("vence")) is None: msg = "Informe a data de vencimento."
                 else:
@@ -323,5 +328,11 @@ class H(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     iniciar()
+    try:
+        servidor = ThreadingHTTPServer(("0.0.0.0", PORTA), H)
+    except OSError:
+        # já tem um painel rodando nessa porta (ex.: aberto na hora de ligar o PC); não derruba o outro, só sai em silêncio.
+        print(f"Já tem um painel na porta {PORTA}. Não abri outro — use o que já está rodando.")
+        raise SystemExit(0)
     print(f"Painel LumeStarTV em http://0.0.0.0:{PORTA}/admin  (banco: {BANCO})")
-    ThreadingHTTPServer(("0.0.0.0", PORTA), H).serve_forever()
+    servidor.serve_forever()
