@@ -32,6 +32,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -172,15 +174,47 @@ fun ItemRow(st: AppState, title: String, items: List<Item>, locked: Boolean, cap
         var focoI by remember(items) { mutableIntStateOf(-1) }
         val largo = items.firstOrNull()?.kind == LIVE
         val alt = ((if (largo) 95.dp else 158.dp) + 18.dp) * ZOOM + 16.dp   // cartão + legenda já em zoom, com 8 dp livres em cima e embaixo para o brilho
+        val estado = rememberLazyListState()
+        val scope = rememberCoroutineScope()
+        val reqs = remember(items) { HashMap<Int, FocusRequester>() }
         LazyRow(
-            Modifier.height(alt),
+            Modifier.height(alt)
+                // subir/descer de outra fileira: entra no cartão da mesma coluna, com a fileira rolada igual à de onde veio
+                .focusProperties {
+                    enter = { dir ->
+                        // só vale vindo de outro cartão (do destaque ou da barra, entra normal)
+                        if (dir != FocusDirection.Up && dir != FocusDirection.Down || items.isEmpty() || st.cartoesEmFoco <= 0) FocusRequester.Default
+                        else {
+                            val alvo = st.colCartao.coerceIn(0, items.lastIndex)
+                            scope.launch {
+                                val de = st.linhaFocada
+                                if (de != null) estado.scrollToItem(de.firstVisibleItemIndex.coerceIn(0, items.lastIndex), de.firstVisibleItemScrollOffset)
+                                if (estado.layoutInfo.visibleItemsInfo.none { it.index == alvo }) estado.scrollToItem(alvo)
+                                delay(16)
+                                try { reqs[alvo]?.requestFocus() } catch (e: Exception) {}
+                            }
+                            FocusRequester.Cancel
+                        }
+                    }
+                }
+                .focusGroup(),
+            state = estado,
             contentPadding = PaddingValues(start = 20.dp, end = 60.dp),
             horizontalArrangement = Arrangement.spacedBy(if (Perf.lite) 14.dp else 18.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             itemsIndexed(items, key = { _, x -> x.id }) { i, x ->
+                val r = remember { FocusRequester() }
+                DisposableEffect(i) { reqs[i] = r; onDispose { if (reqs[i] === r) reqs.remove(i) } }
+                Box(Modifier.focusRequester(r)) {
                 Card(st, x, locked, caption = captions[x.id], dist = if (focoI >= 0) i - focoI else null,
-                    aoFocar = { on -> if (on) focoI = i else if (focoI == i) focoI = -1 })
+                    aoFocar = { on ->
+                        // guarda a coluna e a fileira (a rolagem dela é lida na hora de subir/descer)
+                        st.cartoesEmFoco = (st.cartoesEmFoco + if (on) 1 else -1).coerceAtLeast(0)
+                        if (on) { st.colCartao = i; st.linhaFocada = estado }
+                        if (on) focoI = i else if (focoI == i) focoI = -1
+                    })
+                }
             }
         }
     }

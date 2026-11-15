@@ -211,6 +211,8 @@ class AppState(val prefs: Prefs) {
     var query by mutableStateOf("")
     /** a lupa das abas pede o campo de busca já em foco ao abrir a Pesquisa */
     var focarBusca by mutableStateOf(false)
+    /** Biblioteca: coluna do cartão em foco e a rolagem da fileira dele (subir/descer mantém a coluna, como numa planilha). */
+    var colCartao = 0; var linhaFocada: androidx.compose.foundation.lazy.LazyListState? = null; var cartoesEmFoco = 0
     var cfgSel by mutableStateOf("contas")
     // OK duas vezes = favoritar
     var lastTapId: String? = null
