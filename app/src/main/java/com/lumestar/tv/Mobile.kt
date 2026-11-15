@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -143,7 +144,7 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
         args.page?.let { p -> if (MTABS.any { it.first == p }) tab = p else stack.add(p) }
         args.url?.let { u -> st.play(PlayReq("teste:" + u.hashCode(), "Teste de reprodução", u, !u.contains(".mp4"), 0L, "Teste")) }
         NewsState.load(); Catalog.refresh(ctx)
-        Updater.check(ctx) { r -> st.update = r; if (r.status == "new") st.say("Nova versão ${r.remote}: Mais › Configurações › Atualização do app") }
+        Updater.check(ctx) { r -> st.update = r; if (r.status == "new" && r.apkUrl != null && !BuildConfig.TESTE) st.updAsk = true }
     }
     // vídeo: tela deitada e sem barras; fora dele: em pé com barras
     val playing = st.player != null
@@ -195,6 +196,7 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
     st.streamApp?.let { DesignScale { StreamingEscolha(st, it) } }
     LaunchedEffect(Unit) { if (!BuildConfig.TESTE && !Conta.logado && !Conta.convidado) st.loginAsk = true }
     if (st.loginAsk && st.kb == null) DesignScale { LoginDialog(st) }
+    if (st.updAsk && !st.loginAsk && st.kb == null && st.player == null) DesignScale { UpdateDialog(st) }
     st.newsOpen?.let { n -> MNews(st, n) }
     st.kb?.let { MKeyboard(st, it) }
     MToast(st)
@@ -202,6 +204,7 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
         when {
             st.kb != null -> st.kb = null
             st.loginAsk -> if (LoginRascunho.etapa == "entrar" || LoginRascunho.etapa == "cadastro") { LoginRascunho.msg = ""; LoginRascunho.etapa = "inicio" } else { if (!Conta.convidado && !Conta.logado) Conta.escolherConvidado(); LoginRascunho.etapa = "inicio"; st.loginAsk = false }
+            st.updAsk && st.player == null -> finish()   // atualização obrigatória: voltar sai do app
             st.detail != null -> st.detail = null
             st.versoes != null -> st.versoes = null
             st.streamApp != null -> st.streamApp = null
@@ -457,18 +460,46 @@ private fun MSection(st: AppState, tab: String, titulo: String? = null, rowsOf: 
             T(titulo ?: TAB_NAMES[tab] ?: tab, 24, C.fg, FontWeight.ExtraBold, modifier = Modifier.weight(1f).padding(start = if (voltar != null) 8.dp else 0.dp))
             MChip(if (recent) "Mais recentes" else "A–Z", false) { recent = !recent }
         }
+        // um filtro só: o bloquinho do catálogo abre a escolha do streaming; abaixo, as categorias
+        if (pres.isNotEmpty()) Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            T("CATÁLOGO", 11, C.a1, FontWeight.Bold)
+            MSeletorCatalogo(servico, pres) { servico = it; cat = "Tudo" }
+        }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             items(listOf("Tudo") + rows.map { it.first }) { c -> MChip(c, c == cat) { cat = c } }
-        }
-        if (pres.isNotEmpty()) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            item { MChip("Catálogo: todos", servico.isEmpty()) { servico = ""; cat = "Tudo" } }
-            items(pres) { (sv, n) -> MChip("$sv · $n", servico == sv) { servico = sv; cat = "Tudo" } }
         }
         top?.invoke()
         if (list.isEmpty()) T("Nada aqui ainda. Os títulos da sua lista aparecem sozinhos nesta aba.", 13, C.muted, modifier = Modifier.padding(16.dp))
         MGrid(st, list, setMenu)
     }
     menuItem?.let { MActions(st, it) { setMenu(null) } }
+}
+
+/** Bloquinho do catálogo no celular: toque abre a lista (Todos, streamings encontrados e Outros). */
+@Composable
+private fun MSeletorCatalogo(atual: String, pres: List<Pair<String, Int>>, onPick: (String) -> Unit) {
+    var aberto by remember { mutableStateOf(false) }
+    val total = pres.sumOf { it.second }
+    Box {
+        MChip("▾  " + if (atual.isEmpty()) "Todos · $total" else "$atual · ${pres.firstOrNull { it.first == atual }?.second ?: 0}", atual.isNotEmpty()) { aberto = true }
+        if (aberto) androidx.compose.ui.window.Popup(
+            offset = androidx.compose.ui.unit.IntOffset(0, with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.roundToPx() }),
+            onDismissRequest = { aberto = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)
+        ) {
+            Column(Modifier.width(250.dp).heightIn(max = 380.dp).clip(RoundedCornerShape(14.dp)).background(C.panel).border(1.dp, C.line, RoundedCornerShape(14.dp))
+                .padding(6.dp).verticalScroll(rememberScrollState())) {
+                (listOf("" to total) + pres).forEach { (sv, n) ->
+                    val on = sv == atual
+                    Row(Modifier.fillMaxWidth().height(42.dp).clip(RoundedCornerShape(10.dp)).background(if (on) C.a1.copy(alpha = .16f) else Color.Transparent)
+                        .clickable { aberto = false; if (!on) onPick(sv) }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        T(if (on) "✓" else "", 13, C.ok, FontWeight.Bold, modifier = Modifier.width(20.dp))
+                        T(sv.ifEmpty { "Todos" }, 14, C.fg, FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1)
+                        T("$n", 12, C.dim, FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

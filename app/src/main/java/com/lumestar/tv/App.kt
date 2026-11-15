@@ -56,6 +56,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -208,6 +209,12 @@ class AppState(val prefs: Prefs) {
     var kb by mutableStateOf<KbTarget?>(null)
     var newsOpen by mutableStateOf<News?>(null)
     var query by mutableStateOf("")
+    /** a lupa das abas pede o campo de busca já em foco ao abrir a Pesquisa */
+    var focarBusca by mutableStateOf(false)
+    /** Biblioteca: coluna do cartão em foco e a rolagem da fileira dele (subir/descer mantém a coluna, como numa planilha). */
+    /** Muda a cada OK numa opção do menu: o título da aba nasce de um buraco negro. */
+    var tituloTick by mutableIntStateOf(0)
+    var colCartao = 0; var linhaFocada: androidx.compose.foundation.lazy.LazyListState? = null; var redirecionando = false
     var cfgSel by mutableStateOf("contas")
     // OK duas vezes = favoritar
     var lastTapId: String? = null
@@ -313,7 +320,7 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
         Catalog.refresh(ctx)
         Updater.check(ctx) { r ->
             st.update = r
-            if (r.status == "new" && r.apkUrl != null) st.updAsk = true
+            if (r.status == "new" && r.apkUrl != null && !BuildConfig.TESTE) st.updAsk = true   // obrigatória (fora da build de teste)
         }
     }
     LaunchedEffect(Unit) {
@@ -328,12 +335,13 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
         // conta bloqueada no painel: fecha vídeo, telas e ajustes, e volta para o Início como convidado
         Conta.aoPerderAcesso = {
             st.player = null; st.detail = null; st.kb = null; st.versoes = null; st.streamApp = null; st.catalogo = null
-            st.updAsk = false; st.loginAsk = false; st.cfgSel = "contas"
+            st.loginAsk = false; st.cfgSel = "contas"   // a atualização obrigatória continua na tela
             if (st.page == "config") st.page = "inicio"
             st.refocus++
         }
         onDispose { Conta.aoPerderAcesso = null }
     }
+    LaunchedEffect(st.page) { st.linhaFocada = null; st.colCartao = 0 }   // cada aba começa a sua coluna do zero
     LaunchedEffect(st.refocus) { if (st.refocus > 0) { delay(60); try { st.navReq[st.page]?.requestFocus() } catch (e: Exception) {} } }
     LaunchedEffect(st.focusTick) { val r = st.focusTarget; if (r != null) { delay(60); try { r.requestFocus() } catch (e: Exception) { st.refocus++ } } }
     BackHandler(enabled = !opening && !st.overlay || st.exitAsk || (st.updAsk && st.player == null) || (st.versoes != null && st.player == null) || (st.streamApp != null && st.player == null) || (st.loginAsk && st.player == null)) {
@@ -342,7 +350,7 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
             st.versoes != null -> { st.versoes = null; st.voltarParaCartao() }
             st.streamApp != null -> { st.streamApp = null; st.voltarParaCartao() }
             st.loginAsk -> if (LoginRascunho.etapa == "entrar" || LoginRascunho.etapa == "cadastro") { LoginRascunho.msg = ""; LoginRascunho.etapa = "inicio" } else { if (!Conta.convidado && !Conta.logado) Conta.escolherConvidado(); LoginRascunho.etapa = "inicio"; st.loginAsk = false; st.refocus++ }
-            st.updAsk -> { st.updAsk = false; st.refocus++ }
+            st.updAsk -> st.exitAsk = true   // atualização obrigatória: voltar só oferece sair do app
             !st.navHasFocus -> try { st.navReq[st.page]?.requestFocus() } catch (e: Exception) {}
             st.page != "inicio" -> { st.page = "inicio"; try { st.navReq["inicio"]?.requestFocus() } catch (e: Exception) {} }
             else -> st.exitAsk = true
@@ -436,6 +444,8 @@ private fun NavItem(st: AppState, n: Nav, idx: Int, center: Offset, locked: Bool
         if (focused && n.id != "sair" && st.page != n.id) { delay(280); st.page = n.id }
     }
     val req = st.navReq[n.id] ?: st.exitReq
+    val fm = androidx.compose.ui.platform.LocalFocusManager.current
+    val scope = rememberCoroutineScope()
     Row(
         Modifier.fillMaxWidth().height(26.dp)
             .onGloballyPositioned { pos = it.boundsInRoot().center }
@@ -454,7 +464,8 @@ private fun NavItem(st: AppState, n: Nav, idx: Int, center: Offset, locked: Bool
             .onFocusChanged { val f = it.isFocused; if (f && !focused) { Sfx.tick(); android.util.Log.i("LumeStar", "foco: menu ${n.id}") }; focused = f }
             .clickable(remember { MutableInteractionSource() }, null) {
                 Sfx.ok()
-                if (n.id == "sair") st.exitAsk = true else st.page = n.id
+                // aba principal: OK (como a seta para a direita) entra no lugar escolhido; voltar traz de novo para este item
+                if (n.id == "sair") st.exitAsk = true else { st.page = n.id; st.tituloTick++; scope.launch { delay(140); try { fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Right) } catch (e: Exception) {} } }
             }
             
             .padding(start = 10.dp),
@@ -480,13 +491,15 @@ private fun Block(st: AppState, i: Int, content: @Composable () -> Unit) {
     }) { content() }
 }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun Page(st: AppState, locked: Boolean) {
     if (st.page == "modelos") { GaleriaModelos(); return }
     val n = MENU.firstOrNull { it.id == st.page } ?: MENU[0]
     Block(st, 1) {
-        Box(Modifier.fillMaxSize()) {
-            when (n.id) {
+        // ao sair para o menu e voltar (seta à direita ou OK), o foco volta para onde estava nesta aba
+        Box(Modifier.fillMaxSize().focusRestorer().focusGroup()) {
+            Box(Modifier.fillMaxSize()) { when (n.id) {
                 "config" -> if (Conta.premium) Settings(st, locked) else ConfigBloqueada(st, locked)
                 "inicio" -> HomePage(st, locked)
                 "pesquisa" -> SearchPage(st, locked)
@@ -499,15 +512,10 @@ private fun Page(st: AppState, locked: Boolean) {
                 "assistente" -> AssistantPage(st, locked)
                 "filmes", "series", "novelas", "infantil", "documentarios", "esportes", "noticias" -> {
                     var servico by remember(n.id) { mutableStateOf("") }
-                    // filtro (fita) → streaming escolhido num bloco só → gêneros, sem repetir o nome do streaming
+                    // bloquinho do catálogo → cartela do streaming com os títulos dele → gêneros, sem repetir o nome do streaming
                     TabPage(st, n.id, n.label, n.desc, locked, rowsKey = servico, refresh = if (servico.isEmpty()) 0 else Tmdb.rev / 20,
                         rowsOf = { if (servico.isEmpty()) Catalog.rows(n.id) else Catalogos.generos(n.id, servico) },
-                        top = {
-                            FitaCatalogo(st, n.id, servico, locked) { servico = it }
-                            if (servico.isNotEmpty()) Catalogos.bloco(n.id, servico).forEach { (g, l) ->
-                                Box(Modifier.padding(start = 28.dp)) { ItemRow(st, g, l, locked) }
-                            }
-                        })
+                        top = { BarraCatalogo(st, n.id, servico, locked) { servico = it } })
                 }
                 else -> Column(Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 56.dp)) {
                     T(n.label, 28, C.fg, FontWeight.ExtraBold)
@@ -516,7 +524,8 @@ private fun Page(st: AppState, locked: Boolean) {
                     Spacer(Modifier.height(20.dp))
                     InfoCard("Em construção", n.soon, "próxima entrega", locked, wide = true)
                 }
-            }
+            } }
+            TituloAba(st, n)
         }
     }
 }
@@ -730,17 +739,18 @@ private fun UpdatePanel(st: AppState, locked: Boolean) {
     var prog by remember { mutableIntStateOf(-2) }
     val cur = Updater.currentVersion(ctx)
     val u = st.update
-    KV(listOf("Versão instalada" to cur, "Última publicada" to (u?.remote?.ifEmpty { "—" } ?: "—"), "Origem" to "GitHub · sergiobarbozajr/lumestartv"))
+    KV(listOf("Versão instalada" to cur, "Última publicada" to (u?.remote?.ifEmpty { "—" } ?: "—")))   // origem oculta de propósito
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Btn("Procurar atualização", locked = locked, primary = true) {
-            status = "Procurando no GitHub…"
+            status = "Procurando…"
             Updater.check(ctx) { r ->
                 st.update = r
+                if (r.status == "new" && r.apkUrl != null && !BuildConfig.TESTE) st.updAsk = true
                 status = when (r.status) {
                     "new" -> "Nova versão ${r.remote} disponível."
                     "same" -> "Você já tem a versão mais recente."
                     "none" -> "Ainda não há versão publicada."
-                    else -> "Não consegui falar com o GitHub. Confira a internet e tente de novo."
+                    else -> "Não consegui procurar agora. Confira a internet e tente de novo."
                 }
             }
         }
@@ -829,9 +839,9 @@ fun KVPequeno(rows: List<Pair<String, String>>) {
 }
 
 // ---------------- sair e avisos ----------------
-/** Balão de atualização: atalho para baixar e instalar sem passar por Configurações. */
+/** Atualização obrigatória: aparece quando sai versão nova e só fecha atualizando (voltar oferece sair do app). */
 @Composable
-private fun UpdateDialog(st: AppState) {
+fun UpdateDialog(st: AppState) {
     val ctx = LocalContext.current
     val u = st.update ?: return
     val agora = remember { FocusRequester() }
@@ -845,7 +855,7 @@ private fun UpdateDialog(st: AppState) {
         ) {
             T("ATUALIZAÇÃO", 11, C.a1, FontWeight.Bold)
             T("Nova versão ${u.remote} disponível", 22, C.fg, FontWeight.ExtraBold)
-            T("Você está na ${Updater.currentVersion(ctx)}. Suas listas e configurações continuam como estão.", 13, C.muted, lineHeight = 18)
+            T("Você está na ${Updater.currentVersion(ctx)}. Atualize para continuar usando o app e recebendo as correções. Suas listas e configurações continuam como estão.", 13, C.muted, lineHeight = 18)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.focusRequester(agora)) {
                     Btn(if (prog in 0..99) "Baixando… $prog%" else "Atualizar agora", locked = false, primary = true) {
@@ -858,7 +868,6 @@ private fun UpdateDialog(st: AppState) {
                         }
                     }
                 }
-                Btn("Depois", locked = false) { st.updAsk = false; st.refocus++ }
             }
             if (status.isNotEmpty()) T(status, 13, if (status.startsWith("Download")) C.ok else C.warn, FontWeight.SemiBold)
             if (!Updater.canInstall(ctx)) T("Na primeira atualização a TV pede para liberar \"instalar apps desconhecidos\" para o LumeStarTV. Libere e volte aqui.", 12, C.warn, lineHeight = 17)

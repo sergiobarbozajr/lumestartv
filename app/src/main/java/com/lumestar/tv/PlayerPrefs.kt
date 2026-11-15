@@ -75,8 +75,9 @@ object PP {
     var panel by StrP("painel", "auto")        // auto | hva | outro   // auto | 480 | 720 | 1080 | 2160
     // tela
     var fit by IntP("telaModo", 0)              // 0 original · 1 preencher · 2 zoom
-    var fitV by IntP("telaVertical", 0)
-    var fitH by IntP("telaHorizontal", 0)
+    var fitV by IntP("telaVertical", 0)        // ampliação manual (%), igual na altura e na largura
+    var fitH by IntP("telaHorizontal", 0)      // antigo (esticava só a largura): zerado ao abrir o vídeo
+    var faixasNivel by IntP("faixasNivel", 2)  // 0 desligado · 1 suave · 2 médio · 3 total
     var faixasAuto by BoolP("faixasAuto", true)     // mede e tira as faixas pretas sozinho em cada vídeo
     // som
     var audioAi by StrP("iaAudio", "off")      // off (som nativo, padrão) | auto | dialogo | cinema | noturno

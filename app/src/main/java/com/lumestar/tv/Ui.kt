@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,6 +32,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -101,7 +104,7 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
     // o cartão em foco cresce pouco e os vizinhos encolhem: o conjunto cabe no espaço que já estava reservado
     val alvoEscala = when { !onda -> if (f) 1.06f else 1f; f -> ZOOM; dist == null -> 1f; else -> 1f - .05f * minOf(kotlin.math.abs(dist), 3) }
     val alvoY = 0f   // sem subir: o zoom fica centrado no espaço reservado e não encosta no título da fileira
-    val escala by animateFloatAsState(alvoEscala, mola, label = "escala")
+    val escala by animateFloatAsState(alvoEscala, if (f) mola else spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow), label = "escala")
     val subida by animateFloatAsState(alvoY, mola, label = "y")
     val scope = rememberCoroutineScope()
     val fav = remember(Store.rev) { Store.favs.contains(it.id) }
@@ -161,6 +164,7 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
     }
 }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun ItemRow(st: AppState, title: String, items: List<Item>, locked: Boolean, captions: Map<String, String> = emptyMap()) {
     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
@@ -171,15 +175,47 @@ fun ItemRow(st: AppState, title: String, items: List<Item>, locked: Boolean, cap
         var focoI by remember(items) { mutableIntStateOf(-1) }
         val largo = items.firstOrNull()?.kind == LIVE
         val alt = ((if (largo) 95.dp else 158.dp) + 18.dp) * ZOOM + 16.dp   // cartão + legenda já em zoom, com 8 dp livres em cima e embaixo para o brilho
+        val estado = rememberLazyListState()
+        val scope = rememberCoroutineScope()
+        val reqs = remember(items) { HashMap<Int, FocusRequester>() }
         LazyRow(
-            Modifier.height(alt),
+            Modifier.height(alt).focusGroup(),
+            state = estado,
             contentPadding = PaddingValues(start = 20.dp, end = 60.dp),
             horizontalArrangement = Arrangement.spacedBy(if (Perf.lite) 14.dp else 18.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             itemsIndexed(items, key = { _, x -> x.id }) { i, x ->
+                val r = remember { FocusRequester() }
+                DisposableEffect(i) { reqs[i] = r; onDispose { if (reqs[i] === r) reqs.remove(i) } }
+                Box(Modifier.focusRequester(r)) {
                 Card(st, x, locked, caption = captions[x.id], dist = if (focoI >= 0) i - focoI else null,
-                    aoFocar = { on -> if (on) focoI = i else if (focoI == i) focoI = -1 })
+                    aoFocar = { on ->
+                        if (on) {
+                            val veio = st.linhaFocada
+                            when {
+                                // a correção abaixo trouxe o foco para a coluna certa: não mexe na coluna guardada
+                                st.redirecionando -> st.redirecionando = false
+                                // chegou de outra fileira (ou do destaque/barra): o foco entra normal e é levado
+                                // para a mesma coluna, com esta fileira rolada igual à de onde veio
+                                veio != null && veio !== estado -> {
+                                    val alvo = st.colCartao.coerceIn(0, items.lastIndex)
+                                    if (alvo != i) scope.launch {
+                                        estado.scrollToItem(veio.firstVisibleItemIndex.coerceIn(0, items.lastIndex), veio.firstVisibleItemScrollOffset)
+                                        if (estado.layoutInfo.visibleItemsInfo.none { it.index == alvo }) estado.scrollToItem(alvo)
+                                        delay(16)
+                                        st.redirecionando = true
+                                        try { reqs[alvo]?.requestFocus() } catch (e: Exception) { st.redirecionando = false }
+                                    }
+                                }
+                                // andando para os lados: a coluna escolhida muda
+                                else -> st.colCartao = i
+                            }
+                            st.linhaFocada = estado
+                        }
+                        if (on) focoI = i else if (focoI == i) focoI = -1
+                    })
+                }
             }
         }
     }
@@ -210,10 +246,21 @@ fun Hero(st: AppState, list: List<HeroEntry>, locked: Boolean) {
     // os títulos do destaque entram na frente da fila do TMDB, para a capa aparecer logo
     LaunchedEffect(list) { list.forEach { x -> x.item?.let { Tmdb.meta(it) } } }
     Box(Modifier.fillMaxWidth().height(262.dp).padding(end = 0.dp)) {
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(C.bg, cor.copy(alpha = .55f)))))
-        if (!comTema) Img(bgImg, 960, 540, Modifier.fillMaxSize().graphicsLayer { alpha = if (bgImg != e.img) .62f else .5f })
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xF5050816), .5f to Color(0xB8050816), 1f to Color(0x26050816))))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.55f to Color.Transparent, 1f to C.bg)))
+        if (comTema) {
+            // com tema de cenário: o destaque divide o topo com o tema. Fica só na metade esquerda e a borda
+            // some como fumaça, no tom do tema, deixando a imagem do tema aparecer à direita.
+            Box(Modifier.fillMaxHeight().fillMaxWidth(.62f).background(Brush.horizontalGradient(
+                0f to C.bg.copy(alpha = .90f), .52f to C.bg.copy(alpha = .78f), .78f to C.a1.copy(alpha = .10f), 1f to Color.Transparent)))
+            Box(Modifier.fillMaxHeight().fillMaxWidth(.62f).background(Brush.radialGradient(
+                listOf(C.a2.copy(alpha = .16f), C.a1.copy(alpha = .06f), Color.Transparent),
+                center = androidx.compose.ui.geometry.Offset(380f, 120f), radius = 760f)))
+            Box(Modifier.fillMaxHeight().fillMaxWidth(.62f).background(Brush.verticalGradient(0f to C.bg.copy(alpha = .35f), .25f to Color.Transparent, .8f to Color.Transparent, 1f to C.bg.copy(alpha = .55f))))
+        } else {
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(C.bg, cor.copy(alpha = .55f)))))
+            Img(bgImg, 960, 540, Modifier.fillMaxSize().graphicsLayer { alpha = if (bgImg != e.img) .62f else .5f })
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xF5050816), .5f to Color(0xB8050816), 1f to Color(0x26050816))))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.55f to Color.Transparent, 1f to C.bg)))
+        }
         if (!comTema && e.img.isNotBlank() && e.item != null && e.item.kind != LIVE) {
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 56.dp).width(140.dp).height(210.dp).graphicsLayer { rotationZ = 4f }.clip(RoundedCornerShape(12.dp))) {
                 Img(e.img, 280, 420, Modifier.fillMaxSize())
@@ -221,9 +268,10 @@ fun Hero(st: AppState, list: List<HeroEntry>, locked: Boolean) {
         }
         Column(Modifier.align(Alignment.BottomStart).padding(start = 28.dp, bottom = 26.dp).width(520.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             T(e.eyebrow.uppercase(), 10, C.a1, FontWeight.Bold)
-            T(e.title, 30, C.fg, FontWeight.ExtraBold, maxLines = 2, lineHeight = 33)
+            // título em 1 linha e resumo em 2: o texto do destaque não sobe até o título da aba (topo esquerdo)
+            T(e.title, 30, C.fg, FontWeight.ExtraBold, maxLines = 1, lineHeight = 33)
             if (e.meta.isNotBlank()) T(e.meta, 12, C.muted, FontWeight.SemiBold, maxLines = 1)
-            if (e.text.isNotBlank()) T(e.text, 13, Color(0xFFC9D1F3), maxLines = 3, lineHeight = 19)
+            if (e.text.isNotBlank()) T(e.text, 13, Color(0xFFC9D1F3), maxLines = 2, lineHeight = 19)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
                 if (e.news != null) Btn("☰ Ler resumo", locked = locked, primary = true) { st.newsOpen = e.news }
                 else if (e.item != null) {
@@ -499,13 +547,15 @@ fun FundoFoco(st: AppState) {
 const val HUMOR_NEUTRO = 0   // resposta comum: sorriso
 const val HUMOR_OK = 1       // diagnóstico sem nada de errado: gargalhada
 const val HUMOR_ERRO = 2     // diagnóstico com problema: rosto sereno (parte1)
+const val HUMOR_PENSANDO = 3 // verificando, medindo, baixando: olhos fechados e piscadas até a resposta chegar
 
 /**
  * Assistente IA (elfa) com as 5 partes, na ordem dos nomes enviados; cada troca segura no mínimo 1 segundo:
  * parte1 rosto sereno · parte2 sorriso · parte3 piscadela · parte4 gargalhada · parte5 sorriso.
  * Fora da conversa: parada na parte1. Na conversa: alterna parte2 e parte3.
  * A cada resposta: sorriso (parte5); se o diagnóstico deu tudo certo, gargalhada (parte4) entre dois sorrisos;
- * se deu erro, volta para a parte1 e fica assim até a próxima resposta.
+ * se deu erro, volta para a parte1 e fica assim até a próxima resposta; enquanto verifica algo, alterna
+ * olhos fechados e piscada (está "pensando") até a resposta chegar.
  */
 @Composable
 fun AvatarIA(altura: androidx.compose.ui.unit.Dp, conversando: Boolean = false, respostas: Int = 0, humor: Int = HUMOR_NEUTRO) {
@@ -515,6 +565,7 @@ fun AvatarIA(altura: androidx.compose.ui.unit.Dp, conversando: Boolean = false, 
         if (!conversando) { parte = 0; return@LaunchedEffect }
         if (respostas > 0) when (humor) {
             HUMOR_ERRO -> { parte = 0; return@LaunchedEffect }                 // erro: rosto sereno até a próxima resposta
+            HUMOR_PENSANDO -> while (true) { parte = 0; delay(1400); parte = 2; delay(1000) }   // pensando até a resposta
             HUMOR_OK -> { parte = 4; delay(1000); parte = 3; delay(1000); parte = 4; delay(1000) }
             else -> { parte = 4; delay(2000) }
         }
