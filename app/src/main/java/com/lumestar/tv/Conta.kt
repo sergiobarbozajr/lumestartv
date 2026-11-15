@@ -128,6 +128,21 @@ object Conta {
         premiumAntes = agora
     }
 
+    /** O que o app precisa fechar quando a conta cai (vídeo, telas e ajustes abertos). */
+    var aoPerderAcesso: (() -> Unit)? = null
+    /** Conta bloqueada ou fora do prazo: sai da conta na hora, vira convidado e avisa a tela. */
+    private fun derrubar(motivo: String) {
+        val tok = sp().getString("token", "").orEmpty()
+        if (tok.isNotEmpty()) thread { try { post("/api/sair", JSONObject().put("token", tok)) } catch (e: Throwable) {} }
+        val e = estado
+        limpar(); sp().edit().remove("s").apply()   // esquece a senha: não entra sozinho de novo
+        estado = e                                  // mantém o motivo na tela (bloqueada/expirada)
+        convidado = true
+        conferirAcesso()
+        aoPerderAcesso?.invoke()
+        android.widget.Toast.makeText(app, motivo, android.widget.Toast.LENGTH_LONG).show()
+    }
+
     fun init(c: Context) {
         app = c.applicationContext
         val p = sp()
@@ -199,8 +214,9 @@ object Conta {
             val r = try {
                 val (status, j) = post("/api/entrar", JSONObject().put("usuario", cod).put("senha", s).put("aparelho", aparelho()).put("nome", nomeAparelho()))
                 if (status == 200 && j.optBoolean("ok")) {
-                    main.post { guardar(j, j.optString("token")); convidado = false; lembrar(cod, s); conferirAcesso() }
-                    texto(j) to true
+                    val e = j.optString("estado")
+                    if (e == "bloqueada" || e == "expirada") { main.post { guardar(j); limpar(); estado = e; convidado = true; conferirAcesso() }; texto(j) to false }
+                    else { main.post { guardar(j, j.optString("token")); convidado = false; lembrar(cod, s); conferirAcesso() }; texto(j) to true }
                 } else j.optString("erro", "Não foi possível entrar.") to false
             } catch (e: Throwable) { erroRede(e) to false }
             main.post { cb(r.first, r.second) }
@@ -230,9 +246,16 @@ object Conta {
             try {
                 val (cod, j) = post("/api/estado", JSONObject().put("token", tok))
                 main.post {
-                    if (cod == 200 && j.optBoolean("ok")) guardar(j)
-                    else if (cod == 401) { limpar(); if (usuarioSalvo.isNotEmpty() && senhaSalva.isNotEmpty()) entrar(usuarioSalvo, senhaSalva) { _, _ -> } }
-                    conferirAcesso(); cb?.invoke()
+                    if (cod == 200 && j.optBoolean("ok")) {
+                        guardar(j)
+                        when (j.optString("estado")) {
+                            "bloqueada" -> derrubar("Conta bloqueada. Você saiu da conta; fale com o suporte.")
+                            "expirada" -> derrubar("Assinatura vencida e fora do prazo de reativação. Você saiu da conta.")
+                            else -> conferirAcesso()
+                        }
+                    } else if (cod == 401) { limpar(); if (usuarioSalvo.isNotEmpty() && senhaSalva.isNotEmpty()) entrar(usuarioSalvo, senhaSalva) { _, _ -> } ; conferirAcesso() }
+                    else conferirAcesso()
+                    cb?.invoke()
                 }
             } catch (e: Throwable) { main.post { conferirAcesso(); cb?.invoke() } }
         }
@@ -247,6 +270,14 @@ object Conta {
     }
 
     fun escolherConvidado() { convidado = true; conferirAcesso() }
+
+    /** Confere a conta no máximo a cada 2 min (ao voltar para o app e ao fechar um vídeo). */
+    private var ultConf = 0L
+    fun conferirDeNovo() {
+        val agora = SystemClock.elapsedRealtime()
+        if (!logado || agora - ultConf < 120_000) return
+        ultConf = agora; atualizar()
+    }
 
     private fun br(d: String) = try { LocalDate.parse(d).let { "%02d/%02d/%d".format(it.dayOfMonth, it.monthValue, it.year) } } catch (e: Throwable) { d }
 
@@ -435,9 +466,13 @@ fun LoginDialog(st: AppState) {
 /** Código, senha (com ocultar) e Status serv de quem entrou. */
 @Composable
 fun MinhaConta(st: AppState, locked: Boolean) {
-    if (!Conta.logado) return
+    if (!Conta.logado) {
+        T("Você ainda não entrou numa conta.", 14, C.muted)
+        Btn("Entrar ou criar cadastro", locked = locked, primary = true) { LoginRascunho.etapa = "inicio"; st.loginAsk = true }
+        return
+    }
     Column(
-        Modifier.width(620.dp).clip(RoundedCornerShape(16.dp)).background(C.panel).border(1.dp, Brush.linearGradient(listOf(C.a1, C.a2)), RoundedCornerShape(16.dp)).padding(18.dp),
+        Modifier.fillMaxWidth().widthIn(max = 620.dp).clip(RoundedCornerShape(16.dp)).background(C.panel).border(1.dp, Brush.linearGradient(listOf(C.a1, C.a2)), RoundedCornerShape(16.dp)).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         T("MINHA CONTA" + if (Conta.nome.isNotBlank()) " · ${Conta.nome}" else "", 11, C.a1, FontWeight.Bold)
@@ -471,9 +506,16 @@ fun ConfigBloqueada(st: AppState, locked: Boolean) {
     }
 }
 
-/** Conta no topo das Configurações (para quem está com a assinatura ativa). */
+/** No topo das Configurações, à direita e sempre visível: o código de acesso e o Status serv. */
 @Composable
 fun ContaResumo(st: AppState, locked: Boolean) {
     if (!Conta.logado) return
-    MinhaConta(st, locked)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(horizontalAlignment = Alignment.End) {
+            T("CÓDIGO DE ACESSO", 9, C.muted, FontWeight.Bold)
+            CodigoGrande(Conta.usuario, 24)
+        }
+        Box(Modifier.width(1.dp).height(34.dp).background(C.line))
+        StatusServ(12)
+    }
 }

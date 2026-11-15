@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -250,7 +251,7 @@ object PlayerDiag {
 }
 
 // ---------------- assistente (diagnóstico no próprio aparelho) ----------------
-private class Msg(val me: Boolean, val text: String, val actions: List<Pair<String, () -> Unit>> = emptyList())
+private class Msg(val me: Boolean, val text: String, val actions: List<Pair<String, () -> Unit>> = emptyList(), val humor: Int = HUMOR_NEUTRO)
 
 private val mainH = Handler(Looper.getMainLooper())
 
@@ -277,9 +278,12 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
     val ctx = LocalContext.current
     val msgs = remember { mutableStateListOf(Msg(false, "Olá! Sou o assistente do LumeStarTV. Funciono aqui na TV, sem internet de terceiros. Escolha uma pergunta à esquerda que eu verifico o aparelho e respondo.")) }
     val list = rememberLazyListState()
+    val conversando = msgs.any { it.me }
+    val respostas = msgs.drop(1).count { !it.me }
+    val humor = msgs.lastOrNull { !it.me }?.humor ?: HUMOR_NEUTRO
     LaunchedEffect(msgs.size) { if (msgs.isNotEmpty()) list.animateScrollToItem(msgs.size - 1) }
     fun me(t: String) = msgs.add(Msg(true, t))
-    fun bot(t: String, a: List<Pair<String, () -> Unit>> = emptyList()) = msgs.add(Msg(false, t, a))
+    fun bot(t: String, a: List<Pair<String, () -> Unit>> = emptyList(), humor: Int = HUMOR_NEUTRO) = msgs.add(Msg(false, t, a, humor))
 
     val quick: List<Pair<String, () -> Unit>> = listOf(
         "Por que o canal está travando?" to {
@@ -295,12 +299,15 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
                 val weak = m != null && m < 8
                 if (weak) tips.add("Sugestão: qualidade máxima 720p e cache de 3.000 ms seguram melhor o vídeo nessa internet.")
                 else tips.add("Se só um canal trava e a internet está boa, o problema costuma ser o servidor da lista. O app tenta de novo sozinho depois de 30 s.")
-                bot(tips.joinToString("\n"), if (weak) listOf("Aplicar 720p + cache 3.000 ms" to { PP.quality = "720"; PP.cacheMs = 3000; bot("Pronto: qualidade até 720p e cache de 3.000 ms. Vale para o próximo vídeo.") }) else emptyList())
+                val deuErro = info["Internet"] != "Funcionando" || m == null || weak || PlayerDiag.lastError.isNotBlank() || PlayerDiag.rebuffers > 2
+                bot(tips.joinToString("\n"), if (weak) listOf("Aplicar 720p + cache 3.000 ms" to { PP.quality = "720"; PP.cacheMs = 3000; bot("Pronto: qualidade até 720p e cache de 3.000 ms. Vale para o próximo vídeo.", humor = HUMOR_OK) }) else emptyList(),
+                    humor = if (deuErro) HUMOR_ERRO else HUMOR_OK)
             }
         },
         "Testar minha internet" to {
             me("Testar minha internet"); bot("Baixando um arquivo de teste por alguns segundos…")
-            quickSpeed { m, err -> bot(if (m == null) "Não consegui testar: $err." else "Download: %.1f Mbps. A internet está %s.".format(m, speedVerdict(m))) }
+            quickSpeed { m, err -> bot(if (m == null) "Não consegui testar: $err." else "Download: %.1f Mbps. A internet está %s.".format(m, speedVerdict(m)),
+                humor = if (m == null || m < 5) HUMOR_ERRO else HUMOR_OK) }
         },
         "Quais canais estão fora do ar?" to {
             me("Quais canais estão fora do ar?")
@@ -316,7 +323,7 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
         "Melhorar a imagem para futebol" to {
             me("Melhorar a imagem para futebol")
             PP.preset = "esporte"; PP.aiSharp = true; if (PP.aiUp == "off") PP.aiUp = "auto"; PP.matchHz = true
-            bot("Feito: modo de imagem Esporte (mais cor e contraste), nitidez Forte, IA de imagem ligada e a tela na mesma frequência do jogo (movimento mais liso). Para voltar, use o botão Imagem durante o vídeo.")
+            bot(humor = HUMOR_OK, t = "Feito: modo de imagem Esporte (mais cor e contraste), nitidez Forte, IA de imagem ligada e a tela na mesma frequência do jogo (movimento mais liso). Para voltar, use o botão Imagem durante o vídeo.")
         },
         "O som está atrasado ou adiantado" to {
             me("O som está atrasado ou adiantado")
@@ -351,11 +358,11 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
         Box(Modifier.fillMaxSize()) {
         FundoAssistente()
         Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AvatarIA(84.dp, msgs.count { !it.me })
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { quick.forEach { (q, run) -> Btn(q, locked = locked) { run() } } }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { quick.forEach { (q, run) -> Btn(q, locked = locked) { run() } } }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                chat(Modifier.fillMaxSize())
+                Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)) { AvatarIA(110.dp, conversando, respostas, humor) }
             }
-            chat(Modifier.weight(1f).fillMaxWidth())
         }
         }
         return
@@ -364,26 +371,30 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
     FundoAssistente()
     Row(Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 56.dp, bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         Column(Modifier.width(280.dp).verticalScroll(rememberScrollState()).focusGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // personagem sobre uma luz de chão, no cenário
-            Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.BottomCenter) {
-                Box(Modifier.width(190.dp).height(26.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                    .background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color(0x997FC8FF), Color.Transparent))))
-                Box(Modifier.padding(bottom = 10.dp)) { AvatarIA(190.dp, msgs.count { !it.me }) }
-            }
             T("Assistente", 26, C.fg, FontWeight.ExtraBold)
             T("Diagnóstico e ajuda feitos aqui no aparelho.", 12, C.muted, lineHeight = 16)
             Spacer(Modifier.height(4.dp))
             quick.forEach { (q, run) -> Btn(q, locked = locked) { run() } }
         }
-        LazyColumn(
-            Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(16.dp)).background(C.panel.copy(alpha = .84f)).border(1.dp, C.a1.copy(alpha = .5f), RoundedCornerShape(16.dp)),
-            state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)
+        // caixa da conversa com a assistente dentro, à esquerda, sobre uma luz de chão
+        Row(
+            Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(16.dp)).background(C.panel.copy(alpha = .84f)).border(1.dp, C.a1.copy(alpha = .5f), RoundedCornerShape(16.dp))
         ) {
-            items(msgs) { m ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.me) Arrangement.End else Arrangement.Start) {
-                    Column(Modifier.width(if (m.me) 300.dp else 460.dp).clip(RoundedCornerShape(14.dp)).background(if (m.me) C.a1.copy(alpha = .25f) else C.panel2).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        T(m.text, 13, C.fg, if (m.me) FontWeight.SemiBold else FontWeight.Medium, lineHeight = 19)
-                        m.actions.forEach { (l, a) -> Btn(l, locked = locked, primary = true) { a() } }
+            Box(Modifier.width(170.dp).fillMaxHeight().padding(bottom = 12.dp), contentAlignment = Alignment.BottomCenter) {
+                Box(Modifier.width(150.dp).height(22.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color(0x997FC8FF), Color.Transparent))))
+                Box(Modifier.padding(bottom = 8.dp)) { AvatarIA(230.dp, conversando, respostas, humor) }
+            }
+            LazyColumn(
+                Modifier.weight(1f).fillMaxSize(),
+                state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(msgs) { m ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.me) Arrangement.End else Arrangement.Start) {
+                        Column(Modifier.width(if (m.me) 260.dp else 380.dp).clip(RoundedCornerShape(14.dp)).background(if (m.me) C.a1.copy(alpha = .25f) else C.panel2).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            T(m.text, 13, C.fg, if (m.me) FontWeight.SemiBold else FontWeight.Medium, lineHeight = 19)
+                            m.actions.forEach { (l, a) -> Btn(l, locked = locked, primary = true) { a() } }
+                        }
                     }
                 }
             }

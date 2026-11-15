@@ -178,12 +178,22 @@ object Space {
     private val CORES = IntArray(37)
     private val POS = FloatArray(37) { it / 36f }
 
-    /** Cor do disco: branco-azulado na borda de dentro, azul no meio, roxo por fora. */
-    private fun corDisco(f: Float, a: Float): Int {
-        val r: Float; val g: Float; val b: Float
-        if (f < .35f) { val k = f / .35f; r = .92f + (.55f - .92f) * k; g = .94f + (.62f - .94f) * k; b = 1f }
-        else { val k = (f - .35f) / .65f; r = .55f + (.62f - .55f) * k; g = .62f + (.36f - .62f) * k; b = 1f + (.95f - 1f) * k }
-        return argb(a.coerceIn(0f, 1f), r, g, b)
+    /**
+     * Cor do disco: branco por dentro, lilás claro, lilás e violeta escuro por fora (luz lilás puxada pro branco).
+     * [d] é o Doppler: > 1 vem na nossa direção (mais branco), < 1 se afasta (mais violeta e escuro).
+     */
+    private fun corDisco(f: Float, a: Float, d: Float = 1f): Int {
+        var r: Float; var g: Float; var b: Float
+        when {
+            f < .20f -> { val k = f / .20f; r = 1f - .04f * k; g = 1f - .08f * k; b = 1f }                       // branco
+            f < .48f -> { val k = (f - .20f) / .28f; r = .96f - .12f * k; g = .92f - .18f * k; b = 1f }           // lilás claro
+            f < .78f -> { val k = (f - .48f) / .30f; r = .84f - .20f * k; g = .74f - .26f * k; b = 1f - .04f * k } // lilás
+            else -> { val k = (f - .78f) / .22f; r = .64f - .22f * k; g = .48f - .22f * k; b = .96f - .30f * k }   // violeta
+        }
+        val x = ((d - 1f) / .9f).coerceIn(-1f, 1f)
+        if (x > 0) { r += (1f - r) * .55f * x; g += (1f - g) * .6f * x; b += (1f - b) * .5f * x }   // chegando: mais branco
+        else { val y = -x; r *= 1f - .30f * y; g *= 1f - .45f * y; b *= 1f - .10f * y }             // indo: violeta mais escuro
+        return argb(a.coerceIn(0f, 1f), r.coerceIn(0f, 1f), g.coerceIn(0f, 1f), b.coerceIn(0f, 1f))
     }
 
     /**
@@ -191,7 +201,7 @@ object Space {
      * [de, de+varre] graus. O lado esquerdo é mais claro (o disco vem na nossa direção), como no 3D.
      */
     private fun aneis(c: Canvas, cx: Float, cy: Float, R: Float, t: Float, spin: Float, ys: Float, r0: Float, r1: Float, n: Int, de: Float, varre: Float, forca: Float, dop: Float) {
-        val w = (r1 - r0) / n * R * 2.4f
+        val w = (r1 - r0) / n * R * 3.2f   // sobreposição larga: sem degraus entre anéis
         c.save(); c.translate(cx, cy); c.scale(1f, ys)
         stroke.strokeCap = Paint.Cap.BUTT; stroke.strokeWidth = w; stroke.xfermode = add
         for (i in 0 until n) {
@@ -201,8 +211,9 @@ object Space {
             for (k in 0..36) {
                 val m = (2 * PI * k / 36).toFloat()
                 val d = 1 + dop * -cos(m)
-                val ruido = .35f + .65f * (.5f + .5f * sin(3 * (m - fase) + i * 2.1f)) * (.6f + .4f * sin(7 * (m - fase * 1.3f) + i * 5.3f))
-                CORES[k] = corDisco(f, base * d * ruido)
+                // turbulência suave: muda devagar entre anéis vizinhos (sem faixas) e com pouco contraste, como gás
+                val ruido = .62f + .38f * (.5f + .5f * sin(2 * (m - fase) + f * 3.1f)) * (.75f + .25f * sin(5 * (m - fase * 1.3f) + f * 5.7f))
+                CORES[k] = corDisco(f, base * d * d * ruido, d)   // brilho cresce com o quadrado do Doppler
             }
             stroke.shader = android.graphics.SweepGradient(0f, 0f, CORES, POS)
             oval.set(-rr, -rr, rr, rr)
@@ -218,18 +229,21 @@ object Space {
      */
     fun blackHole(c: Canvas, cx: Float, cy: Float, R: Float, t: Float, spin: Float, s: Float) {
         if (R <= 0.5f) return
-        val ys = .17f
-        radial(c, cx, cy, R * 3.6f, intArrayOf(argb(.28f, .47f, .35f, .86f), argb(.12f, .35f, .27f, .78f), argb(0f, .16f, .12f, .47f)), floatArrayOf(0f, .4f, 1f), true)
-        aneis(c, cx, cy, R, t, spin, ys, 1.3f, 4.2f, 30, 180f, 180f, .3f, .5f)      // disco de trás
-        aneis(c, cx, cy, R, t, spin, .86f, 1.03f, 1.95f, 20, 180f, 180f, .85f, .45f) // curvado por cima
-        aneis(c, cx, cy, R, t, spin, .92f, 1.02f, 1.4f, 9, 0f, 180f, .5f, .45f)       // imagem de baixo
+        val ys = .14f
+        // brilho quente em volta (luz espalhada pelo gás)
+        radial(c, cx, cy, R * 4.2f, intArrayOf(argb(.32f, .86f, .80f, 1f), argb(.13f, .62f, .48f, .95f), argb(0f, .25f, .15f, .5f)), floatArrayOf(0f, .35f, 1f), true)
+        aneis(c, cx, cy, R, t, spin, ys, 1.5f, 4.6f, 56, 180f, 180f, .17f, .75f)     // disco de trás
+        aneis(c, cx, cy, R, t, spin, .88f, 1.05f, 2.05f, 40, 180f, 180f, .58f, .7f)  // disco curvado por cima (lente gravitacional)
+        aneis(c, cx, cy, R, t, spin, .93f, 1.03f, 1.45f, 18, 0f, 180f, .34f, .7f)    // imagem de baixo
         stroke.xfermode = add
-        stroke.strokeWidth = 6 * s; stroke.color = argb(.35f, .67f, .59f, 1f); c.drawCircle(cx, cy, R * 1.02f, stroke)
-        stroke.strokeWidth = 1.6f * s; stroke.color = argb(.95f, .92f, .91f, 1f); c.drawCircle(cx, cy, R * 1.02f, stroke)
+        // anel de fótons: luz que deu uma volta no buraco (fino e muito claro) + um segundo anel mais fraco
+        stroke.strokeWidth = 7 * s; stroke.color = argb(.32f, .85f, .76f, 1f); c.drawCircle(cx, cy, R * 1.025f, stroke)
+        stroke.strokeWidth = 1.4f * s; stroke.color = argb(.98f, .98f, .97f, 1f); c.drawCircle(cx, cy, R * 1.025f, stroke)
+        stroke.strokeWidth = .8f * s; stroke.color = argb(.45f, .9f, .85f, 1f); c.drawCircle(cx, cy, R * 1.06f, stroke)
         stroke.xfermode = null
-        fill.color = 0xFF000000.toInt()
-        c.drawCircle(cx, cy, R, fill)
-        aneis(c, cx, cy, R, t, spin, ys, 1.3f, 4.2f, 30, 0f, 180f, .4f, .5f)        // disco da frente
+        // sombra: um pouco maior que o horizonte, com a borda suave
+        radial(c, cx, cy, R * 1.03f, intArrayOf(0xFF000000.toInt(), 0xFF000000.toInt(), 0x00000000), floatArrayOf(0f, .93f, 1f))
+        aneis(c, cx, cy, R, t, spin, ys, 1.5f, 4.6f, 56, 0f, 180f, .26f, .75f)       // disco da frente
     }
 
     /** Filamento de plasma ondulado entre dois pontos (vem do próprio objeto, não do céu). */
@@ -326,8 +340,17 @@ private fun drawIntro(c: Canvas, plan: IntroPlan, text: Paint, t: Float, W: Floa
     if (t < TB) {
         val sk = if (t > 3.6f) min(1f, (t - 3.6f) / 1.1f) else 0f
         val pull = easeIn(sk) * .85f
+        // lente gravitacional: as estrelas atrás do buraco são empurradas para fora do anel (anel de Einstein)
+        val eL = 1 - (1 - min(1f, t / 1.7f)).pow(3)
+        val shrL = if (t > 3.6f) max(.015f, 1 - easeIn(min(1f, (t - 3.6f) / 1.1f))) else 1f
+        val rL = 720 * .12f * s * eL * shrL
+        val re2 = (rL * 1.9f) * (rL * 1.9f)
         Space.stars(c, plan.stars, t, min(1f, t / 1.2f) * (1 - sk), s) { st ->
-            Pair(ox + (st.x + (640 - st.x) * pull) * s, oy + (st.y + (360 - st.y) * pull) * s)
+            val x = ox + (st.x + (640 - st.x) * pull) * s; val y = oy + (st.y + (360 - st.y) * pull) * s
+            val dx = x - cx; val dy = y - cy; val r = hypot(dx, dy)
+            if (rL < 1f || r < 1f) Pair(x, y)
+            else if (r < rL * 1.05f) Pair(-999f, -999f)                 // atrás da sombra: some
+            else { val k = (r + re2 / r) / r; Pair(cx + dx * k, cy + dy * k) }
         }
     } else {
         val k = t - TB
@@ -409,79 +432,100 @@ private fun drawIntro(c: Canvas, plan: IntroPlan, text: Paint, t: Float, W: Floa
     if (t >= IntroPlan.NAME) drawName(c, plan, text, t, s, cx, cy)
 }
 
+/** Número pseudoaleatório estável (0..1) para um quadro e uma semente: a interferência é a mesma a cada abertura. */
+private fun ruido(q: Int, k: Int): Float { var x = q * 374761393 + k * 668265263; x = (x xor (x ushr 13)) * 1274126177; return ((x xor (x ushr 16)) and 0xFFFF) / 65535f }
+
+/**
+ * Nome do app surgindo de uma interferência na tela, como um sinal de TV com defeito:
+ * chuvisco e linhas de varredura, o nome rasgado em faixas que se deslocam, cores separadas (vermelho/ciano/azul)
+ * e piscadas; o sinal estabiliza, tem pequenas falhas de vez em quando e uma última antes do apagão.
+ */
 private fun drawName(c: Canvas, plan: IntroPlan, p: Paint, t: Float, s: Float, cx: Float, cy: Float) {
     val word = "LumeStarTV"
-    val start = IntroPlan.NAME.toFloat()
-    val inK = min(1f, (t - start) / .9f)
-    val e = 1 - (1 - inK).pow(3)
-    val fade = if (t > IntroPlan.BLACK - .18) max(0f, ((IntroPlan.BLACK - t) / .18).toFloat()) else 1f
-    val sc = .9f + .1f * e
-    p.textSize = 178 * s * sc
-    p.shader = null; p.clearShadowLayer()
-    val ww = p.measureText(word)
-    val x0 = cx - ww / 2
-    val fm = p.fontMetrics
-    val base = cy - (fm.ascent + fm.descent) / 2
-    val h = (fm.descent - fm.ascent)
-    val xs = FloatArray(11) { i -> x0 + p.measureText(word, 0, i) }
-    // letras apagadas
-    p.color = rgba(0x141935, e * fade)
-    c.drawText(word, x0, base, p)
-    // descarga: no máximo 4% dos quadros, bem discreta
-    val bucket = (t * 60).toInt()
-    val zap = t > 6.6f && t < 8.55f && ((bucket * 2654435761L) ushr 16 and 0xFFL) < 10L
-    val grad = LinearGradient(x0, 0f, x0 + ww, 0f, intArrayOf(0xFF4F9DFF.toInt(), 0xFF7F8BFF.toInt(), 0xFFC9A6FF.toInt()), floatArrayOf(0f, .48f, 1f), Shader.TileMode.CLAMP)
-    for (i in word.indices) {
-        val age = t - (start + i * .12f)
-        if (age < 0) continue
-        val k = min(1f, age / .8f)
-        val op = if (k < .3f) k / .3f else 1f
-        val br = if (k < .3f) 4 - 1.2f * (k / .3f) else 2.8f - 1.8f * ((k - .3f) / .7f)
-        val glowR = (if (k < .3f) 26f * (k / .3f) else 26f - 14f * ((k - .3f) / .7f)) * s
-        val ch = word.substring(i, i + 1)
-        p.shader = grad
-        p.alpha = (op * fade * 255).toInt()
-        p.setShadowLayer(max(1f, glowR), 0f, 0f, if (k < .3f) rgba(0xBFE6FF, op * fade) else rgba(0x968CFF, .65f * fade))
-        c.drawText(ch, xs[i], base, p)
-        p.clearShadowLayer(); p.shader = null
-        val white = ((br - 1) / 3f).coerceIn(0f, 1f) + (if (zap) .06f else 0f)
-        if (white > 0.01f) { p.color = rgba(0xFFFFFF, white * op * fade); c.drawText(ch, xs[i], base, p) }
+    val start = IntroPlan.NAME.toFloat(); val black = IntroPlan.BLACK.toFloat()
+    val fade = if (t > black - .18f) max(0f, (black - t) / .18f) else 1f
+    val q = (t * 30).toInt()                       // a interferência muda 30 vezes por segundo, como vídeo
+    val W = c.width.toFloat(); val H = c.height.toFloat()
+    // força da falha: forte na entrada (0,8 s), depois estalos curtos e uma falha final
+    val entrada = 1f - ((t - start) / .8f).coerceIn(0f, 1f)
+    val estalo = listOf(6.6f, 7.35f, 7.9f).fold(0f) { m, a -> max(m, 1f - kotlin.math.abs(t - a) / .07f) }
+    val saida = ((t - (black - .45f)) / .3f).coerceIn(0f, 1f)
+    val falha = max(entrada, max(estalo.coerceAtLeast(0f) * .7f, saida))
+    p.textSize = 178 * s
+    p.shader = null; p.clearShadowLayer(); p.alpha = 255
+    val ww = p.measureText(word); val x0 = cx - ww / 2
+    val fm = p.fontMetrics; val base = cy - (fm.ascent + fm.descent) / 2
+    val topo = base + fm.ascent; val alt = fm.descent - fm.ascent
+    // 1) chuvisco e linhas de varredura enquanto há falha
+    if (falha > .02f) {
+        Space.fill.xfermode = Space.add
+        val n = (260 * falha).toInt()
+        for (i in 0 until n) {
+            val x = ruido(q, i * 3) * W; val y = ruido(q, i * 3 + 1) * H; val w = (2 + ruido(q, i * 3 + 2) * 22) * s
+            Space.fill.color = rgba(if (i % 3 == 0) 0xC8B4FF else 0xFFFFFF, (.08f + .22f * ruido(q, i + 99)) * falha * fade)
+            c.drawRect(x, y, x + w, y + 1.4f * s, Space.fill)
+        }
+        // faixa clara que rola de cima para baixo (sinal fora de sincronia)
+        val fy = ((t * 1.7f) % 1f) * H
+        Space.fill.color = rgba(0xD9CCFF, .10f * falha * fade); c.drawRect(0f, fy, W, fy + 26 * s, Space.fill)
+        Space.fill.xfermode = null
+        Space.fill.color = rgba(0x000000, .22f * falha * fade)
+        var y = 0f; while (y < H) { c.drawRect(0f, y, W, y + 1f * s, Space.fill); y += 3f * s }
+    }
+    // piscada: na entrada o sinal some e volta
+    val pisca = if (falha > .3f && ruido(q, 7) < .22f * falha) .25f else 1f
+    val alfa = fade * pisca * (.35f + .65f * (1f - entrada * .6f))
+    // 2) cores separadas (deslocamento proporcional à falha)
+    val sep = (2f + 16f * falha) * s
+    if (falha > .02f) {
+        p.xfermode = Space.add
+        val canais = intArrayOf(0xFF3A6A, 0x3AFFE0, 0x5A6CFF)
+        val desl = floatArrayOf(-sep, sep * .4f, sep)
+        for (k in 0..2) { p.color = rgba(canais[k], .55f * falha * alfa); c.drawText(word, x0 + desl[k], base + (k - 1) * sep * .15f, p) }
+        p.xfermode = null
+    }
+    // 3) letras 3D com pintura metálica (como verniz de carro): degradê de cromo com "horizonte" escuro no meio,
+    //    profundidade para baixo/direita, faixa de brilho que passa e reflexo embaixo, como num piso espelhado
+    val metal = LinearGradient(0f, topo, 0f, topo + alt,
+        intArrayOf(0xFFF6F2FF.toInt(), 0xFFC9B8FF.toInt(), 0xFF6B5BE2.toInt(), 0xFF2B2777.toInt(), 0xFF7F9DFF.toInt(), 0xFFD8E6FF.toInt(), 0xFF8E7DF0.toInt()),
+        floatArrayOf(0f, .2f, .44f, .52f, .6f, .84f, 1f), Shader.TileMode.CLAMP)
+    val faixas = 14
+    if (falha > .05f) {
+        // com falha: o nome rasgado em faixas que deslizam para os lados
+        for (i in 0 until faixas) {
+            val y1 = topo + alt * i / faixas; val y2 = topo + alt * (i + 1) / faixas
+            val rasgo = if (ruido(q, 200 + i) < .55f) (ruido(q, 300 + i) - .5f) * 2f * 90f * s * falha else 0f
+            c.save(); c.clipRect(x0 - 200 * s, y1, x0 + ww + 200 * s, y2)
+            p.shader = metal; p.alpha = (alfa * 255).toInt(); c.drawText(word, x0 + rasgo, base, p); p.shader = null
+            c.restore()
+        }
+    } else {
+        // profundidade: cópias escuras deslocadas, da mais funda para a mais perto
+        val camadas = 9
+        for (k in camadas downTo 1) {
+            val d = k * 1.15f * s
+            p.color = rgba(if (k > 3) 0x120E33 else 0x2A2270, alfa)
+            c.drawText(word, x0 + d, base + d, p)
+        }
+        // face da letra com o verniz metálico e um contorno fino claro
+        p.shader = metal; p.alpha = (alfa * 255).toInt()
+        p.setShadowLayer(18f * s, 0f, 0f, rgba(0x9C8CFF, .55f * alfa))
+        c.drawText(word, x0, base, p); p.clearShadowLayer(); p.shader = null
+        p.style = Paint.Style.STROKE; p.strokeWidth = 1.2f * s; p.color = rgba(0xFFFFFF, .5f * alfa)
+        c.drawText(word, x0, base, p); p.style = Paint.Style.FILL
+        // faixa de brilho que atravessa as letras (reflexo da luz no verniz)
+        val px = x0 - ww * .4f + ((t - start) % 2.2f) / 2.2f * ww * 1.8f
+        p.shader = LinearGradient(px - 90 * s, topo, px + 90 * s, topo + alt, intArrayOf(0x00FFFFFF, 0xCCFFFFFF.toInt(), 0x00FFFFFF), floatArrayOf(0f, .5f, 1f), Shader.TileMode.CLAMP)
+        p.xfermode = Space.add; p.alpha = (alfa * 255).toInt(); c.drawText(word, x0, base, p); p.xfermode = null; p.shader = null
+        // reflexo no "chão": o nome espelhado, sumindo para baixo
+        val chao = base + fm.descent * .6f
+        c.save(); c.scale(1f, -1f, 0f, chao)
+        // desenhado no mesmo lugar do nome e virado em torno do chão: a base das letras fica junto do chão e o topo some
+        p.shader = LinearGradient(0f, base, 0f, base - alt * .7f, intArrayOf(rgba(0xB9A8FF, .38f * alfa), 0), null, Shader.TileMode.CLAMP)
+        c.drawText(word, x0, base, p); p.shader = null
+        c.restore()
     }
     p.alpha = 255
-    if (fade <= 0f) return
-    // plasma que nasce de dentro das letras
-    val lh = h * .82f
-    for (i in word.indices) {
-        val ts = start + i * .12f
-        val age = t - ts
-        if (age < 0) continue
-        val lcx = (xs[i] + xs[i + 1]) / 2; val lcy = cy
-        if (age < .45f) {
-            val k = age / .45f
-            val r = lh * (.3f + k * .6f)
-            Space.radial(c, lcx, lcy, r, intArrayOf(argb(.9f * (1 - k) * fade, .92f, .88f, 1f), argb(.5f * (1 - k) * fade, .667f, .47f, 1f), 0), floatArrayOf(0f, .4f, 1f), true)
-            plan.tendrils[i].forEachIndexed { j, d ->
-                val l = d[1] * s * (.4f + k)
-                Space.plasma(c, lcx, lcy, lcx + cos(d[0]) * l, lcy + sin(d[0]) * l, 7 * s, t, plan.letterSeed[i] + j, (1 - k) * fade, .8f * s, 265f + j * 12)
-            }
-        } else if (t < 8.55f) {
-            val pulse = .5f + .5f * sin(t * 6 + plan.letterSeed[i] * 3)
-            Space.radial(c, lcx, lcy, lh * .55f, intArrayOf(rgba(0xA078FF, (.05f + .04f * pulse) * fade), 0), null, true)
-        }
-    }
-    for (a in plan.arcs) {
-        val age = t - a.t.toFloat()
-        if (age < 0 || age > a.life) continue
-        val k = age / a.life.toFloat()
-        val alpha = sin(PI.toFloat() * k).pow(1.5f) * fade
-        val ax = xs[a.a] + (xs[a.a + 1] - xs[a.a]) * a.fa[0]
-        val ay = cy - lh / 2 + lh * a.fa[1]
-        if (a.b >= 0) {
-            val bx = xs[a.b] + (xs[a.b + 1] - xs[a.b]) * a.fa[2]
-            val by = cy - lh / 2 + lh * a.fa[3]
-            Space.plasma(c, ax, ay, bx, by, a.amp * s, t, a.seed, alpha, .9f * s, a.hue)
-        } else {
-            Space.plasma(c, ax, ay, ax + cos(a.ang) * a.len * s, ay + sin(a.ang) * a.len * s, a.amp * s, t, a.seed, alpha, .9f * s, a.hue)
-        }
-    }
+    // 4) brilho estável quando o sinal firma
+    if (falha < .3f && fade > 0f) Space.radial(c, cx, cy, ww * .55f, intArrayOf(rgba(0xA078FF, .07f * fade * (1 - falha)), 0), null, true)
 }

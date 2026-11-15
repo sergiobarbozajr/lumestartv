@@ -210,15 +210,34 @@ fun LivePage(st: AppState, desc: String, locked: Boolean) {
 @Composable
 fun ReleasesPage(st: AppState, locked: Boolean) {
     val rev = Catalog.rev
+    var servico by remember { mutableStateOf("") }
     val all = remember(rev) { Catalog.releases() }
-    val byTab = remember(all) { all.groupBy { TAB_NAMES[it.tabs.firstOrNull() ?: ""] ?: "Outros" }.toSortedMap() }
     val heroL = remember(all) { heroFrom(all) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
+    // filtro de catálogo nos lançamentos: streaming escolhido num bloco e, abaixo, só os gêneros
+    val doServ = remember(all, servico, Tmdb.rev / 20) {
+        if (servico.isEmpty()) emptyList() else all.filter { if (servico == Catalogos.OUTROS) Catalogos.servicos(it).isEmpty() else servico in Catalogos.servicos(it) }
+    }
+    val porGenero = remember(all, servico, doServ) {
+        val base = if (servico.isEmpty()) all else doServ
+        val m = LinkedHashMap<String, ArrayList<Item>>()
+        base.forEach { m.getOrPut(Catalogos.semServico(it.group.ifBlank { TAB_NAMES[it.tabs.firstOrNull() ?: ""] ?: "Outros" })) { ArrayList() }.add(it) }
+        m.entries.sortedBy { it.key }.map { it.key to it.value.sortedBy { x -> x.nt } }
+    }
+    val lista = rememberLazyListState(); val scope = rememberCoroutineScope()
+    DisposableEffect(Unit) { onDispose { st.fundo = null; st.fundoPedido = null } }
+    Box(Modifier.fillMaxSize()) {
+    FundoFoco(st)
+    LazyColumn(Modifier.fillMaxSize().semFugirParaOMenu(lista, scope), state = lista, contentPadding = PaddingValues(bottom = 40.dp)) {
         item { if (heroL.isNotEmpty()) Hero(st, heroL, locked) else Head("Lançamentos", "Tudo da sua lista com lançamento em ${Catalog.year}.") }
         item { Loading() }
         item { T("${all.size} títulos lançados em ${Catalog.year}", 12, C.muted, modifier = Modifier.padding(start = 28.dp, top = 6.dp)) }
+        item { FitaCatalogo(st, "lancamentos", servico, locked, itens = all) { servico = it } }
+        if (servico.isNotEmpty()) item(key = "serv-$servico") {
+            Box(Modifier.padding(start = 28.dp)) { ItemRow(st, if (servico == Catalogos.OUTROS) "Sem streaming identificado" else servico, doServ, locked) }
+        }
         if (all.isEmpty()) item { Box(Modifier.padding(start = 28.dp, top = 10.dp)) { if (Catalog.items.isEmpty()) EmptySources(st, locked) else T("Nenhum título de ${Catalog.year} na sua lista.", 13, C.muted) } }
-        byTab.forEach { (t, l) -> item(key = "rel-$t") { Box(Modifier.padding(start = 28.dp)) { ItemRow(st, t, l.sortedBy { it.nt }, locked) } } }
+        items(porGenero, key = { "rel-$servico-" + it.first }) { (g, l) -> Box(Modifier.padding(start = 28.dp)) { ItemRow(st, g, l, locked) } }
+    }
     }
 }
 
