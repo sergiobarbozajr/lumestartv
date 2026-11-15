@@ -95,7 +95,8 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /** O que tocar: canal ao vivo, filme, episódio ou transmissão de rede. */
-class PlayReq(val id: String, val title: String, val url: String, val live: Boolean, val start: Long, val group: String, val ext: String = "", val cacheMs: Int = -1, val teste: Boolean = false)
+class PlayReq(val id: String, val title: String, val url: String, val live: Boolean, val start: Long, val group: String, val ext: String = "", val cacheMs: Int = -1, val teste: Boolean = false,
+              /** episódio: id da série no catálogo, temporada e número (para achar a legenda certa) */ val serie: String? = null, val temporada: Int = 0, val episodio: Int = 0)
 
 private fun fmt(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0); val h = s / 3600; val m = s % 3600 / 60; val x = s % 60

@@ -15,16 +15,18 @@ import java.security.MessageDigest
 object Reporter {
     private const val CONFIG = "https://raw.githubusercontent.com/sergiobarbozajr/lumestartv/main/config/servicos.json"
     @Volatile private var url = ""
+    /** Endereço do serviço de legendas (o mesmo Cloudflare, vindo de config/servicos.json). */
+    @Volatile var legendas = ""
     private var enviadosHoje = 0
     private var dia = 0L
 
     fun init(c: Context) {
         val cache = File(c.filesDir, "servicos.json")
         Thread {
-            try { if (cache.exists()) url = JSONObject(cache.readText()).optString("erros") } catch (e: Throwable) {}
+            try { if (cache.exists()) JSONObject(cache.readText()).let { url = it.optString("erros"); legendas = it.optString("legendas") } } catch (e: Throwable) {}
             try {
                 val txt = Net.read(Net.open(CONFIG, 15000))
-                url = JSONObject(txt).optString("erros"); cache.writeText(txt)
+                JSONObject(txt).let { url = it.optString("erros"); legendas = it.optString("legendas") }; cache.writeText(txt)
             } catch (e: Throwable) {}
             enviarFechamento(c)
         }.apply { priority = Thread.MIN_PRIORITY }.start()

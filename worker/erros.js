@@ -3,6 +3,8 @@
  * Recebe o relatório do app e abre (ou atualiza) um registro em Issues do GitHub.
  * A chave do GitHub fica só aqui, como segredo do Cloudflare (GH_TOKEN); nunca vai no APK.
  */
+import { legendas } from "./legendas.js";
+
 const MAX = 20000;
 
 function gh(env, path, init = {}) {
@@ -21,9 +23,10 @@ function gh(env, path, init = {}) {
 const limpo = (s, n) => String(s ?? "").replace(/[`<>]/g, "").slice(0, n);
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
-    if (req.method === "GET") return new Response("LumeStarTV · serviço de erros no ar");
+    if (req.method === "GET" && (url.pathname === "/legendas" || url.pathname === "/legenda")) return legendas(req, env, ctx);
+    if (req.method === "GET") return new Response("LumeStarTV · serviço de erros e legendas no ar");
     if (req.method !== "POST" || url.pathname !== "/erro") return new Response("não encontrado", { status: 404 });
     if (req.headers.get("x-lume") !== "lumestartv-1") return new Response("recusado", { status: 403 });
     const bruto = await req.text();

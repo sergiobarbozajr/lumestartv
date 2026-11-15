@@ -649,7 +649,7 @@ private fun MDetail(st: AppState, it: Item) {
             val l = eps
             if (l != null) items(l.filter { e -> e.season == season }, key = { e -> e.id }) { e ->
                 val ep = Store.progress[e.id]
-                Row(Modifier.fillMaxWidth().clickable { st.play(PlayReq(e.id, "${it.title} · T${e.season} E${e.num}", e.url, false, ep?.pos ?: 0L, it.group)) }.padding(horizontal = 16.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clickable { st.play(PlayReq(e.id, "${it.title} · T${e.season} E${e.num}", e.url, false, ep?.pos ?: 0L, it.group, serie = it.id, temporada = e.season, episodio = e.num)) }.padding(horizontal = 16.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.width(110.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(9.dp)).background(coverBrush(it.title + e.id)), contentAlignment = Alignment.Center) { T("▶", 18, Color.White) }
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         T("${e.num}. ${e.title}", 13, C.fg, FontWeight.Bold, maxLines = 2)

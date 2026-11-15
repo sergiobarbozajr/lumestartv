@@ -16,6 +16,10 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       GH_TOKEN_ERROS: ${{ secrets.ERROS_GITHUB_TOKEN }}
+      OS_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
+      OS_USER: ${{ secrets.OPENSUBTITLES_USER }}
+      OS_PASS: ${{ secrets.OPENSUBTITLES_PASS }}
+      SUBDL_API_KEY: ${{ secrets.SUBDL_API_KEY }}
     steps:
       - uses: actions/checkout@v4
       - name: Conferir segredos
@@ -37,6 +41,10 @@ jobs:
         run: |
           npx --yes wrangler@3 deploy
           printf '%s' "$GH_TOKEN_ERROS" | npx --yes wrangler@3 secret put GH_TOKEN
+          # chaves das legendas (opcionais): só entram se existirem nos segredos do GitHub
+          for k in OS_API_KEY OS_USER OS_PASS SUBDL_API_KEY; do
+            v="${!k}"; if [ -n "$v" ]; then printf '%s' "$v" | npx --yes wrangler@3 secret put "$k"; echo "segredo $k guardado"; fi
+          done
       - name: Endereço do serviço para o app
         if: steps.seg.outputs.ok == '1'
         run: |
@@ -46,12 +54,12 @@ jobs:
           echo "Serviço: $url"
           sleep 10
           curl -s "https://lumestar-erros.$sub.workers.dev/" ; echo
-          printf '{"erros": "%s"}\n' "$url" > config/servicos.json
+          printf '{"erros": "%s", "legendas": "%s"}\n' "$url" "https://lumestar-erros.$sub.workers.dev" > config/servicos.json
           if ! git diff --quiet config/servicos.json; then
             git config user.name "github-actions[bot]"
             git config user.email "41898599+github-actions[bot]@users.noreply.github.com"
             git add config/servicos.json
-            git commit -m "Endereço do serviço de erros [skip ci]"
+            git commit -m "Endereço do serviço de erros e legendas [skip ci]"
             git push
           fi
       - name: Teste (manda um erro de teste quando rodado à mão)

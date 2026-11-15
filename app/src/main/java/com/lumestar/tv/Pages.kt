@@ -405,7 +405,7 @@ private fun EpisodeRow(st: AppState, s: Item, e: Episode, locked: Boolean) {
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (f) Brush.horizontalGradient(listOf(C.a1, C.a2)) else Brush.horizontalGradient(listOf(C.panel2, C.panel2)))
             .focusProperties { canFocus = !locked }
             .onFocusChanged { val x = it.isFocused; if (x && !f) Sfx.tick(); f = x }
-            .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); st.play(PlayReq(e.id, "${s.title} · T${e.season} E${e.num}", e.url, false, p?.pos ?: 0L, s.group)) }
+            .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); st.play(PlayReq(e.id, "${s.title} · T${e.season} E${e.num}", e.url, false, p?.pos ?: 0L, s.group, serie = s.id, temporada = e.season, episodio = e.num)) }
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
