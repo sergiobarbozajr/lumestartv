@@ -87,6 +87,7 @@ Como investigar um fechamento:
 | 75 | Título da aba grudado no destaque | O nome ficava por cima do destaque | Faixa própria no topo, com o nome centralizado; o destaque começa abaixo. |
 | 76 | Lista do filtro sem rolagem no simulador | O foco descia mas a lista não rolava | A lista rola junto com o foco (só streamings e Outros). |
 | 77 | Assistente: limpar o cache | Pedido | Botão "Limpar o cache do app": apaga imagens e arquivos temporários (não mexe em listas, favoritos, contas e configurações) e diz quantos MB liberou. |
+| 78 | TV fechava ao sair de um cartão/botão (0.12.3, TCL A400M): "FocusRequester is not initialized" | O FocoAba só esquecia o lugar no DisposableEffect, que roda depois que o Compose já tirou o item da tela e recalculou o foco; nesse meio-tempo a entrada na aba recebia um alvo solto | O próprio nó avisa quando sai da tela (Modifier.Node onAttach/onDetach) e o FocoAba só devolve alvo preso. Lição: "ainda está na tela" se confere no nó, não em efeito de composição | próxima |
 
 Lições gerais:
 - Regra de navegação em bibliotecas (cartões em fileiras): seta para cima/baixo mantém a coluna e alinha a rolagem das fileiras; esquerda/direita andam na fileira; voltar leva ao item da aba no menu e retornar devolve ao mesmo cartão.
