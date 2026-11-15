@@ -211,7 +211,8 @@ fun ItemRow(st: AppState, title: String, items: List<Item>, locked: Boolean, cap
                 Card(st, x, locked, caption = captions[x.id], dist = if (focoI >= 0) i - focoI else null,
                     aoFocar = { on ->
                         // guarda a coluna e a fileira (a rolagem dela é lida na hora de subir/descer)
-                        if (on) { st.colCartao = i; st.linhaFocada = estado }
+                        // a coluna só muda andando para os lados; subindo/descendo (mesmo por fileira mais curta) ela continua
+                        if (on) { if (st.linhaFocada == null || st.linhaFocada === estado) st.colCartao = i; st.linhaFocada = estado }
                         if (on) focoI = i else if (focoI == i) focoI = -1
                     })
                 }

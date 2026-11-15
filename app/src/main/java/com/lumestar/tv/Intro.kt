@@ -11,6 +11,14 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -571,4 +579,44 @@ private fun drawName(c: Canvas, plan: IntroPlan, p: Paint, t: Float, s: Float, c
     }
     p.alpha = 255
     // (sem brilho de fundo atrás do nome: a pedido, a luz fica só na moldura das letras)
+}
+
+/** Abas que não ganham o título nascendo do buraco negro. */
+private val SEM_TITULO = setOf("streaming", "musicas", "radio", "assistente", "config", "modelos")
+
+/**
+ * Título da aba no topo, por cima do conteúdo (não empurra nada). Ao escolher a opção no menu (OK),
+ * um buraco negro pequeno nasce, gira, encolhe e dele sai o nome da aba, com o ícone ao lado e a letra da abertura.
+ */
+@Composable
+fun TituloAba(st: AppState, n: Nav) {
+    // lembra o último OK antes de sair (mesmo nas abas sem título), para a próxima aba saber que é um OK novo
+    var tick by remember { androidx.compose.runtime.mutableIntStateOf(st.tituloTick) }
+    if (n.id in SEM_TITULO) { tick = st.tituloTick; return }
+    val p = remember(n.id) { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(st.tituloTick, n.id) {
+        if (st.tituloTick != tick) {
+            tick = st.tituloTick
+            withContext(Dispatchers.Default) { Space.prepararDisco() }
+            p.snapTo(0f); p.animateTo(1f, androidx.compose.animation.core.tween(1350, easing = androidx.compose.animation.core.LinearEasing))
+        }
+    }
+    val t = p.value * 1.35f
+    val nome = kotlin.math.max(0f, kotlin.math.min(1f, (t - .78f) / .45f)).let { 1 - (1 - it).pow(3) }
+    androidx.compose.foundation.layout.Box(Modifier.padding(start = 28.dp, top = 10.dp).height(48.dp)) {
+        if (p.value < 1f) Canvas(Modifier.offset(x = (-63).dp, y = (-50).dp).size(148.dp)) {
+            drawIntoCanvas { cc ->
+                val nasce = min(1f, t / .3f); val some = ((t - .75f) / .35f).coerceIn(0f, 1f)
+                val R = 13.dp.toPx() * (1 - (1 - nasce).pow(3)) * (1 - some * some)
+                if (R > .5f) Space.blackHole(cc.nativeCanvas, size.width / 2, size.height / 2, R, t * 2.4f, 1f, R / 86f)
+            }
+        }
+        androidx.compose.foundation.layout.Row(Modifier.align(androidx.compose.ui.Alignment.CenterStart), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            androidx.compose.foundation.layout.Box(Modifier.graphicsLayer { alpha = nome; scaleX = .2f + .8f * nome; scaleY = scaleX; rotationZ = -120f * (1 - nome) }) { Icon(n.icon, androidx.compose.ui.graphics.Color(0xFFC9B8FF), 22.dp) }
+            androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
+            GradientText(n.label, androidx.compose.ui.text.TextStyle(fontFamily = F.logo, fontSize = 34.sp),
+                modifier = Modifier.graphicsLayer { alpha = nome; translationX = -26.dp.toPx() * (1 - nome); val k = .25f + .75f * nome; scaleX = k; scaleY = k; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, .5f) },
+                brush = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color(0xFFF6F2FF), androidx.compose.ui.graphics.Color(0xFFC9B8FF), androidx.compose.ui.graphics.Color(0xFF6B5BE2), androidx.compose.ui.graphics.Color(0xFFD8E6FF), androidx.compose.ui.graphics.Color(0xFF8E7DF0))))
+        }
+    }
 }

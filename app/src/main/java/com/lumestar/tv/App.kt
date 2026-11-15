@@ -212,6 +212,8 @@ class AppState(val prefs: Prefs) {
     /** a lupa das abas pede o campo de busca já em foco ao abrir a Pesquisa */
     var focarBusca by mutableStateOf(false)
     /** Biblioteca: coluna do cartão em foco e a rolagem da fileira dele (subir/descer mantém a coluna, como numa planilha). */
+    /** Muda a cada OK numa opção do menu: o título da aba nasce de um buraco negro. */
+    var tituloTick by mutableIntStateOf(0)
     var colCartao = 0; var linhaFocada: androidx.compose.foundation.lazy.LazyListState? = null
     var cfgSel by mutableStateOf("contas")
     // OK duas vezes = favoritar
@@ -463,7 +465,7 @@ private fun NavItem(st: AppState, n: Nav, idx: Int, center: Offset, locked: Bool
             .clickable(remember { MutableInteractionSource() }, null) {
                 Sfx.ok()
                 // aba principal: OK (como a seta para a direita) entra no lugar escolhido; voltar traz de novo para este item
-                if (n.id == "sair") st.exitAsk = true else { st.page = n.id; scope.launch { delay(140); try { fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Right) } catch (e: Exception) {} } }
+                if (n.id == "sair") st.exitAsk = true else { st.page = n.id; st.tituloTick++; scope.launch { delay(140); try { fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Right) } catch (e: Exception) {} } }
             }
             
             .padding(start = 10.dp),
@@ -497,7 +499,7 @@ private fun Page(st: AppState, locked: Boolean) {
     Block(st, 1) {
         // ao sair para o menu e voltar (seta à direita ou OK), o foco volta para onde estava nesta aba
         Box(Modifier.fillMaxSize().focusRestorer().focusGroup()) {
-            when (n.id) {
+            Box(Modifier.fillMaxSize()) { when (n.id) {
                 "config" -> if (Conta.premium) Settings(st, locked) else ConfigBloqueada(st, locked)
                 "inicio" -> HomePage(st, locked)
                 "pesquisa" -> SearchPage(st, locked)
@@ -522,7 +524,8 @@ private fun Page(st: AppState, locked: Boolean) {
                     Spacer(Modifier.height(20.dp))
                     InfoCard("Em construção", n.soon, "próxima entrega", locked, wide = true)
                 }
-            }
+            } }
+            TituloAba(st, n)
         }
     }
 }
