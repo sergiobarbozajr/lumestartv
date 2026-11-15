@@ -268,9 +268,10 @@ fun Hero(st: AppState, list: List<HeroEntry>, locked: Boolean) {
         }
         Column(Modifier.align(Alignment.BottomStart).padding(start = 28.dp, bottom = 26.dp).width(520.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             T(e.eyebrow.uppercase(), 10, C.a1, FontWeight.Bold)
-            T(e.title, 30, C.fg, FontWeight.ExtraBold, maxLines = 2, lineHeight = 33)
+            // título em 1 linha e resumo em 2: o texto do destaque não sobe até o título da aba (topo esquerdo)
+            T(e.title, 30, C.fg, FontWeight.ExtraBold, maxLines = 1, lineHeight = 33)
             if (e.meta.isNotBlank()) T(e.meta, 12, C.muted, FontWeight.SemiBold, maxLines = 1)
-            if (e.text.isNotBlank()) T(e.text, 13, Color(0xFFC9D1F3), maxLines = 3, lineHeight = 19)
+            if (e.text.isNotBlank()) T(e.text, 13, Color(0xFFC9D1F3), maxLines = 2, lineHeight = 19)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
                 if (e.news != null) Btn("☰ Ler resumo", locked = locked, primary = true) { st.newsOpen = e.news }
                 else if (e.item != null) {
