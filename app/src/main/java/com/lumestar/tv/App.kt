@@ -208,6 +208,8 @@ class AppState(val prefs: Prefs) {
     var kb by mutableStateOf<KbTarget?>(null)
     var newsOpen by mutableStateOf<News?>(null)
     var query by mutableStateOf("")
+    /** a lupa das abas pede o campo de busca já em foco ao abrir a Pesquisa */
+    var focarBusca by mutableStateOf(false)
     var cfgSel by mutableStateOf("contas")
     // OK duas vezes = favoritar
     var lastTapId: String? = null
@@ -499,15 +501,10 @@ private fun Page(st: AppState, locked: Boolean) {
                 "assistente" -> AssistantPage(st, locked)
                 "filmes", "series", "novelas", "infantil", "documentarios", "esportes", "noticias" -> {
                     var servico by remember(n.id) { mutableStateOf("") }
-                    // filtro (fita) → streaming escolhido num bloco só → gêneros, sem repetir o nome do streaming
+                    // bloquinho do catálogo → cartela do streaming com os títulos dele → gêneros, sem repetir o nome do streaming
                     TabPage(st, n.id, n.label, n.desc, locked, rowsKey = servico, refresh = if (servico.isEmpty()) 0 else Tmdb.rev / 20,
                         rowsOf = { if (servico.isEmpty()) Catalog.rows(n.id) else Catalogos.generos(n.id, servico) },
-                        top = {
-                            FitaCatalogo(st, n.id, servico, locked) { servico = it }
-                            if (servico.isNotEmpty()) Catalogos.bloco(n.id, servico).forEach { (g, l) ->
-                                Box(Modifier.padding(start = 28.dp)) { ItemRow(st, g, l, locked) }
-                            }
-                        })
+                        top = { BarraCatalogo(st, n.id, servico, locked) { servico = it } })
                 }
                 else -> Column(Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 56.dp)) {
                     T(n.label, 28, C.fg, FontWeight.ExtraBold)

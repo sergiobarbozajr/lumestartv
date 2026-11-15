@@ -176,6 +176,7 @@ fun TabPage(st: AppState, tab: String, title: String, desc: String, locked: Bool
             Row(Modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 T(if (total == 0) "" else "$total títulos · ${rows.size} categorias", 12, C.muted, modifier = Modifier.weight(1f))
                 if (total > 0) Chip("Ordem: " + if (recent) "mais recentes" else "A–Z", true, locked) { recent = !recent }
+                Spacer(Modifier.width(10.dp)); BotaoLupa(st, locked)
             }
         }
         if (total == 0) item {
@@ -230,11 +231,13 @@ fun ReleasesPage(st: AppState, locked: Boolean) {
     LazyColumn(Modifier.fillMaxSize().semFugirParaOMenu(lista, scope), state = lista, contentPadding = PaddingValues(bottom = 40.dp)) {
         item { if (heroL.isNotEmpty()) Hero(st, heroL, locked) else Head("Lançamentos", "Tudo da sua lista com lançamento em ${Catalog.year}.") }
         item { Loading() }
-        item { T("${all.size} títulos lançados em ${Catalog.year}", 12, C.muted, modifier = Modifier.padding(start = 28.dp, top = 6.dp)) }
-        item { FitaCatalogo(st, "lancamentos", servico, locked, itens = all) { servico = it } }
-        if (servico.isNotEmpty()) item(key = "serv-$servico") {
-            Box(Modifier.padding(start = 28.dp)) { ItemRow(st, if (servico == Catalogos.OUTROS) "Sem streaming identificado" else servico, doServ, locked) }
+        item {
+            Row(Modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                T("${all.size} títulos lançados em ${Catalog.year}", 12, C.muted, modifier = Modifier.weight(1f))
+                BotaoLupa(st, locked)
+            }
         }
+        item { BarraCatalogo(st, "lancamentos", servico, locked, itens = all) { servico = it } }
         if (all.isEmpty()) item { Box(Modifier.padding(start = 28.dp, top = 10.dp)) { if (Catalog.items.isEmpty()) EmptySources(st, locked) else T("Nenhum título de ${Catalog.year} na sua lista.", 13, C.muted) } }
         items(porGenero, key = { "rel-$servico-" + it.first }) { (g, l) -> Box(Modifier.padding(start = 28.dp)) { ItemRow(st, g, l, locked) } }
     }
@@ -246,6 +249,7 @@ fun MyListPage(st: AppState, locked: Boolean) {
     val list = remember(Store.rev, Catalog.rev) { Store.favs.toList().reversed().mapNotNull { Catalog.byId[it] }.filter { Catalog.visible(it) } }
     Column(Modifier.fillMaxSize()) {
         Head("Minha lista", "Tudo o que você favoritou. Para adicionar ou remover, aperte OK duas vezes seguidas em qualquer filme, série ou canal.")
+        Row(Modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 4.dp)) { Spacer(Modifier.weight(1f)); BotaoLupa(st, locked) }
         if (list.isEmpty()) Box(Modifier.padding(start = 28.dp, top = 12.dp)) { Hint("Sua lista está vazia", "Vá em Filmes, Séries ou TV ao vivo e aperte OK duas vezes numa capa.") }
         else LazyVerticalGrid(GridCells.Adaptive(118.dp), contentPadding = PaddingValues(start = 28.dp, end = 28.dp, top = 14.dp, bottom = 40.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -258,6 +262,7 @@ fun MyListPage(st: AppState, locked: Boolean) {
 @Composable
 fun SearchPage(st: AppState, locked: Boolean) {
     val field = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (st.focarBusca) { delay(160); try { field.requestFocus() } catch (e: Exception) {}; st.focarBusca = false } }
     val res = remember(st.query, Catalog.rev) { Catalog.search(st.query, 120) }
     val popular = remember(Catalog.rev) { Catalog.byTab.values.flatten().sortedByDescending { it.second.size }.map { it.first }.distinct().take(6) }
     Column(Modifier.fillMaxSize()) {
