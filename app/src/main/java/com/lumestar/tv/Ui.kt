@@ -164,6 +164,7 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
     }
 }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun ItemRow(st: AppState, title: String, items: List<Item>, locked: Boolean, captions: Map<String, String> = emptyMap()) {
     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
