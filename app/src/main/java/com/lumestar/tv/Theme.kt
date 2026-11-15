@@ -11,19 +11,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 
-class Pal(val name: String, val bg: Color, val panel: Color, val panel2: Color, val line: Color, val muted: Color, val dim: Color, val a1: Color, val a2: Color, val glow: Color, val img: Int = 0, val custom: Boolean = false)
+class Pal(val name: String, val bg: Color, val panel: Color, val panel2: Color, val line: Color, val muted: Color, val dim: Color, val a1: Color, val a2: Color, val glow: Color, val img: Int = 0, val custom: Boolean = false,
+          /** personagem recortado em camada própria (fica à direita, com profundidade) */ val figura: Int = 0)
 
 val THEMES = linkedMapOf(
     "cosmos" to Pal("Cosmos", Color(0xFF050816), Color(0xFF0E1538), Color(0xFF151E4E), Color(0xFF243069), Color(0xFF9AA6D6), Color(0xFF5F6AA0), Color(0xFF5AA8FF), Color(0xFFB48CFF), Color(0x8C6E96FF)),
-    "aurora" to Pal("Aurora", Color(0xFF03110F), Color(0xFF0A2824), Color(0xFF0F3630), Color(0xFF1C5047), Color(0xFF94C7BB), Color(0xFF5A8C80), Color(0xFF3EE6B0), Color(0xFF5AB8FF), Color(0x8C3EE6B0)),
-    "nebulosa" to Pal("Nebulosa", Color(0xFF0F0519), Color(0xFF230E38), Color(0xFF2F144A), Color(0xFF4A236E), Color(0xFFC3A0D8), Color(0xFF7F5E99), Color(0xFFFF6FD8), Color(0xFFB48CFF), Color(0x8CFF6FD8)),
-    "solar" to Pal("Solar", Color(0xFF130A03), Color(0xFF2C190A), Color(0xFF3A210D), Color(0xFF5A3716), Color(0xFFD8B894), Color(0xFF977554), Color(0xFFFFB347), Color(0xFFFF6F4E), Color(0x8CFFB347)),
+    // temas de personagem: cenário + personagem (recortado quando o desenho veio com fundo liso)
+    "samurai" to space("Samurai do Deserto", R.drawable.bg_desert, 0xFFFFB067, 0xFF2A1E16, 0xFF38281D, 0xFF231912, 0xFFFBEBDD, 0xFFE4CDB5, R.drawable.tema_samurai_figura),
+    "doutor" to space("Doutor da Peste", R.drawable.bg_lava, 0xFFFF7A2E, 0xFF26170C, 0xFF34200F, 0xFF1F1309, 0xFFFBE7D3, 0xFFE6C6A3, R.drawable.tema_doutor_figura),
+    "elfa" to space("Elfa da Biblioteca", R.drawable.tema_elfa, 0xFFE0B36A, 0xFF231A12, 0xFF30241A, 0xFF1A130D, 0xFFF6EBDD, 0xFFDCC9B2),
+    "goblin" to space("Goblin da Floresta", R.drawable.tema_goblin, 0xFF9CCB6A, 0xFF18201A, 0xFF222D24, 0xFF121813, 0xFFE4EEDF, 0xFFC2D0BC),
+    "cogumelo" to space("Cogumelo Encantado", R.drawable.tema_cogumelo, 0xFFFF7B5A, 0xFF1A2216, 0xFF25301F, 0xFF131A10, 0xFFF1EDDF, 0xFFCFD4BE),
     // temas com imagem de fundo, os mesmos do AstroLume TV (paleta tirada de cada imagem)
     "galaxia" to space("Galáxia", R.drawable.bg_nebula, 0xFF6CC6FF, 0xFF1A1F2C, 0xFF232A3B, 0xFF161A24, 0xFFDCE6F5, 0xFFB9C6DA),
     "planetas" to space("Planetas", R.drawable.bg_planets, 0xFF9DB8FF, 0xFF1B1E2E, 0xFF262A3E, 0xFF171A27, 0xFFDCE6F5, 0xFFB9C6DA),
@@ -39,10 +50,10 @@ val THEMES = linkedMapOf(
 )
 
 /** Tema com foto de fundo: cartões e painéis em vidro escuro tingido pela foto. */
-private fun space(name: String, img: Int, accent: Long, card: Long, cardHi: Long, panel: Long, light: Long, dim: Long): Pal {
+private fun space(name: String, img: Int, accent: Long, card: Long, cardHi: Long, panel: Long, light: Long, dim: Long, figura: Int = 0): Pal {
     val a = Color(accent)
     return Pal(name, Color(panel), Color(card).copy(alpha = .88f), Color(cardHi).copy(alpha = .92f), Color(cardHi).copy(alpha = 1f).let { Color((it.red + .08f).coerceAtMost(1f), (it.green + .08f).coerceAtMost(1f), (it.blue + .08f).coerceAtMost(1f)) },
-        Color(light), Color(dim).copy(alpha = .75f), a, Color(light), a.copy(alpha = .55f), img)
+        Color(light), Color(dim).copy(alpha = .75f), a, Color(light), a.copy(alpha = .55f), img, figura = figura)
 }
 
 /** Cores do LumeStarTV. Mudam na hora quando o tema é trocado em Configurações › Tema do app. */
@@ -124,14 +135,55 @@ class Prefs(c: Context) {
 }
 
 
-/** Foto do tema por trás de tudo, escurecida para o texto continuar legível. */
+/**
+ * Fundo do tema por trás de tudo, com profundidade (efeito 3D): o cenário deriva devagar num sentido e o
+ * personagem (camada própria, à direita) no outro, com uma leve respiração; partículas de luz numa terceira camada.
+ * Véu mais forte à esquerda (onde ficam menu e textos) e mais leve à direita (onde fica o personagem).
+ * No modo leve fica tudo parado.
+ */
 @androidx.compose.runtime.Composable
 fun ThemeBackdrop() {
     val img = C.pal.img
     CustomTheme.rev.let { }
     val cb = if (C.pal.custom) CustomTheme.bmp else null
     if (img == 0 && cb == null) return
-    if (cb != null) androidx.compose.foundation.Image(cb, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop, alpha = .6f)
-    else androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(img), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop, alpha = .55f)
-    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(C.bg.copy(alpha = .35f), C.bg.copy(alpha = .78f)))))
+    val mexe = !Perf.lite
+    // o valor só é lido dentro do desenho (graphicsLayer/Canvas): a animação não recompõe a tela
+    val tS: androidx.compose.runtime.State<Float> = if (mexe) {
+        val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "tema")
+        inf.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(24000, easing = androidx.compose.animation.core.LinearEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "deriva")
+    } else androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(.5f) }
+    val crop = androidx.compose.ui.layout.ContentScale.Crop
+    val cena = Modifier.fillMaxSize().graphicsLayer { val t = tS.value; val k = 1.08f; scaleX = k; scaleY = k; translationX = (t - .5f) * -26f * density; translationY = (t - .5f) * -6f * density }
+    if (cb != null) androidx.compose.foundation.Image(cb, null, cena, contentScale = crop, alpha = .6f)
+    else androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(img), null, cena, contentScale = crop, alpha = if (C.pal.figura != 0) .62f else .58f)
+    if (C.pal.figura != 0) androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomEnd) {
+        // sombra no chão e o personagem, que se move mais que o cenário (está mais perto)
+        androidx.compose.foundation.layout.Box(Modifier.padding(end = 70.dp, bottom = 6.dp).width(240.dp).height(28.dp)
+            .background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color(0x99000000), Color.Transparent))))
+        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(C.pal.figura), null,
+            Modifier.fillMaxHeight(.82f).padding(end = 40.dp, bottom = 14.dp).graphicsLayer {
+                val t = tS.value; translationX = (t - .5f) * 30f * density; val r = 1f + .01f * kotlin.math.sin(t * 6.283f * 6); scaleX = r; scaleY = r
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(.5f, 1f)
+            }, contentScale = androidx.compose.ui.layout.ContentScale.Fit, alpha = .92f)
+    }
+    if (mexe) ParticulasTema(tS)
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.horizontalGradient(
+        0f to C.bg.copy(alpha = .82f), .45f to C.bg.copy(alpha = .5f), 1f to C.bg.copy(alpha = .12f))))
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(C.bg.copy(alpha = .1f), C.bg.copy(alpha = .55f)))))
+}
+
+/** Pontos de luz flutuando na frente do cenário (a terceira camada da profundidade). */
+@androidx.compose.runtime.Composable
+private fun ParticulasTema(tS: androidx.compose.runtime.State<Float>) {
+    val pts = androidx.compose.runtime.remember { val r = java.util.Random(7); List(26) { floatArrayOf(r.nextFloat(), r.nextFloat(), .6f + r.nextFloat() * 1.8f, r.nextFloat()) } }
+    val cor = C.a1
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+        val t = tS.value
+        pts.forEach { p ->
+            val y = ((p[1] - t * .35f * p[2]) % 1f + 1f) % 1f
+            val x = p[0] + kotlin.math.sin((t * 6.283f * 2) + p[3] * 6f) * .01f
+            drawCircle(cor.copy(alpha = .18f + .25f * p[3]), radius = p[2] * density, center = androidx.compose.ui.geometry.Offset(x * size.width, y * size.height))
+        }
+    }
 }

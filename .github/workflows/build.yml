@@ -49,6 +49,7 @@ jobs:
         env:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
           TMDB_KEY_2: ${{ secrets.TMDB_KEY_2 }}
+          SERVIDOR_PADRAO: ${{ secrets.SERVIDOR_PADRAO }}
           STORE_FILE: ${{ runner.temp }}/lumestar.keystore
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
@@ -72,6 +73,7 @@ jobs:
         env:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
           TMDB_KEY_2: ${{ secrets.TMDB_KEY_2 }}
+          SERVIDOR_PADRAO: ${{ secrets.SERVIDOR_PADRAO }}
           STORE_FILE: ${{ runner.temp }}/lumestar.keystore
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}

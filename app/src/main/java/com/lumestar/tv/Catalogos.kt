@@ -16,6 +16,27 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import kotlin.math.abs
 
 /**
  * Catálogos: separa o que já está na lista do usuário pelo nome do serviço que aparece na categoria
@@ -71,6 +92,18 @@ object Catalogos {
     fun rows(tab: String, servico: String): List<Pair<String, List<Item>>> =
         if (servico.isEmpty()) Catalog.rows(tab)
         else Catalog.rows(tab).map { (g, l) -> g to l.filter { servico in servicos(it) } }.filter { it.second.isNotEmpty() }
+
+    /** Catálogo escolhido num bloco só (sem separar por categoria). O título não muda com a contagem: o cartão em foco não some. */
+    fun bloco(tab: String, servico: String): List<Pair<String, List<Item>>> {
+        val l = rows(tab, servico).flatMap { it.second }.distinctBy { it.id }.sortedBy { it.nt }
+        return if (l.isEmpty()) emptyList() else listOf("Tudo em $servico" to l)
+    }
+
+    /** Alguns títulos do serviço para passar na fita (os com capa primeiro). */
+    fun amostra(tab: String, servico: String, n: Int = 12): List<Item> {
+        val l = rows(tab, servico).flatMap { it.second }.distinctBy { it.id }
+        return (l.filter { Tmdb.poster(it).isNotBlank() || it.logo.isNotBlank() } + l).distinctBy { it.id }.take(n)
+    }
 
     /** Tudo do serviço na lista, separado por categoria (filmes, séries, canais…). */
     fun tudo(servico: String): List<Pair<String, List<Item>>> =
@@ -129,4 +162,112 @@ fun CatalogoPage(st: AppState, servico: String, locked: Boolean) {
     TabPage(st, "catalogo", servico, "O que está nas suas listas com \"$servico\" na categoria.", locked, hero = false,
         rowsKey = servico, rowsOf = { Catalogos.tudo(servico) },
         top = { Row(Modifier.padding(start = 28.dp, top = 6.dp)) { Btn("‹ Voltar para Streaming", locked = locked) { st.catalogo = null; st.refocus++ } } })
+}
+
+
+/** Um quadro da fita: abertura do serviço (item = null) ou um título dele. */
+private class Quadro(val serv: String, val item: Item?, val n: Int = 0)
+
+/**
+ * Fita de catálogos, como um rolo de filme antigo: um bloco só, com os serviços em sequência
+ * ([Todos] [Netflix] títulos… [Prime Video] títulos…). Ao andar pela fita, o nome do serviço passa no topo.
+ * OK no quadro do serviço filtra a página (de novo = Todos); OK num título abre o título.
+ */
+@Composable
+fun FitaCatalogo(st: AppState, tab: String, atual: String, locked: Boolean, onPick: (String) -> Unit) {
+    LaunchedEffect(tab, Catalog.rev, Tmdb.rev / 20) { try { Catalogos.preparar(tab) } catch (e: Throwable) {} }
+    val pres = remember(Catalog.rev, Store.adultOpen, tab, Tmdb.rev / 20) { Catalogos.presentes(tab) }
+    if (pres.isEmpty()) return
+    val quadros = remember(pres, tab) {
+        buildList {
+            add(Quadro("", null, pres.sumOf { it.second }))
+            pres.forEach { (s, n) -> add(Quadro(s, null, n)); Catalogos.amostra(tab, s).forEach { add(Quadro(s, it)) } }
+        }
+    }
+    var passando by remember(tab) { mutableStateOf(atual) }
+    var focoI by remember(quadros) { mutableIntStateOf(-1) }
+    Column(Modifier.padding(start = 28.dp, top = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            T("🎞  CATÁLOGOS", 11, C.a1, FontWeight.Bold)
+            T(passando.ifEmpty { "Todos" }, 13, C.fg, FontWeight.ExtraBold)
+            if (atual.isNotEmpty()) T("· filtrando $atual (OK de novo no quadro para ver todos)", 11, C.muted)
+        }
+        LazyRow(
+            Modifier.padding(top = 6.dp, end = 28.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)),
+            contentPadding = PaddingValues(horizontal = 0.dp), horizontalArrangement = Arrangement.spacedBy(0.dp)
+        ) {
+            itemsIndexed(quadros, key = { _, q -> q.serv + "|" + (q.item?.id ?: "abre") }) { i, q ->
+                QuadroFita(st, q, atual, locked, dist = if (focoI >= 0) i - focoI else null,
+                    aoFocar = { on -> if (on) { focoI = i; passando = q.serv } else if (focoI == i) focoI = -1 }, onPick = onPick)
+            }
+        }
+    }
+}
+
+private val FILME = Color(0xFF0D0B08)
+private val FURO = Color(0xFF2B2620)
+private val CREME = Color(0xFFE8DCC0)
+
+@Composable
+private fun QuadroFita(st: AppState, q: Quadro, atual: String, locked: Boolean, dist: Int?, aoFocar: (Boolean) -> Unit, onPick: (String) -> Unit) {
+    var f by remember { mutableStateOf(false) }
+    val meuFoco = remember { FocusRequester() }
+    val mola = spring<Float>(dampingRatio = .6f, stiffness = Spring.StiffnessMediumLow)
+    val escala by animateFloatAsState(if (f) 1.1f else if (dist != null && !Perf.lite) 1f - .03f * minOf(abs(dist), 3) else 1f, mola, label = "q")
+    val larg = if (q.item == null) 150.dp else 84.dp
+    Column(
+        Modifier.width(larg + 10.dp).background(FILME)
+            .drawBehind { // furos do filme, em cima e embaixo de cada quadro (andam junto com a fita)
+                val passo = 18.dp.toPx(); val w = 9.dp.toPx(); val h = 6.dp.toPx(); var x = 4.dp.toPx()
+                while (x + w < size.width) {
+                    drawRoundRect(FURO, androidx.compose.ui.geometry.Offset(x, 4.dp.toPx()), androidx.compose.ui.geometry.Size(w, h), androidx.compose.ui.geometry.CornerRadius(2f, 2f))
+                    drawRoundRect(FURO, androidx.compose.ui.geometry.Offset(x, size.height - 4.dp.toPx() - h), androidx.compose.ui.geometry.Size(w, h), androidx.compose.ui.geometry.CornerRadius(2f, 2f))
+                    x += passo
+                }
+            }
+            .padding(horizontal = 5.dp, vertical = 16.dp)
+    ) {
+        Box(
+            Modifier.width(larg).height(118.dp).focusRequester(meuFoco)
+                .graphicsLayer { scaleX = escala; scaleY = escala }
+                .focusProperties { canFocus = !locked }
+                .onFocusChanged { x -> val n = x.isFocused; if (n && !f) { Sfx.tick(); q.item?.let { st.mostrarFundo(it) } }; if (n != f) aoFocar(n); f = n }
+                .clickable(remember { MutableInteractionSource() }, null) {
+                    Sfx.ok()
+                    if (q.item == null) onPick(if (atual == q.serv) "" else q.serv) else { st.voltarFoco = meuFoco; openItem(st, q.item) }
+                }
+                .clip(RoundedCornerShape(4.dp))
+                .border(if (f) 2.dp else 1.dp, if (f) CREME else Color(0x33E8DCC0), RoundedCornerShape(4.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (q.item == null) {
+                // abertura do serviço, como a cartela de um filme antigo
+                val sel = atual == q.serv
+                Column(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF2A2418), Color(0xFF0A0806)))).padding(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    BasicText(q.serv.ifEmpty { "Todos" }.uppercase(), style = TextStyle(fontFamily = FontFamily.Serif, fontSize = 15.sp, letterSpacing = 2.sp, color = if (sel || f) CREME else CREME.copy(alpha = .8f), fontWeight = FontWeight.Bold), maxLines = 2)
+                    Box(Modifier.padding(vertical = 5.dp).width(60.dp).height(1.dp).background(CREME.copy(alpha = .5f)))
+                    BasicText("${q.n} títulos", style = TextStyle(fontFamily = FontFamily.Serif, fontSize = 10.sp, color = CREME.copy(alpha = .75f)))
+                    if (sel) BasicText("● filtrando", style = TextStyle(fontSize = 9.sp, color = C.ok, fontWeight = FontWeight.Bold), modifier = Modifier.padding(top = 4.dp))
+                }
+            } else {
+                val it = q.item
+                val ctx = LocalContext.current
+                Tmdb.rev.let { }
+                val capa = Tmdb.poster(it).ifBlank { it.logo }
+                Box(Modifier.fillMaxSize().background(coverBrush(it.title)))
+                if (capa.isNotBlank()) AsyncImage(
+                    model = remember(capa) { coil.request.ImageRequest.Builder(ctx).data(capa).size(168, 236).build() }, contentDescription = null,
+                    contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                    // fora de foco, tom de filme antigo; em foco, cor de verdade
+                    colorFilter = if (f) null else ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(.2f) })
+                )
+                else BasicText(Tmdb.title(it), style = TextStyle(fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold), modifier = Modifier.padding(6.dp), maxLines = 4)
+                if (!f) Box(Modifier.fillMaxSize().background(Color(0x332A1A00)))
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0xCC0A0806)).padding(horizontal = 4.dp, vertical = 2.dp)) {
+                    BasicText(q.serv, style = TextStyle(fontSize = 8.sp, color = CREME, fontWeight = FontWeight.Bold), maxLines = 1)
+                }
+            }
+        }
+    }
 }

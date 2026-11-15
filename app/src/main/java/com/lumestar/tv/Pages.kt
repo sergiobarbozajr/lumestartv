@@ -29,6 +29,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -87,7 +90,11 @@ fun HomePage(st: AppState, locked: Boolean) {
         for (i in 0 until maxOf(items.size, ns.size)) { ns.getOrNull(i)?.let { out.add(it) }; items.getOrNull(i)?.let { out.add(it) } }
         out.take(6)
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
+    val lista = rememberLazyListState(); val scope = rememberCoroutineScope()
+    DisposableEffect(Unit) { onDispose { st.fundo = null; st.fundoPedido = null } }
+    Box(Modifier.fillMaxSize()) {
+    FundoFoco(st)
+    LazyColumn(Modifier.fillMaxSize().semFugirParaOMenu(lista, scope), state = lista, contentPadding = PaddingValues(bottom = 40.dp)) {
         item {
             if (hero.isNotEmpty()) Hero(st, hero, locked) else Column(Modifier.padding(start = 28.dp, top = 56.dp)) {
                 T("Bem-vindo ao", 15, C.muted, FontWeight.SemiBold)
@@ -134,6 +141,7 @@ fun HomePage(st: AppState, locked: Boolean) {
             if (l.isNotEmpty()) item(key = "dest-$tb") { Box(Modifier.padding(start = 28.dp)) { ItemRow(st, "Destaques · ${TAB_NAMES[tb]}", l, locked) } }
         }
     }
+    }
 }
 
 @Composable
@@ -147,15 +155,20 @@ private fun Hint(title: String, text: String) {
 // ---------------- abas por categoria ----------------
 @Composable
 fun TabPage(st: AppState, tab: String, title: String, desc: String, locked: Boolean, hero: Boolean = true, top: (@Composable () -> Unit)? = null,
-            rowsKey: Any? = null, rowsOf: (() -> List<Pair<String, List<Item>>>)? = null) {
+            rowsKey: Any? = null, rowsOf: (() -> List<Pair<String, List<Item>>>)? = null,
+            /** muda o conteúdo sem mudar a identidade das fileiras (o cartão em foco não some) */ refresh: Any? = null) {
     val rev = Catalog.rev
     var recent by remember(tab) { mutableStateOf(false) }
-    val rows = remember(rev, tab, recent, Store.adultOpen, rowsKey, Store.rev) {
+    val rows = remember(rev, tab, recent, Store.adultOpen, rowsKey, Store.rev, refresh) {
         (rowsOf?.invoke() ?: Catalog.rows(tab)).map { (g, l) -> g to if (recent) l.sortedByDescending { it.year } else l }
     }
     val heroL = remember(rev, tab) { if (hero) heroFrom(rows.flatMap { it.second }) else emptyList() }
     val total = rows.sumOf { it.second.size }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
+    val lista = rememberLazyListState(); val scope = rememberCoroutineScope()
+    DisposableEffect(tab, rowsKey) { onDispose { st.fundo = null; st.fundoPedido = null } }
+    Box(Modifier.fillMaxSize()) {
+    FundoFoco(st)
+    LazyColumn(Modifier.fillMaxSize().semFugirParaOMenu(lista, scope), state = lista, contentPadding = PaddingValues(bottom = 40.dp)) {
         item { if (heroL.isNotEmpty()) Hero(st, heroL, locked) else Head(title, desc) }
         if (top != null) item { top() }
         item { Loading() }
@@ -172,6 +185,7 @@ fun TabPage(st: AppState, tab: String, title: String, desc: String, locked: Bool
             }
         }
         items(rows, key = { "$tab|$rowsKey|" + it.first }) { (g, l) -> Box(Modifier.padding(start = 28.dp)) { ItemRow(st, g, l, locked) } }
+    }
     }
 }
 

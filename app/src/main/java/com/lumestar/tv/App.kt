@@ -92,6 +92,9 @@ class Nav(val id: String, val label: String, val icon: String, val desc: String,
 
 private val IC = mapOf(
     "home" to "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
+    "entrar" to "M10 17l5-5-5-5M15 12H3M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4",
+    "novo" to "M15 19c0-3-2.5-5-6-5s-6 2-6 5M9 11a3.5 3.5 0 1 0 0-7a3.5 3.5 0 1 0 0 7zM19 8v6M16 11h6",
+    "convidado" to "M12 12a4 4 0 1 0 0-8a4 4 0 1 0 0 8zM4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5",
     "search" to "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM20 20l-4-4",
     "live" to "M3 7h18v12H3zM8 3l4 4 4-4",
     "heart" to "M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z",
@@ -187,6 +190,10 @@ class AppState(val prefs: Prefs) {
     var streamApp: TvApp? by mutableStateOf(null)
     /** tela de entrar (usuário e senha) */
     var loginAsk by mutableStateOf(false)
+    /** título em foco que vira o fundo da página (biblioteca estilo PS5) */
+    var fundoPedido by mutableStateOf<Item?>(null)
+    var fundo by mutableStateOf<Item?>(null)
+    fun mostrarFundo(i: Item) { fundoPedido = i }
     var catalogo: String? by mutableStateOf(null)
     fun say(msg: String) { toast = msg; toastId++ }
 
@@ -319,7 +326,7 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
             st.exitAsk -> st.closeExit()
             st.versoes != null -> { st.versoes = null; st.voltarParaCartao() }
             st.streamApp != null -> { st.streamApp = null; st.voltarParaCartao() }
-            st.loginAsk -> { if (!Conta.convidado && !Conta.logado) Conta.escolherConvidado(); st.loginAsk = false; st.refocus++ }
+            st.loginAsk -> if (LoginRascunho.etapa == "entrar" || LoginRascunho.etapa == "cadastro") { LoginRascunho.msg = ""; LoginRascunho.etapa = "inicio" } else { if (!Conta.convidado && !Conta.logado) Conta.escolherConvidado(); LoginRascunho.etapa = "inicio"; st.loginAsk = false; st.refocus++ }
             st.updAsk -> { st.updAsk = false; st.refocus++ }
             !st.navHasFocus -> try { st.navReq[st.page]?.requestFocus() } catch (e: Exception) {}
             st.page != "inicio" -> { st.page = "inicio"; try { st.navReq["inicio"]?.requestFocus() } catch (e: Exception) {} }
@@ -429,7 +436,7 @@ private fun NavItem(st: AppState, n: Nav, idx: Int, center: Offset, locked: Bool
             .background(if (focused) Brush.horizontalGradient(listOf(C.a1, C.a2)) else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)))
             .focusRequester(req)
             .focusProperties { canFocus = !locked }
-            .onFocusChanged { val f = it.isFocused; if (f && !focused) Sfx.tick(); focused = f }
+            .onFocusChanged { val f = it.isFocused; if (f && !focused) { Sfx.tick(); android.util.Log.i("LumeStar", "foco: menu ${n.id}") }; focused = f }
             .clickable(remember { MutableInteractionSource() }, null) {
                 Sfx.ok()
                 if (n.id == "sair") st.exitAsk = true else st.page = n.id
@@ -477,8 +484,10 @@ private fun Page(st: AppState, locked: Boolean) {
                 "assistente" -> AssistantPage(st, locked)
                 "filmes", "series", "novelas", "infantil", "documentarios", "esportes", "noticias" -> {
                     var servico by remember(n.id) { mutableStateOf("") }
-                    TabPage(st, n.id, n.label, n.desc, locked, rowsKey = servico + if (servico.isEmpty()) "" else "|" + Tmdb.rev / 20, rowsOf = { Catalogos.rows(n.id, servico) },
-                        top = { FiltroCatalogo(n.id, servico, locked) { servico = it } })
+                    // catálogo escolhido: tudo dele num bloco só; o TMDB completa aos poucos sem trocar a fileira (o foco não sai do lugar)
+                    TabPage(st, n.id, n.label, n.desc, locked, rowsKey = servico, refresh = if (servico.isEmpty()) 0 else Tmdb.rev / 20,
+                        rowsOf = { if (servico.isEmpty()) Catalog.rows(n.id) else Catalogos.bloco(n.id, servico) },
+                        top = { FitaCatalogo(st, n.id, servico, locked) { servico = it } })
                 }
                 else -> Column(Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 56.dp)) {
                     T(n.label, 28, C.fg, FontWeight.ExtraBold)
@@ -533,7 +542,7 @@ private val CFG = listOf(
     Cfg("video", "Qualidade de vídeo", 1, "Baixa 480p, Média 720p, Alta 1080p ou Ultra 2160p, com a IA segurando a imagem quando a internet oscila."),
     Cfg("ai", "IA de imagem", 1, "Desligada, Automática ou Manual (baixa, média, alta, ultra), dividindo o trabalho entre GPU e CPU."),
     Cfg("audio", "IA de áudio", 1, "Automático, Diálogos nítidos, Cinema e Modo noturno, como no AstroLume."),
-    Cfg("tema", "Tema do app", 1, "Cosmos, Aurora, Nebulosa e Solar."),
+    Cfg("tema", "Tema do app", 1, "Cosmos (padrão) e temas com personagem e cenário."),
     Cfg("clima", "Clima e cidade", 1, "Cidade e clima no topo da tela, ao lado do relógio."),
     Cfg("som", "Som do aplicativo", 1, ""),
     Cfg("offline", "Canais fora do ar", 1, "Marca ou esconde os canais sem sinal."),

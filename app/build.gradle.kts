@@ -18,8 +18,8 @@ android {
         applicationId = "com.lumestar.tv"
         minSdk = 21
         targetSdk = 34
-        versionCode = 60
-        versionName = "0.11.1"
+        versionCode = 62
+        versionName = "0.12.0"
         // conversor nativo: FFmpeg só para ARM 32 e 64 bits (TVs e celulares)
         // (-Pteste: também x86_64, só para o APK do teste no emulador, que não roda as instruções ARM do FFmpeg)
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") + (if (project.hasProperty("teste")) listOf("x86_64") else emptyList()) }
@@ -28,6 +28,8 @@ android {
         buildConfigField("boolean", "TESTE", if (project.hasProperty("teste")) "true" else "false")
         buildConfigField("String", "TMDB_KEY", "\"" + (System.getenv("TMDB_KEY") ?: "").filter { it.isLetterOrDigit() } + "\"")
         buildConfigField("String", "TMDB_KEY2", "\"" + (System.getenv("TMDB_KEY_2") ?: "").filter { it.isLetterOrDigit() } + "\"")
+        // endereço nativo do painel (SERVIDOR_PADRAO no GitHub, ex.: meusite.com:8080); vazio = o app pede na tela oculta até alguém configurar
+        buildConfigField("String", "SERVIDOR_PADRAO", "\"" + (System.getenv("SERVIDOR_PADRAO") ?: "").replace("\"", "") + "\"")
     }
 
     signingConfigs {

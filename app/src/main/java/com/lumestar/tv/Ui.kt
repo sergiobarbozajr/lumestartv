@@ -1,6 +1,18 @@
 package com.lumestar.tv
 
 import android.os.SystemClock
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.TransformOrigin
+import kotlinx.coroutines.CoroutineScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -74,8 +87,18 @@ fun openItem(st: AppState, it: Item) {
  * Capa de um título ou canal. OK abre; OK duas vezes seguidas favorita (como no simulador).
  */
 @Composable
-fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIVE, caption: String? = null, onOpen: (() -> Unit)? = null) {
+fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIVE, caption: String? = null, onOpen: (() -> Unit)? = null,
+         /** distância até o cartão em foco na mesma fileira (null = fileira sem foco): faz a onda */ dist: Int? = null, aoFocar: (Boolean) -> Unit = {}) {
     var f by remember { mutableStateOf(false) }
+    // biblioteca estilo PS5: o cartão em foco cresce antes do OK e os vizinhos se afastam; a mola dá o efeito de onda
+    val onda = !Perf.lite
+    val mola = spring<Float>(dampingRatio = .58f, stiffness = Spring.StiffnessMediumLow)
+    val alvoEscala = when { !onda -> if (f) 1.08f else 1f; f -> 1.24f; dist == null -> 1f; else -> 1f - .045f * minOf(kotlin.math.abs(dist), 3) }
+    val alvoX = if (!onda || dist == null || dist == 0) 0f else kotlin.math.sign(dist.toFloat()) * when (kotlin.math.abs(dist)) { 1 -> 22f; 2 -> 14f; else -> 8f }
+    val alvoY = if (!onda) 0f else if (f) -6f else if (dist != null && kotlin.math.abs(dist) == 1) 3f else 0f
+    val escala by animateFloatAsState(alvoEscala, mola, label = "escala")
+    val desloc by animateFloatAsState(alvoX, mola, label = "x")
+    val subida by animateFloatAsState(alvoY, mola, label = "y")
     val scope = rememberCoroutineScope()
     val fav = remember(Store.rev) { Store.favs.contains(it.id) }
     val prog = remember(Store.rev) { Store.progress[it.id] }
@@ -84,9 +107,9 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
     val meuFoco = remember { androidx.compose.ui.focus.FocusRequester() }
     Column(
         Modifier.width(w).focusRequester(meuFoco)
-            .graphicsLayer { val s = if (f) 1.08f else 1f; scaleX = s; scaleY = s }
+            .graphicsLayer { scaleX = escala; scaleY = escala; translationX = desloc * density; translationY = subida * density; transformOrigin = TransformOrigin(.5f, .62f) }
             .focusProperties { canFocus = !locked }
-            .onFocusChanged { val n = it.isFocused; if (n && !f) Sfx.tick(); f = n }
+            .onFocusChanged { x -> val n = x.isFocused; if (n && !f) { Sfx.tick(); st.mostrarFundo(it); android.util.Log.i("LumeStar", "foco: cartão") }; if (n != f) aoFocar(n); f = n }
             .clickable(remember { MutableInteractionSource() }, null) {
                 val now = SystemClock.uptimeMillis()
                 if (st.lastTapId == it.id && now - st.lastTapAt < 450) {
@@ -104,7 +127,7 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
         Box(
             Modifier.fillMaxWidth().height(h)
                 // selecionado: sombra colorida em volta (brilho), além da borda
-                .shadow(if (f) 16.dp else 0.dp, RoundedCornerShape(10.dp), ambientColor = C.a1, spotColor = C.a1)
+                .shadow(if (f) 22.dp else if (dist != null && onda) 6.dp else 0.dp, RoundedCornerShape(10.dp), ambientColor = C.a1, spotColor = C.a1)
                 .clip(RoundedCornerShape(10.dp)).background(coverBrush(it.title))
                 .border(if (f) 2.dp else 0.dp, if (f) Color.White else Color.Transparent, RoundedCornerShape(10.dp))
         ) {
@@ -139,8 +162,12 @@ fun ItemRow(st: AppState, title: String, items: List<Item>, locked: Boolean, cap
             T(title, 14, C.fg, FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
             T("${items.size}", 11, C.dim, FontWeight.SemiBold)
         }
-        LazyRow(contentPadding = PaddingValues(start = 2.dp, end = 40.dp, top = 10.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            items(items, key = { it.id }) { Card(st, it, locked, caption = captions[it.id]) }
+        var focoI by remember(items) { mutableIntStateOf(-1) }
+        LazyRow(contentPadding = PaddingValues(start = 20.dp, end = 60.dp, top = if (Perf.lite) 10.dp else 22.dp, bottom = if (Perf.lite) 12.dp else 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            itemsIndexed(items, key = { _, x -> x.id }) { i, x ->
+                Card(st, x, locked, caption = captions[x.id], dist = if (focoI >= 0) i - focoI else null,
+                    aoFocar = { on -> if (on) focoI = i else if (focoI == i) focoI = -1 })
+            }
         }
     }
 }
@@ -361,5 +388,94 @@ fun CanalArte(it: Item, logo: String) {
             }
         } else LogoArte(it.title, logo, Modifier.fillMaxSize(), pad = 10.dp, tamanhoNome = 17) { ModeloCard(Modelo.CANAL, it.title, Modifier.fillMaxSize(), aoVivo = false) }
         AoVivo(Modifier.align(Alignment.TopEnd).padding(5.dp))
+    }
+}
+
+
+/**
+ * Em listas que rolam para baixo, a seta para cima/baixo nunca leva o foco para o menu da esquerda:
+ * se a próxima fileira ainda não está na tela, rola até ela e o próximo toque já cai nela.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+fun Modifier.semFugirParaOMenu(state: LazyListState, scope: CoroutineScope): Modifier = this.focusProperties {
+    exit = { dir ->
+        when (dir) {
+            FocusDirection.Down -> { scope.launch { state.animateScrollBy(220f * state.layoutInfo.viewportSize.height / 540f) }; FocusRequester.Cancel }
+            FocusDirection.Up -> { scope.launch { state.animateScrollBy(-220f * state.layoutInfo.viewportSize.height / 540f) }; FocusRequester.Cancel }
+            else -> FocusRequester.Default
+        }
+    }
+}
+
+/**
+ * Fundo da página com a imagem do título em foco: camada separada atrás dos cartões (não se mistura com eles),
+ * levemente ampliada e deslocada para dar profundidade (efeito 3D). No modo leve não aparece.
+ */
+@Composable
+fun FundoFoco(st: AppState) {
+    if (Perf.lite) return
+    // espera parar num cartão (navegação rápida não carrega imagem a cada passo)
+    LaunchedEffect(st.fundoPedido) { delay(260); st.fundo = st.fundoPedido }
+    val it = st.fundo ?: return
+    Tmdb.rev.let { }
+    val url = remember(it.id, Tmdb.rev) { Tmdb.meta(it)?.backdropUrl(1280)?.ifBlank { null } ?: if (it.kind == LIVE) "" else Tmdb.poster(it) }
+    if (url.isBlank()) return
+    val ctx = LocalContext.current
+    Box(Modifier.fillMaxSize()) {
+        AsyncImage(
+            model = remember(url) { ImageRequest.Builder(ctx).data(url).size(960, 540).crossfade(600).build() },
+            contentDescription = null, contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = .42f; scaleX = 1.08f; scaleY = 1.08f; translationX = 18f * density }
+        )
+        // véu: escurece embaixo e à esquerda, onde ficam os cartões e o texto, para o fundo não se misturar com eles
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .35f to C.bg.copy(alpha = .55f), 1f to C.bg.copy(alpha = .97f))))
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to C.bg.copy(alpha = .9f), .45f to C.bg.copy(alpha = .25f), 1f to Color.Transparent)))
+    }
+}
+
+/**
+ * Assistente IA: compilado de expressões das 5 partes do desenho (na ordem dos nomes):
+ * parte1 olhos fechados · parte2 olhos abertos · parte3 piscando · parte4 sorriso natural · parte5 gargalhada.
+ * Ao abrir: acorda (1 → 2). Parada: olhos abertos, pisca (1 por instantes) e às vezes dá uma piscadela (3).
+ * A cada resposta: sorriso natural (4); de vez em quando, gargalhada (5). Respira de leve.
+ */
+@Composable
+fun AvatarIA(altura: androidx.compose.ui.unit.Dp, sorrir: Int = 0) {
+    val partes = remember { listOf(R.drawable.ia_parte1_olhos_fechados, R.drawable.ia_parte2_olhos_abertos, R.drawable.ia_parte3_olhos_piscando, R.drawable.ia_parte4_sorriso_natural, R.drawable.ia_parte5_gargalhada) }
+    var parte by remember { mutableIntStateOf(0) } // índice em [partes]
+    var falando by remember { mutableStateOf(false) }
+    // acorda e depois vive: piscar, piscadela e, de tempos em tempos, o compilado inteiro
+    LaunchedEffect(Unit) {
+        parte = 0; delay(900); parte = 1
+        var n = 0
+        while (true) {
+            delay(kotlin.random.Random.nextLong(2800, 5200))
+            if (falando) continue
+            n++
+            when {
+                n % 7 == 0 -> { parte = 3; delay(1200); parte = 4; delay(1000); parte = 3; delay(600); parte = 1 } // compilado: sorriso → gargalhada → sorriso
+                kotlin.random.Random.nextInt(5) == 0 -> { parte = 2; delay(450); parte = 1 }                    // piscadela
+                else -> { parte = 0; delay(140); parte = 1 }                                                     // piscar
+            }
+        }
+    }
+    // respondeu: sorri; a cada 4 respostas, gargalha
+    LaunchedEffect(sorrir) {
+        if (sorrir > 1) {
+            falando = true
+            if (sorrir % 4 == 0) { parte = 3; delay(500); parte = 4; delay(1000) }
+            parte = 3; delay(2000); parte = 1
+            falando = false
+        }
+    }
+    val resp = if (Perf.lite) 0f else {
+        val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "resp")
+        inf.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(3200), androidx.compose.animation.core.RepeatMode.Reverse), label = "r").value
+    }
+    Box(Modifier.height(altura).width(altura * .629f).graphicsLayer { translationY = -3f * density * resp; val k = 1f + .012f * resp; scaleX = k; scaleY = k }) {
+        // troca suave entre as partes (rápida o bastante para o piscar parecer piscar)
+        androidx.compose.animation.Crossfade(parte, animationSpec = androidx.compose.animation.core.tween(if (parte == 0) 70 else 160), label = "expressao") { p ->
+            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(partes[p]), null, Modifier.fillMaxSize())
+        }
     }
 }
