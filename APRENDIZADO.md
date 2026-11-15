@@ -50,6 +50,7 @@ Como investigar um fechamento:
 | 38 | Descendo em Filmes o foco ia para o menu da esquerda | Quando a próxima fileira ainda não estava na tela, a busca de foco pegava o item mais próximo para baixo — o menu; e com um catálogo escolhido as fileiras eram recriadas a cada 20 respostas do TMDB (o cartão em foco sumia) | ▲/▼ nunca saem do conteúdo (rola até a próxima fileira); fileiras com identidade fixa, o TMDB só atualiza o conteúdo. Teste no emulador desce 10 fileiras e falha se o foco cair no menu | 0.12.0 |
 | 39 | Cartões sem destaque ao navegar; filtro de catálogo em blocos separados | — | Biblioteca estilo PS5: cartão em foco cresce antes do OK, vizinhos se afastam com mola (onda), fundo da página com a imagem do título em foco em camada separada (efeito 3D; desligado no modo leve). Fita de catálogos como filme antigo (furos, cartela de cada serviço, títulos em sépia que ganham cor no foco) e catálogo escolhido num bloco só | 0.12.0 |
 | 40 | Assistente IA sem rosto | — | Personagem do usuário em 5 partes (fechados, abertos, piscando, sorriso, gargalhada) em sequência: acorda, pisca, dá piscadela, sorri a cada resposta e gargalha de vez em quando | 0.12.0 |
+| 41 | Página do assistente sem identidade visual | — | Cenário futurista do usuário como fundo (corte 16:9, véu escuro só onde fica a conversa) e a personagem maior sobre uma luz de chão; conversa semitransparente | 0.12.0 |
 
 Lições gerais:
 - Testar sempre no aparelho mais fraco do público (o tank), não só no emulador (API 30).

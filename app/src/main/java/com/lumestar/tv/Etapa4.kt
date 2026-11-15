@@ -334,7 +334,7 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
 
     val chat: @Composable (Modifier) -> Unit = { mod ->
         LazyColumn(
-            mod.clip(RoundedCornerShape(16.dp)).background(C.panel).border(1.dp, C.line, RoundedCornerShape(16.dp)),
+            mod.clip(RoundedCornerShape(16.dp)).background(C.panel.copy(alpha = .84f)).border(1.dp, C.a1.copy(alpha = .5f), RoundedCornerShape(16.dp)),
             state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(msgs) { m ->
@@ -348,6 +348,8 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
         }
     }
     if (compact) {
+        Box(Modifier.fillMaxSize()) {
+        FundoAssistente()
         Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AvatarIA(84.dp, msgs.count { !it.me })
@@ -355,19 +357,26 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
             }
             chat(Modifier.weight(1f).fillMaxWidth())
         }
+        }
         return
     }
+    Box(Modifier.fillMaxSize()) {
+    FundoAssistente()
     Row(Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 56.dp, bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         Column(Modifier.width(280.dp).verticalScroll(rememberScrollState()).focusGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AvatarIA(132.dp, msgs.count { !it.me })
-                Column { T("Assistente", 26, C.fg, FontWeight.ExtraBold); T("Diagnóstico e ajuda feitos aqui no aparelho.", 12, C.muted, lineHeight = 16) }
+            // personagem sobre uma luz de chão, no cenário
+            Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.BottomCenter) {
+                Box(Modifier.width(190.dp).height(26.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color(0x997FC8FF), Color.Transparent))))
+                Box(Modifier.padding(bottom = 10.dp)) { AvatarIA(190.dp, msgs.count { !it.me }) }
             }
+            T("Assistente", 26, C.fg, FontWeight.ExtraBold)
+            T("Diagnóstico e ajuda feitos aqui no aparelho.", 12, C.muted, lineHeight = 16)
             Spacer(Modifier.height(4.dp))
             quick.forEach { (q, run) -> Btn(q, locked = locked) { run() } }
         }
         LazyColumn(
-            Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(16.dp)).background(C.panel).border(1.dp, C.line, RoundedCornerShape(16.dp)),
+            Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(16.dp)).background(C.panel.copy(alpha = .84f)).border(1.dp, C.a1.copy(alpha = .5f), RoundedCornerShape(16.dp)),
             state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(msgs) { m ->
@@ -379,5 +388,18 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
                 }
             }
         }
+    }
+    }
+}
+
+
+/** Cenário da assistente (imagem do usuário) com véu escuro à direita, onde fica a conversa, para o texto ficar legível. */
+@Composable
+private fun FundoAssistente() {
+    Box(Modifier.fillMaxSize()) {
+        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.ia_fundo), null, Modifier.fillMaxSize(),
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.horizontalGradient(
+            0f to Color(0x55050816), .3f to Color(0x77050816), 1f to Color(0xC8050816))))
     }
 }
