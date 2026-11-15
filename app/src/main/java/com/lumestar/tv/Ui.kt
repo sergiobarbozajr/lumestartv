@@ -179,26 +179,7 @@ fun ItemRow(st: AppState, title: String, items: List<Item>, locked: Boolean, cap
         val scope = rememberCoroutineScope()
         val reqs = remember(items) { HashMap<Int, FocusRequester>() }
         LazyRow(
-            Modifier.height(alt)
-                // subir/descer de outra fileira: entra no cartão da mesma coluna, com a fileira rolada igual à de onde veio
-                .focusProperties {
-                    enter = { dir ->
-                        // vale também voltando do destaque ou da barra: entra na mesma coluna em que estava nesta aba
-                        if (dir != FocusDirection.Up && dir != FocusDirection.Down || items.isEmpty() || st.linhaFocada == null) FocusRequester.Default
-                        else {
-                            val alvo = st.colCartao.coerceIn(0, items.lastIndex)
-                            scope.launch {
-                                val de = st.linhaFocada
-                                if (de != null) estado.scrollToItem(de.firstVisibleItemIndex.coerceIn(0, items.lastIndex), de.firstVisibleItemScrollOffset)
-                                if (estado.layoutInfo.visibleItemsInfo.none { it.index == alvo }) estado.scrollToItem(alvo)
-                                delay(16)
-                                try { reqs[alvo]?.requestFocus() } catch (e: Exception) {}
-                            }
-                            FocusRequester.Cancel
-                        }
-                    }
-                }
-                .focusGroup(),
+            Modifier.height(alt).focusGroup(),
             state = estado,
             contentPadding = PaddingValues(start = 20.dp, end = 60.dp),
             horizontalArrangement = Arrangement.spacedBy(if (Perf.lite) 14.dp else 18.dp),
@@ -210,9 +191,28 @@ fun ItemRow(st: AppState, title: String, items: List<Item>, locked: Boolean, cap
                 Box(Modifier.focusRequester(r)) {
                 Card(st, x, locked, caption = captions[x.id], dist = if (focoI >= 0) i - focoI else null,
                     aoFocar = { on ->
-                        // guarda a coluna e a fileira (a rolagem dela é lida na hora de subir/descer)
-                        // a coluna só muda andando para os lados; subindo/descendo (mesmo por fileira mais curta) ela continua
-                        if (on) { if (st.linhaFocada == null || st.linhaFocada === estado) st.colCartao = i; st.linhaFocada = estado }
+                        if (on) {
+                            val veio = st.linhaFocada
+                            when {
+                                // a correção abaixo trouxe o foco para a coluna certa: não mexe na coluna guardada
+                                st.redirecionando -> st.redirecionando = false
+                                // chegou de outra fileira (ou do destaque/barra): o foco entra normal e é levado
+                                // para a mesma coluna, com esta fileira rolada igual à de onde veio
+                                veio != null && veio !== estado -> {
+                                    val alvo = st.colCartao.coerceIn(0, items.lastIndex)
+                                    if (alvo != i) scope.launch {
+                                        estado.scrollToItem(veio.firstVisibleItemIndex.coerceIn(0, items.lastIndex), veio.firstVisibleItemScrollOffset)
+                                        if (estado.layoutInfo.visibleItemsInfo.none { it.index == alvo }) estado.scrollToItem(alvo)
+                                        delay(16)
+                                        st.redirecionando = true
+                                        try { reqs[alvo]?.requestFocus() } catch (e: Exception) { st.redirecionando = false }
+                                    }
+                                }
+                                // andando para os lados: a coluna escolhida muda
+                                else -> st.colCartao = i
+                            }
+                            st.linhaFocada = estado
+                        }
                         if (on) focoI = i else if (focoI == i) focoI = -1
                     })
                 }

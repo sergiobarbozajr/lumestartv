@@ -260,6 +260,8 @@ shot "nav_filmes_subindo"
 adb logcat -d | grep "LumeStar: foco:" > teste/nav_filmes.txt
 if grep -q "foco: menu" <(sed -n '/foco: cartão/,$p' teste/nav_filmes.txt); then
   echo "FALHOU navegação: descendo em Filmes o foco foi para o menu" >> teste/resumo_extra.txt; echo "navegação: descendo em Filmes o foco caiu no menu da esquerda" >> teste/falhou.txt
+elif [ "$(grep -c 'foco: cartão' teste/nav_filmes.txt)" -lt 6 ]; then
+  echo "FALHOU navegação: descendo em Filmes o foco não passou pelas fileiras" >> teste/resumo_extra.txt; echo "navegação: descendo em Filmes o foco ficou parado ($(grep -c 'foco: cartão' teste/nav_filmes.txt) cartões)" >> teste/falhou.txt
 else echo "ok   navegação em Filmes: desceu e subiu sem cair no menu ($(grep -c 'foco: cartão' teste/nav_filmes.txt) cartões)" >> teste/resumo_extra.txt; fi
 grep -q "foco: cartão" teste/nav_filmes.txt || { echo "navegação: nenhum cartão recebeu foco em Filmes" >> teste/falhou.txt; }
 adb logcat -d | grep -E "ANR in|FATAL|Skipped [0-9]{3,} frames" > teste/grande_problemas.txt
