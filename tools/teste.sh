@@ -122,6 +122,8 @@ abre --es pagina radio
 sleep 6; shot "radio"
 abre --es pagina modelos
 sleep 4; shot "modelos_galeria"
+abre --es pagina assistente
+sleep 3; shot "assistente_ia_1"; sleep 2.5; shot "assistente_ia_2"
 # celular como controle: página de pareamento abre e tecla sem código é recusada
 adb forward tcp:8765 tcp:8765
 curl -s -m 10 http://127.0.0.1:8765/controle | grep -q "Controle pelo celular" && echo "controle: pagina ok" >> teste/resumo_extra.txt || echo "controle: pagina FALHOU" >> teste/resumo_extra.txt
@@ -242,6 +244,20 @@ shot "grande_navegando"
 abre --es pagina filmes
 sleep 4
 shot "grande_filmes"
+# navegação em Filmes: descer várias fileiras não pode levar o foco para o menu da esquerda
+adb logcat -c
+key KEYCODE_DPAD_RIGHT 1.2
+for i in $(seq 1 6); do key KEYCODE_DPAD_RIGHT 0.35; done
+shot "nav_filmes_1"
+for i in $(seq 1 10); do key KEYCODE_DPAD_DOWN 0.7; done
+shot "nav_filmes_descendo"
+for i in $(seq 1 4); do key KEYCODE_DPAD_UP 0.7; done
+shot "nav_filmes_subindo"
+adb logcat -d | grep "LumeStar: foco:" > teste/nav_filmes.txt
+if grep -q "foco: menu" <(sed -n '/foco: cartão/,$p' teste/nav_filmes.txt); then
+  echo "FALHOU navegação: descendo em Filmes o foco foi para o menu" >> teste/resumo_extra.txt; echo "navegação: descendo em Filmes o foco caiu no menu da esquerda" >> teste/falhou.txt
+else echo "ok   navegação em Filmes: desceu e subiu sem cair no menu ($(grep -c 'foco: cartão' teste/nav_filmes.txt) cartões)" >> teste/resumo_extra.txt; fi
+grep -q "foco: cartão" teste/nav_filmes.txt || { echo "navegação: nenhum cartão recebeu foco em Filmes" >> teste/falhou.txt; }
 adb logcat -d | grep -E "ANR in|FATAL|Skipped [0-9]{3,} frames" > teste/grande_problemas.txt
 if grep -q "ANR in\|FATAL" teste/grande_problemas.txt; then echo "lista grande: travou ou fechou" >> teste/falhou.txt; cat teste/grande_problemas.txt >> teste/falhou.txt; fi
 adb shell pidof $PKG > /dev/null || echo "lista grande: o app fechou" >> teste/falhou.txt

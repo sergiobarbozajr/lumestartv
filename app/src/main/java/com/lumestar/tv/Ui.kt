@@ -108,7 +108,7 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
         Modifier.width(w).focusRequester(meuFoco)
             .graphicsLayer { scaleX = escala; scaleY = escala; translationX = desloc * density; translationY = subida * density; transformOrigin = TransformOrigin(.5f, .62f) }
             .focusProperties { canFocus = !locked }
-            .onFocusChanged { x -> val n = x.isFocused; if (n && !f) { Sfx.tick(); st.mostrarFundo(it) }; if (n != f) aoFocar(n); f = n }
+            .onFocusChanged { x -> val n = x.isFocused; if (n && !f) { Sfx.tick(); st.mostrarFundo(it); android.util.Log.i("LumeStar", "foco: cartão") }; if (n != f) aoFocar(n); f = n }
             .clickable(remember { MutableInteractionSource() }, null) {
                 val now = SystemClock.uptimeMillis()
                 if (st.lastTapId == it.id && now - st.lastTapAt < 450) {
@@ -433,37 +433,48 @@ fun FundoFoco(st: AppState) {
 }
 
 /**
- * Assistente IA: busto com animação simples — pisca os olhos (às vezes duas vezes), sorri de tempos em tempos
- * e sempre que responde ([sorrir] muda), e "respira" de leve. Três camadas da mesma imagem: rosto, rosto sorrindo e olhos abertos.
+ * Assistente IA: compilado de expressões das 5 partes do desenho (na ordem dos nomes):
+ * parte1 olhos fechados · parte2 olhos abertos · parte3 piscando · parte4 sorriso natural · parte5 gargalhada.
+ * Ao abrir: acorda (1 → 2). Parada: olhos abertos, pisca (1 por instantes) e às vezes dá uma piscadela (3).
+ * A cada resposta: sorriso natural (4); de vez em quando, gargalhada (5). Respira de leve.
  */
 @Composable
 fun AvatarIA(altura: androidx.compose.ui.unit.Dp, sorrir: Int = 0) {
-    var olhos by remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
-    var sorriso by remember { mutableStateOf(false) }
+    val partes = remember { listOf(R.drawable.ia_parte1_olhos_fechados, R.drawable.ia_parte2_olhos_abertos, R.drawable.ia_parte3_olhos_piscando, R.drawable.ia_parte4_sorriso_natural, R.drawable.ia_parte5_gargalhada) }
+    var parte by remember { mutableIntStateOf(0) } // índice em [partes]
+    var falando by remember { mutableStateOf(false) }
+    // acorda e depois vive: piscar, piscadela e, de tempos em tempos, o compilado inteiro
     LaunchedEffect(Unit) {
+        parte = 0; delay(900); parte = 1
+        var n = 0
         while (true) {
-            delay(kotlin.random.Random.nextLong(2600, 5200))
-            repeat(if (kotlin.random.Random.nextInt(5) == 0) 2 else 1) {
-                androidx.compose.animation.core.animate(1f, 0f, animationSpec = androidx.compose.animation.core.tween(70)) { v, _ -> olhos = v }
-                delay(40)
-                androidx.compose.animation.core.animate(0f, 1f, animationSpec = androidx.compose.animation.core.tween(110)) { v, _ -> olhos = v }
-                delay(120)
+            delay(kotlin.random.Random.nextLong(2800, 5200))
+            if (falando) continue
+            n++
+            when {
+                n % 7 == 0 -> { parte = 3; delay(1200); parte = 4; delay(1000); parte = 3; delay(600); parte = 1 } // compilado: sorriso → gargalhada → sorriso
+                kotlin.random.Random.nextInt(5) == 0 -> { parte = 2; delay(450); parte = 1 }                    // piscadela
+                else -> { parte = 0; delay(140); parte = 1 }                                                     // piscar
             }
         }
     }
-    LaunchedEffect(Unit) { while (true) { delay(kotlin.random.Random.nextLong(8000, 12000)); sorriso = true; delay(2600); sorriso = false } }
-    LaunchedEffect(sorrir) { if (sorrir > 1) { sorriso = true; delay(2400); sorriso = false } }
-    val s by animateFloatAsState(if (sorriso) 1f else 0f, androidx.compose.animation.core.tween(450), label = "sorriso")
+    // respondeu: sorri; a cada 4 respostas, gargalha
+    LaunchedEffect(sorrir) {
+        if (sorrir > 1) {
+            falando = true
+            if (sorrir % 4 == 0) { parte = 3; delay(500); parte = 4; delay(1000) }
+            parte = 3; delay(2000); parte = 1
+            falando = false
+        }
+    }
     val resp = if (Perf.lite) 0f else {
         val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "resp")
         inf.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(3200), androidx.compose.animation.core.RepeatMode.Reverse), label = "r").value
     }
-    Box(Modifier.height(altura).width(altura * .626f).graphicsLayer { translationY = -3f * density * resp; val k = 1f + .012f * resp; scaleX = k; scaleY = k }) {
-        val m = Modifier.fillMaxSize()
-        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.avatar_ia_base), null, m, alpha = 1f - s)
-        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.avatar_ia_sorriso), null, m, alpha = s)
-        // olhos abertos por cima; ao piscar fecham em direção à linha dos cílios e aparecem as pálpebras do desenho
-        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.avatar_ia_olhos), null,
-            m.graphicsLayer { scaleY = olhos; transformOrigin = TransformOrigin(.5f, .487f) })
+    Box(Modifier.height(altura).width(altura * .629f).graphicsLayer { translationY = -3f * density * resp; val k = 1f + .012f * resp; scaleX = k; scaleY = k }) {
+        // troca suave entre as partes (rápida o bastante para o piscar parecer piscar)
+        androidx.compose.animation.Crossfade(parte, animationSpec = androidx.compose.animation.core.tween(if (parte == 0) 70 else 160), label = "expressao") { p ->
+            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(partes[p]), null, Modifier.fillMaxSize())
+        }
     }
 }
