@@ -313,7 +313,7 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
         Catalog.refresh(ctx)
         Updater.check(ctx) { r ->
             st.update = r
-            if (r.status == "new" && r.apkUrl != null) st.updAsk = true
+            if (r.status == "new" && r.apkUrl != null && !BuildConfig.TESTE) st.updAsk = true   // obrigatória (fora da build de teste)
         }
     }
     LaunchedEffect(Unit) {
@@ -328,7 +328,7 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
         // conta bloqueada no painel: fecha vídeo, telas e ajustes, e volta para o Início como convidado
         Conta.aoPerderAcesso = {
             st.player = null; st.detail = null; st.kb = null; st.versoes = null; st.streamApp = null; st.catalogo = null
-            st.updAsk = false; st.loginAsk = false; st.cfgSel = "contas"
+            st.loginAsk = false; st.cfgSel = "contas"   // a atualização obrigatória continua na tela
             if (st.page == "config") st.page = "inicio"
             st.refocus++
         }
@@ -342,7 +342,7 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
             st.versoes != null -> { st.versoes = null; st.voltarParaCartao() }
             st.streamApp != null -> { st.streamApp = null; st.voltarParaCartao() }
             st.loginAsk -> if (LoginRascunho.etapa == "entrar" || LoginRascunho.etapa == "cadastro") { LoginRascunho.msg = ""; LoginRascunho.etapa = "inicio" } else { if (!Conta.convidado && !Conta.logado) Conta.escolherConvidado(); LoginRascunho.etapa = "inicio"; st.loginAsk = false; st.refocus++ }
-            st.updAsk -> { st.updAsk = false; st.refocus++ }
+            st.updAsk -> st.exitAsk = true   // atualização obrigatória: voltar só oferece sair do app
             !st.navHasFocus -> try { st.navReq[st.page]?.requestFocus() } catch (e: Exception) {}
             st.page != "inicio" -> { st.page = "inicio"; try { st.navReq["inicio"]?.requestFocus() } catch (e: Exception) {} }
             else -> st.exitAsk = true
@@ -730,17 +730,18 @@ private fun UpdatePanel(st: AppState, locked: Boolean) {
     var prog by remember { mutableIntStateOf(-2) }
     val cur = Updater.currentVersion(ctx)
     val u = st.update
-    KV(listOf("Versão instalada" to cur, "Última publicada" to (u?.remote?.ifEmpty { "—" } ?: "—"), "Origem" to "GitHub · sergiobarbozajr/lumestartv"))
+    KV(listOf("Versão instalada" to cur, "Última publicada" to (u?.remote?.ifEmpty { "—" } ?: "—")))   // origem oculta de propósito
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Btn("Procurar atualização", locked = locked, primary = true) {
-            status = "Procurando no GitHub…"
+            status = "Procurando…"
             Updater.check(ctx) { r ->
                 st.update = r
+                if (r.status == "new" && r.apkUrl != null && !BuildConfig.TESTE) st.updAsk = true
                 status = when (r.status) {
                     "new" -> "Nova versão ${r.remote} disponível."
                     "same" -> "Você já tem a versão mais recente."
                     "none" -> "Ainda não há versão publicada."
-                    else -> "Não consegui falar com o GitHub. Confira a internet e tente de novo."
+                    else -> "Não consegui procurar agora. Confira a internet e tente de novo."
                 }
             }
         }
@@ -829,9 +830,9 @@ fun KVPequeno(rows: List<Pair<String, String>>) {
 }
 
 // ---------------- sair e avisos ----------------
-/** Balão de atualização: atalho para baixar e instalar sem passar por Configurações. */
+/** Atualização obrigatória: aparece quando sai versão nova e só fecha atualizando (voltar oferece sair do app). */
 @Composable
-private fun UpdateDialog(st: AppState) {
+fun UpdateDialog(st: AppState) {
     val ctx = LocalContext.current
     val u = st.update ?: return
     val agora = remember { FocusRequester() }
@@ -845,7 +846,7 @@ private fun UpdateDialog(st: AppState) {
         ) {
             T("ATUALIZAÇÃO", 11, C.a1, FontWeight.Bold)
             T("Nova versão ${u.remote} disponível", 22, C.fg, FontWeight.ExtraBold)
-            T("Você está na ${Updater.currentVersion(ctx)}. Suas listas e configurações continuam como estão.", 13, C.muted, lineHeight = 18)
+            T("Você está na ${Updater.currentVersion(ctx)}. Atualize para continuar usando o app e recebendo as correções. Suas listas e configurações continuam como estão.", 13, C.muted, lineHeight = 18)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.focusRequester(agora)) {
                     Btn(if (prog in 0..99) "Baixando… $prog%" else "Atualizar agora", locked = false, primary = true) {
@@ -858,7 +859,6 @@ private fun UpdateDialog(st: AppState) {
                         }
                     }
                 }
-                Btn("Depois", locked = false) { st.updAsk = false; st.refocus++ }
             }
             if (status.isNotEmpty()) T(status, 13, if (status.startsWith("Download")) C.ok else C.warn, FontWeight.SemiBold)
             if (!Updater.canInstall(ctx)) T("Na primeira atualização a TV pede para liberar \"instalar apps desconhecidos\" para o LumeStarTV. Libere e volte aqui.", 12, C.warn, lineHeight = 17)

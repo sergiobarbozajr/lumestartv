@@ -495,10 +495,11 @@ fun ConfigBloqueada(st: AppState, locked: Boolean) {
         T("As configurações, os ajustes e a sincronização da sua conta IPTV e das suas listas ficam liberados com a assinatura ativa. Sem ela, o app usa só as listas de fábrica; ao renovar, tudo volta.", 13, C.muted, lineHeight = 19, modifier = Modifier.width(620.dp))
         MinhaConta(st, locked)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Btn(if (Conta.logado) "Entrar com outra conta" else "Entrar ou criar cadastro", locked = locked, primary = true) { LoginRascunho.etapa = "inicio"; st.loginAsk = true }
+            // sem conta, o "Entrar ou criar cadastro" já está no bloco de cima (MinhaConta): aqui só aparece para trocar de conta
+            if (Conta.logado) Btn("Entrar com outra conta", locked = locked, primary = true) { LoginRascunho.etapa = "inicio"; st.loginAsk = true }
             Btn("Procurar atualização do app", locked = locked) {
                 status = "Procurando…"
-                Updater.check(ctx) { r -> st.update = r; status = if (r.status == "new") "" else if (r.status == "same") "Você já tem a versão mais recente." else "Não consegui procurar agora."; if (r.status == "new" && r.apkUrl != null) st.updAsk = true }
+                Updater.check(ctx) { r -> st.update = r; status = if (r.status == "new") "" else if (r.status == "same") "Você já tem a versão mais recente." else "Não consegui procurar agora."; if (r.status == "new" && r.apkUrl != null && !BuildConfig.TESTE) st.updAsk = true }
             }
         }
         if (status.isNotEmpty()) T(status, 13, C.muted)

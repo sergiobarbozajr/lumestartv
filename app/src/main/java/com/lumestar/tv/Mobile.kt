@@ -143,7 +143,7 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
         args.page?.let { p -> if (MTABS.any { it.first == p }) tab = p else stack.add(p) }
         args.url?.let { u -> st.play(PlayReq("teste:" + u.hashCode(), "Teste de reprodução", u, !u.contains(".mp4"), 0L, "Teste")) }
         NewsState.load(); Catalog.refresh(ctx)
-        Updater.check(ctx) { r -> st.update = r; if (r.status == "new") st.say("Nova versão ${r.remote}: Mais › Configurações › Atualização do app") }
+        Updater.check(ctx) { r -> st.update = r; if (r.status == "new" && r.apkUrl != null && !BuildConfig.TESTE) st.updAsk = true }
     }
     // vídeo: tela deitada e sem barras; fora dele: em pé com barras
     val playing = st.player != null
@@ -195,6 +195,7 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
     st.streamApp?.let { DesignScale { StreamingEscolha(st, it) } }
     LaunchedEffect(Unit) { if (!BuildConfig.TESTE && !Conta.logado && !Conta.convidado) st.loginAsk = true }
     if (st.loginAsk && st.kb == null) DesignScale { LoginDialog(st) }
+    if (st.updAsk && !st.loginAsk && st.kb == null && st.player == null) DesignScale { UpdateDialog(st) }
     st.newsOpen?.let { n -> MNews(st, n) }
     st.kb?.let { MKeyboard(st, it) }
     MToast(st)
@@ -202,6 +203,7 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
         when {
             st.kb != null -> st.kb = null
             st.loginAsk -> if (LoginRascunho.etapa == "entrar" || LoginRascunho.etapa == "cadastro") { LoginRascunho.msg = ""; LoginRascunho.etapa = "inicio" } else { if (!Conta.convidado && !Conta.logado) Conta.escolherConvidado(); LoginRascunho.etapa = "inicio"; st.loginAsk = false }
+            st.updAsk && st.player == null -> finish()   // atualização obrigatória: voltar sai do app
             st.detail != null -> st.detail = null
             st.versoes != null -> st.versoes = null
             st.streamApp != null -> st.streamApp = null
