@@ -460,7 +460,9 @@ private fun NavItem(st: AppState, n: Nav, idx: Int, center: Offset, locked: Bool
             .background(if (focused) Brush.horizontalGradient(listOf(C.a1, C.a2)) else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)))
             .focusRequester(req)
             .focusProperties { canFocus = !locked }
-            .onFocusChanged { val f = it.isFocused; if (f && !focused) { Sfx.tick(); android.util.Log.i("LumeStar", "foco: menu ${n.id}") }; focused = f }
+            .onFocusChanged { val f = it.isFocused; if (f && !focused) { Sfx.tick(); android.util.Log.i("LumeStar", "foco: menu ${n.id}") }
+                if (!f && focused) android.util.Log.i("LumeStar", "foco: saiu do menu (${n.id})")   // diagnóstico: o foco foi para outro lugar
+                focused = f }
             .clickable(remember { MutableInteractionSource() }, null) {
                 Sfx.ok()
                 // aba principal: OK (como a seta para a direita) entra no lugar escolhido; voltar traz de novo para este item
