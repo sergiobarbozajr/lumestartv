@@ -179,21 +179,20 @@ object Space {
     private val POS = FloatArray(37) { it / 36f }
 
     /**
-     * Cor do disco pela temperatura, como num buraco negro de verdade: branco quente por dentro, dourado,
-     * laranja e vermelho escuro por fora. [d] é o Doppler: > 1 vem na nossa direção (mais claro e azulado),
-     * < 1 se afasta (mais escuro e avermelhado).
+     * Cor do disco: branco por dentro, lilás claro, lilás e violeta escuro por fora (luz lilás puxada pro branco).
+     * [d] é o Doppler: > 1 vem na nossa direção (mais branco), < 1 se afasta (mais violeta e escuro).
      */
     private fun corDisco(f: Float, a: Float, d: Float = 1f): Int {
         var r: Float; var g: Float; var b: Float
         when {
-            f < .18f -> { val k = f / .18f; r = 1f; g = 1f - .08f * k; b = .96f - .30f * k }          // branco → creme
-            f < .45f -> { val k = (f - .18f) / .27f; r = 1f; g = .92f - .22f * k; b = .66f - .40f * k } // dourado
-            f < .75f -> { val k = (f - .45f) / .30f; r = 1f - .10f * k; g = .70f - .30f * k; b = .26f - .12f * k } // laranja
-            else -> { val k = (f - .75f) / .25f; r = .90f - .35f * k; g = .40f - .25f * k; b = .14f - .06f * k }    // vermelho
+            f < .20f -> { val k = f / .20f; r = 1f - .04f * k; g = 1f - .08f * k; b = 1f }                       // branco
+            f < .48f -> { val k = (f - .20f) / .28f; r = .96f - .12f * k; g = .92f - .18f * k; b = 1f }           // lilás claro
+            f < .78f -> { val k = (f - .48f) / .30f; r = .84f - .20f * k; g = .74f - .26f * k; b = 1f - .04f * k } // lilás
+            else -> { val k = (f - .78f) / .22f; r = .64f - .22f * k; g = .48f - .22f * k; b = .96f - .30f * k }   // violeta
         }
         val x = ((d - 1f) / .9f).coerceIn(-1f, 1f)
-        if (x > 0) { r += (1f - r) * .35f * x; g += (1f - g) * .45f * x; b += (1f - b) * .7f * x }   // chegando: azulado/branco
-        else { val y = -x; g *= 1f - .35f * y; b *= 1f - .55f * y }                                  // indo: avermelhado
+        if (x > 0) { r += (1f - r) * .55f * x; g += (1f - g) * .6f * x; b += (1f - b) * .5f * x }   // chegando: mais branco
+        else { val y = -x; r *= 1f - .30f * y; g *= 1f - .45f * y; b *= 1f - .10f * y }             // indo: violeta mais escuro
         return argb(a.coerceIn(0f, 1f), r.coerceIn(0f, 1f), g.coerceIn(0f, 1f), b.coerceIn(0f, 1f))
     }
 
@@ -232,15 +231,15 @@ object Space {
         if (R <= 0.5f) return
         val ys = .14f
         // brilho quente em volta (luz espalhada pelo gás)
-        radial(c, cx, cy, R * 4.2f, intArrayOf(argb(.30f, 1f, .62f, .25f), argb(.12f, .85f, .35f, .12f), argb(0f, .4f, .12f, .05f)), floatArrayOf(0f, .35f, 1f), true)
+        radial(c, cx, cy, R * 4.2f, intArrayOf(argb(.32f, .86f, .80f, 1f), argb(.13f, .62f, .48f, .95f), argb(0f, .25f, .15f, .5f)), floatArrayOf(0f, .35f, 1f), true)
         aneis(c, cx, cy, R, t, spin, ys, 1.5f, 4.6f, 34, 180f, 180f, .28f, .75f)     // disco de trás
         aneis(c, cx, cy, R, t, spin, .88f, 1.05f, 2.05f, 24, 180f, 180f, .95f, .7f)  // disco curvado por cima (lente gravitacional)
         aneis(c, cx, cy, R, t, spin, .93f, 1.03f, 1.45f, 11, 0f, 180f, .55f, .7f)    // imagem de baixo
         stroke.xfermode = add
         // anel de fótons: luz que deu uma volta no buraco (fino e muito claro) + um segundo anel mais fraco
-        stroke.strokeWidth = 7 * s; stroke.color = argb(.30f, 1f, .78f, .45f); c.drawCircle(cx, cy, R * 1.025f, stroke)
-        stroke.strokeWidth = 1.4f * s; stroke.color = argb(.98f, 1f, .97f, .9f); c.drawCircle(cx, cy, R * 1.025f, stroke)
-        stroke.strokeWidth = .8f * s; stroke.color = argb(.45f, 1f, .9f, .75f); c.drawCircle(cx, cy, R * 1.06f, stroke)
+        stroke.strokeWidth = 7 * s; stroke.color = argb(.32f, .85f, .76f, 1f); c.drawCircle(cx, cy, R * 1.025f, stroke)
+        stroke.strokeWidth = 1.4f * s; stroke.color = argb(.98f, .98f, .97f, 1f); c.drawCircle(cx, cy, R * 1.025f, stroke)
+        stroke.strokeWidth = .8f * s; stroke.color = argb(.45f, .9f, .85f, 1f); c.drawCircle(cx, cy, R * 1.06f, stroke)
         stroke.xfermode = null
         // sombra: um pouco maior que o horizonte, com a borda suave
         radial(c, cx, cy, R * 1.03f, intArrayOf(0xFF000000.toInt(), 0xFF000000.toInt(), 0x00000000), floatArrayOf(0f, .93f, 1f))
