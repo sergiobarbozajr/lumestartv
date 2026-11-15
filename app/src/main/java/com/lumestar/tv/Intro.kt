@@ -201,7 +201,7 @@ object Space {
      * [de, de+varre] graus. O lado esquerdo é mais claro (o disco vem na nossa direção), como no 3D.
      */
     private fun aneis(c: Canvas, cx: Float, cy: Float, R: Float, t: Float, spin: Float, ys: Float, r0: Float, r1: Float, n: Int, de: Float, varre: Float, forca: Float, dop: Float) {
-        val w = (r1 - r0) / n * R * 2.4f
+        val w = (r1 - r0) / n * R * 3.2f   // sobreposição larga: sem degraus entre anéis
         c.save(); c.translate(cx, cy); c.scale(1f, ys)
         stroke.strokeCap = Paint.Cap.BUTT; stroke.strokeWidth = w; stroke.xfermode = add
         for (i in 0 until n) {
@@ -211,8 +211,8 @@ object Space {
             for (k in 0..36) {
                 val m = (2 * PI * k / 36).toFloat()
                 val d = 1 + dop * -cos(m)
-                // turbulência em três escalas (filamentos do plasma girando em velocidades diferentes)
-                val ruido = .30f + .70f * (.5f + .5f * sin(3 * (m - fase) + i * 2.1f)) * (.6f + .4f * sin(7 * (m - fase * 1.3f) + i * 5.3f)) * (.8f + .2f * sin(17 * (m - fase * 1.7f) + i * 3.7f))
+                // turbulência suave: muda devagar entre anéis vizinhos (sem faixas) e com pouco contraste, como gás
+                val ruido = .62f + .38f * (.5f + .5f * sin(2 * (m - fase) + f * 3.1f)) * (.75f + .25f * sin(5 * (m - fase * 1.3f) + f * 5.7f))
                 CORES[k] = corDisco(f, base * d * d * ruido, d)   // brilho cresce com o quadrado do Doppler
             }
             stroke.shader = android.graphics.SweepGradient(0f, 0f, CORES, POS)
@@ -232,9 +232,9 @@ object Space {
         val ys = .14f
         // brilho quente em volta (luz espalhada pelo gás)
         radial(c, cx, cy, R * 4.2f, intArrayOf(argb(.32f, .86f, .80f, 1f), argb(.13f, .62f, .48f, .95f), argb(0f, .25f, .15f, .5f)), floatArrayOf(0f, .35f, 1f), true)
-        aneis(c, cx, cy, R, t, spin, ys, 1.5f, 4.6f, 34, 180f, 180f, .28f, .75f)     // disco de trás
-        aneis(c, cx, cy, R, t, spin, .88f, 1.05f, 2.05f, 24, 180f, 180f, .95f, .7f)  // disco curvado por cima (lente gravitacional)
-        aneis(c, cx, cy, R, t, spin, .93f, 1.03f, 1.45f, 11, 0f, 180f, .55f, .7f)    // imagem de baixo
+        aneis(c, cx, cy, R, t, spin, ys, 1.5f, 4.6f, 56, 180f, 180f, .17f, .75f)     // disco de trás
+        aneis(c, cx, cy, R, t, spin, .88f, 1.05f, 2.05f, 40, 180f, 180f, .58f, .7f)  // disco curvado por cima (lente gravitacional)
+        aneis(c, cx, cy, R, t, spin, .93f, 1.03f, 1.45f, 18, 0f, 180f, .34f, .7f)    // imagem de baixo
         stroke.xfermode = add
         // anel de fótons: luz que deu uma volta no buraco (fino e muito claro) + um segundo anel mais fraco
         stroke.strokeWidth = 7 * s; stroke.color = argb(.32f, .85f, .76f, 1f); c.drawCircle(cx, cy, R * 1.025f, stroke)
@@ -243,7 +243,7 @@ object Space {
         stroke.xfermode = null
         // sombra: um pouco maior que o horizonte, com a borda suave
         radial(c, cx, cy, R * 1.03f, intArrayOf(0xFF000000.toInt(), 0xFF000000.toInt(), 0x00000000), floatArrayOf(0f, .93f, 1f))
-        aneis(c, cx, cy, R, t, spin, ys, 1.5f, 4.6f, 34, 0f, 180f, .42f, .75f)       // disco da frente
+        aneis(c, cx, cy, R, t, spin, ys, 1.5f, 4.6f, 56, 0f, 180f, .26f, .75f)       // disco da frente
     }
 
     /** Filamento de plasma ondulado entre dois pontos (vem do próprio objeto, não do céu). */

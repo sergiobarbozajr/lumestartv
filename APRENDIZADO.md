@@ -61,6 +61,7 @@ Como investigar um fechamento:
 | 49 | Contas IPTV, Listas e formatos (e outros painéis) não rolavam com o controle | Rolagem só acompanhava itens focáveis; o cartão grande da conta comia a altura | Seta para baixo/cima rola o painel quando não há mais item focável; código de acesso e Status serv fixos e compactos à direita do título; "Minha conta" virou item próprio | 0.12.1 |
 | 50 | Buraco negro da abertura pouco realista | Disco em tons frios e sem efeitos de gravidade | Cor por temperatura (branco quente → dourado → laranja → vermelho), Doppler (lado que vem mais claro e azulado), anel de fótons duplo, sombra suave e estrelas desviadas pela lente gravitacional | 0.12.1 |
 | 51 | Luz do buraco negro em tons quentes não combinava com o app | Paleta de temperatura (dourado/laranja) | Luz lilás puxada pro branco: branco por dentro, lilás claro, lilás e violeta por fora; o lado que vem fica mais branco, o que vai, violeta mais escuro | 0.12.1 |
+| 52 | Luz do disco com cara de geometria (faixas e gomos) | Poucos anéis estreitos e turbulência que mudava de um anel para o outro | Mais anéis, largos e sobrepostos, com turbulência suave que varia devagar entre anéis vizinhos e menos contraste: o disco vira uma superfície contínua, como gás. No simulador: degradê circular e um desfoque só por camada | 0.12.1 |
 
 Lições gerais:
 - Testar sempre no aparelho mais fraco do público (o tank), não só no emulador (API 30).
