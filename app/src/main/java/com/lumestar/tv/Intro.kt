@@ -543,12 +543,12 @@ private fun drawName(c: Canvas, plan: IntroPlan, p: Paint, t: Float, s: Float, c
         }
     } else {
         // moldura ofuscada atrás do nome: a mesma luz do buraco negro contornando as letras (sem reflexo no chão)
-        Space.radial(c, cx, base - alt * .3f, ww * .62f, intArrayOf(rgba(0xC8B4FF, .20f * alfa), rgba(0x8C78FF, .10f * alfa), 0), floatArrayOf(0f, .45f, 1f), true)
+        Space.radial(c, cx, base - alt * .3f, ww * .62f, intArrayOf(rgba(0xC8B4FF, .32f * alfa), rgba(0x8C78FF, .16f * alfa), 0), floatArrayOf(0f, .45f, 1f), true)
         p.style = Paint.Style.STROKE; p.strokeJoin = Paint.Join.ROUND
         p.xfermode = Space.add
-        p.strokeWidth = 26f * s; p.color = rgba(0x7E6CFF, .10f * alfa); c.drawText(word, x0, base, p)
-        p.strokeWidth = 14f * s; p.color = rgba(0xA894FF, .16f * alfa); c.drawText(word, x0, base, p)
-        p.strokeWidth = 6f * s; p.color = rgba(0xE4DAFF, .22f * alfa)
+        p.strokeWidth = 26f * s; p.color = rgba(0x7E6CFF, .16f * alfa); c.drawText(word, x0, base, p)
+        p.strokeWidth = 14f * s; p.color = rgba(0xA894FF, .24f * alfa); c.drawText(word, x0, base, p)
+        p.strokeWidth = 6f * s; p.color = rgba(0xE4DAFF, .32f * alfa)
         p.setShadowLayer(min(25f, 22f * s), 0f, 0f, rgba(0xB9A6FF, .9f * alfa)); c.drawText(word, x0, base, p); p.clearShadowLayer()
         p.xfermode = null; p.style = Paint.Style.FILL
         // profundidade: cópias escuras deslocadas, da mais funda para a mais perto
