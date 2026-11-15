@@ -349,15 +349,20 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
     }
     if (compact) {
         Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { quick.forEach { (q, run) -> Btn(q, locked = locked) { run() } } }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AvatarIA(84.dp, msgs.count { !it.me })
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { quick.forEach { (q, run) -> Btn(q, locked = locked) { run() } } }
+            }
             chat(Modifier.weight(1f).fillMaxWidth())
         }
         return
     }
     Row(Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 56.dp, bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         Column(Modifier.width(280.dp).verticalScroll(rememberScrollState()).focusGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            T("Assistente", 30, C.fg, FontWeight.ExtraBold)
-            T("Diagnóstico e ajuda feitos aqui no aparelho.", 12, C.muted)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AvatarIA(132.dp, msgs.count { !it.me })
+                Column { T("Assistente", 26, C.fg, FontWeight.ExtraBold); T("Diagnóstico e ajuda feitos aqui no aparelho.", 12, C.muted, lineHeight = 16) }
+            }
             Spacer(Modifier.height(4.dp))
             quick.forEach { (q, run) -> Btn(q, locked = locked) { run() } }
         }

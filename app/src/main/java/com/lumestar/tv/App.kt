@@ -190,6 +190,10 @@ class AppState(val prefs: Prefs) {
     var streamApp: TvApp? by mutableStateOf(null)
     /** tela de entrar (usuário e senha) */
     var loginAsk by mutableStateOf(false)
+    /** título em foco que vira o fundo da página (biblioteca estilo PS5) */
+    var fundoPedido by mutableStateOf<Item?>(null)
+    var fundo by mutableStateOf<Item?>(null)
+    fun mostrarFundo(i: Item) { fundoPedido = i }
     var catalogo: String? by mutableStateOf(null)
     fun say(msg: String) { toast = msg; toastId++ }
 
@@ -480,8 +484,10 @@ private fun Page(st: AppState, locked: Boolean) {
                 "assistente" -> AssistantPage(st, locked)
                 "filmes", "series", "novelas", "infantil", "documentarios", "esportes", "noticias" -> {
                     var servico by remember(n.id) { mutableStateOf("") }
-                    TabPage(st, n.id, n.label, n.desc, locked, rowsKey = servico + if (servico.isEmpty()) "" else "|" + Tmdb.rev / 20, rowsOf = { Catalogos.rows(n.id, servico) },
-                        top = { FiltroCatalogo(n.id, servico, locked) { servico = it } })
+                    // catálogo escolhido: tudo dele num bloco só; o TMDB completa aos poucos sem trocar a fileira (o foco não sai do lugar)
+                    TabPage(st, n.id, n.label, n.desc, locked, rowsKey = servico, refresh = if (servico.isEmpty()) 0 else Tmdb.rev / 20,
+                        rowsOf = { if (servico.isEmpty()) Catalog.rows(n.id) else Catalogos.bloco(n.id, servico) },
+                        top = { FitaCatalogo(st, n.id, servico, locked) { servico = it } })
                 }
                 else -> Column(Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 56.dp)) {
                     T(n.label, 28, C.fg, FontWeight.ExtraBold)
