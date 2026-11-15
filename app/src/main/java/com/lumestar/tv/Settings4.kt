@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -165,7 +166,7 @@ fun AiAudioPanel(st: AppState, locked: Boolean) {
 // ---------------- Tema ----------------
 @Composable
 fun ThemePanel(st: AppState, locked: Boolean) {
-    T("Muda as cores do app inteiro na hora. Os temas com foto (como no AstroLume TV) colocam a imagem por trás das telas.", 13, C.muted, lineHeight = 19)
+    T("Muda as cores do app inteiro na hora. Cosmos é o padrão, sem imagem. Os outros põem um cenário por trás das telas, com profundidade; os de personagem trazem o personagem à direita.", 13, C.muted, lineHeight = 19)
     CustomTheme.rev.let { }
     THEMES.entries.chunked(4).forEach { row ->
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -174,6 +175,7 @@ fun ThemePanel(st: AppState, locked: Boolean) {
                     Box(Modifier.width(132.dp).height(72.dp).clip(RoundedCornerShape(10.dp)).background(Brush.linearGradient(listOf(p.bg, p.panel2, p.a1, p.a2)))
                         .border(if (C.pal === p) 2.dp else 1.dp, if (C.pal === p) p.a1 else C.line, RoundedCornerShape(10.dp))) {
                         if (p.img != 0) androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(p.img), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                        if (p.figura != 0) androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(p.figura), null, Modifier.fillMaxHeight().align(Alignment.BottomEnd).padding(end = 6.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
                         if (p.custom) CustomTheme.bmp?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
                     }
                     Btn(p.name, on = C.pal === p, locked = locked) { C.pal = p; st.prefs.theme = id }

@@ -272,6 +272,7 @@ sleep 1; shot "tema_galaxia_config"
 abre --es abrir "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_1MB.mp4"
 sleep 7; key KEYCODE_DPAD_CENTER 1; shot "filme_ia_cena"
 adb logcat -d | grep -iE "VideoFrameProcessingException|AiSharpen|GlUtil" | tail -5 > teste/ia_cena.txt
+for t in samurai doutor elfa goblin cogumelo; do abre --es tema $t --es pagina filmes; sleep 3; shot "tema_${t}_filmes"; done
 abre --es tema cosmos --es pagina inicio
 
 # ---- versão de celular (toque) ----

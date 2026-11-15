@@ -542,7 +542,7 @@ private val CFG = listOf(
     Cfg("video", "Qualidade de vídeo", 1, "Baixa 480p, Média 720p, Alta 1080p ou Ultra 2160p, com a IA segurando a imagem quando a internet oscila."),
     Cfg("ai", "IA de imagem", 1, "Desligada, Automática ou Manual (baixa, média, alta, ultra), dividindo o trabalho entre GPU e CPU."),
     Cfg("audio", "IA de áudio", 1, "Automático, Diálogos nítidos, Cinema e Modo noturno, como no AstroLume."),
-    Cfg("tema", "Tema do app", 1, "Cosmos, Aurora, Nebulosa e Solar."),
+    Cfg("tema", "Tema do app", 1, "Cosmos (padrão) e temas com personagem e cenário."),
     Cfg("clima", "Clima e cidade", 1, "Cidade e clima no topo da tela, ao lado do relógio."),
     Cfg("som", "Som do aplicativo", 1, ""),
     Cfg("offline", "Canais fora do ar", 1, "Marca ou esconde os canais sem sinal."),

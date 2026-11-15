@@ -51,6 +51,7 @@ Como investigar um fechamento:
 | 39 | Cartões sem destaque ao navegar; filtro de catálogo em blocos separados | — | Biblioteca estilo PS5: cartão em foco cresce antes do OK, vizinhos se afastam com mola (onda), fundo da página com a imagem do título em foco em camada separada (efeito 3D; desligado no modo leve). Fita de catálogos como filme antigo (furos, cartela de cada serviço, títulos em sépia que ganham cor no foco) e catálogo escolhido num bloco só | 0.12.0 |
 | 40 | Assistente IA sem rosto | — | Personagem do usuário em 5 partes (fechados, abertos, piscando, sorriso, gargalhada) em sequência: acorda, pisca, dá piscadela, sorri a cada resposta e gargalha de vez em quando | 0.12.0 |
 | 41 | Página do assistente sem identidade visual | — | Cenário futurista do usuário como fundo (corte 16:9, véu escuro só onde fica a conversa) e a personagem maior sobre uma luz de chão; conversa semitransparente | 0.12.0 |
+| 42 | Temas só de cor, sem personagem nem profundidade | Aurora, Nebulosa e Solar eram só paletas; fotos paradas | Fica só o Cosmos nativo; entram Samurai do Deserto, Doutor da Peste (recortados do fundo liso, em camada própria à direita), Elfa, Goblin e Cogumelo (com a própria cena). Fundo com profundidade: cenário e personagem derivam em sentidos opostos, partículas de luz na frente; animação lida só no desenho (não recompõe a tela) e parada no modo leve | 0.12.0 |
 
 Lições gerais:
 - Testar sempre no aparelho mais fraco do público (o tank), não só no emulador (API 30).
