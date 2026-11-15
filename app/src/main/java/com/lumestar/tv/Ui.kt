@@ -116,6 +116,7 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
         Modifier.width(w).focusRequester(meuFoco)
             .graphicsLayer { scaleX = escala; scaleY = escala; translationY = subida * density; transformOrigin = TransformOrigin(.5f, .5f) }
             .focusProperties { canFocus = !locked }
+            .then(lembrarLugar(null, meuFoco))
             .onFocusChanged { x -> val n = x.isFocused; if (n && !f) { Sfx.tick(); st.mostrarFundo(it); android.util.Log.i("LumeStar", "foco: cartão") }; if (n != f) aoFocar(n); f = n }
             .clickable(remember { MutableInteractionSource() }, null) {
                 val now = SystemClock.uptimeMillis()
@@ -332,8 +333,9 @@ fun NewsCard(st: AppState, n: News, locked: Boolean) {
 @Composable
 fun Chip(label: String, on: Boolean, locked: Boolean, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
+    val lugar = lembrarLugar("chip $label")
     Box(
-        Modifier.graphicsLayer { val s = if (f) 1.06f else 1f; scaleX = s; scaleY = s }
+        lugar.then(Modifier.graphicsLayer { val s = if (f) 1.06f else 1f; scaleX = s; scaleY = s })
             .clip(RoundedCornerShape(30.dp))
             .background(if (f) C.fg else if (on) C.a1.copy(alpha = .16f) else Color.Transparent)
             .border(1.dp, if (f) C.fg else if (on) C.a1 else C.line, RoundedCornerShape(30.dp))

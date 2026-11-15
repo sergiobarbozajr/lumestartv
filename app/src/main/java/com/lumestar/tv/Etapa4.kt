@@ -286,6 +286,15 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
     fun bot(t: String, a: List<Pair<String, () -> Unit>> = emptyList(), humor: Int = HUMOR_NEUTRO) = msgs.add(Msg(false, t, a, humor))
 
     val quick: List<Pair<String, () -> Unit>> = listOf(
+        "Limpar o cache do app" to {
+            me("Limpar o cache do app"); bot("Limpando imagens e arquivos temporários…", humor = HUMOR_PENSANDO)
+            Thread {
+                val mb = limparCache(ctx)
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    bot("Pronto: liberei %.1f MB. Capas e imagens voltam a ser baixadas aos poucos; suas listas, favoritos e configurações continuam iguais.".format(mb), humor = HUMOR_OK)
+                }
+            }.start()
+        },
         "Por que o canal está travando?" to {
             me("Por que o canal está travando?"); bot("Verificando a conexão e o último vídeo…", humor = HUMOR_PENSANDO)
             val info = netInfo(ctx).toMap()
