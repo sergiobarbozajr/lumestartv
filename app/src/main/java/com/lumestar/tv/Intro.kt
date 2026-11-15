@@ -174,9 +174,6 @@ object Space {
         c.restore()
     }
 
-    private val oval = android.graphics.RectF()
-    private val CORES = IntArray(37)
-    private val POS = FloatArray(37) { it / 36f }
 
     /**
      * Cor do disco: branco por dentro, lilás claro, lilás e violeta escuro por fora (luz lilás puxada pro branco).
@@ -196,54 +193,98 @@ object Space {
         return argb(a.coerceIn(0f, 1f), r.coerceIn(0f, 1f), g.coerceIn(0f, 1f), b.coerceIn(0f, 1f))
     }
 
+    // ---------- disco de acreção em textura: gerado uma vez, depois só gira (leve até no Fire TV) ----------
+    @Volatile private var texDisco: android.graphics.Bitmap? = null
+    @Volatile private var texLente: android.graphics.Bitmap? = null
+    @Volatile private var texDoppler: android.graphics.Bitmap? = null
+    private val pTex = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+    private val rTex = android.graphics.RectF()
+    private const val RIN_DISCO = 1.25f / 4.6f   // borda interna perto da sombra (sem faixa preta entre o disco e a esfera)
+
+    /** Gera as texturas do disco (chamar fora da thread de desenho; ~0,1–0,3 s no aparelho mais fraco). */
+    fun prepararDisco() {
+        if (texDisco == null) texDisco = gerarDisco(512, RIN_DISCO)
+        if (texLente == null) texLente = gerarDisco(512, .5f)
+        if (texDoppler == null) texDoppler = gerarDoppler(256, RIN_DISCO)
+    }
+
     /**
-     * Anéis de faixas girando: elipses (achatadas por [ys]) de r0 a r1 (em unidades de R), só no arco
-     * [de, de+varre] graus. O lado esquerdo é mais claro (o disco vem na nossa direção), como no 3D.
+     * Disco visto de cima: branco por dentro, lilás e violeta por fora (as cores de sempre), com faixas em espiral
+     * logarítmica. Girando, a espiral parece escoar para dentro, como a boca de um furacão.
      */
-    private fun aneis(c: Canvas, cx: Float, cy: Float, R: Float, t: Float, spin: Float, ys: Float, r0: Float, r1: Float, n: Int, de: Float, varre: Float, forca: Float, dop: Float) {
-        val w = (r1 - r0) / n * R * 3.2f   // sobreposição larga: sem degraus entre anéis
-        c.save(); c.translate(cx, cy); c.scale(1f, ys)
-        stroke.strokeCap = Paint.Cap.BUTT; stroke.strokeWidth = w; stroke.xfermode = add
-        for (i in 0 until n) {
-            val f = i / (n - 1f); val rr = (r0 + (r1 - r0) * f) * R
-            val base = forca * (1 - f).pow(.9f)
-            val fase = t * spin * 1.6f / (rr / R).pow(1.5f)
-            for (k in 0..36) {
-                val m = (2 * PI * k / 36).toFloat()
-                val d = 1 + dop * -cos(m)
-                // turbulência suave: muda devagar entre anéis vizinhos (sem faixas) e com pouco contraste, como gás
-                val ruido = .62f + .38f * (.5f + .5f * sin(2 * (m - fase) + f * 3.1f)) * (.75f + .25f * sin(5 * (m - fase * 1.3f) + f * 5.7f))
-                CORES[k] = corDisco(f, base * d * d * ruido, d)   // brilho cresce com o quadrado do Doppler
-            }
-            stroke.shader = android.graphics.SweepGradient(0f, 0f, CORES, POS)
-            oval.set(-rr, -rr, rr, rr)
-            c.drawArc(oval, de, varre, false, stroke)
+    private fun gerarDisco(n: Int, rin: Float): android.graphics.Bitmap {
+        val px = IntArray(n * n)
+        for (j in 0 until n) for (i in 0 until n) {
+            val x = (i + .5f) / n * 2 - 1; val y = (j + .5f) / n * 2 - 1
+            val r = hypot(x, y)
+            if (r < rin || r >= 1f) continue
+            val f = (r - rin) / (1 - rin)
+            val phi = kotlin.math.atan2(y, x) + 2.6f * kotlin.math.ln(r)
+            val lr = kotlin.math.ln(r)
+            val tur = .5f + .5f * (.5f * sin(5 * phi + .7f) + .3f * sin(11 * phi + 21 * lr + 1.1f) + .2f * sin(23 * phi - 2.2f))
+            val a = (1 - f).pow(1.1f) * (.55f + .45f * tur) * min(1f, (r - rin) / .035f) * min(1f, (1 - r) / .25f).pow(1.5f)
+            px[j * n + i] = corDisco(f, a)
         }
-        stroke.shader = null; stroke.xfermode = null; stroke.strokeCap = Paint.Cap.ROUND
+        return android.graphics.Bitmap.createBitmap(px, n, n, android.graphics.Bitmap.Config.ARGB_8888)
+    }
+
+    /** Brilho extra do lado que vem na nossa direção (esquerda). Fica parado na tela enquanto o disco gira. */
+    private fun gerarDoppler(n: Int, rin: Float): android.graphics.Bitmap {
+        val px = IntArray(n * n)
+        for (j in 0 until n) for (i in 0 until n) {
+            val x = (i + .5f) / n * 2 - 1; val y = (j + .5f) / n * 2 - 1
+            val r = hypot(x, y)
+            if (r < rin || r >= 1f) continue
+            val f = (r - rin) / (1 - rin)
+            val g = max(0f, -x / r).pow(1.3f)
+            val a = (1 - f).pow(1.4f) * min(1f, (r - rin) / .03f) * min(1f, (1 - r) / .3f) * g
+            px[j * n + i] = argb(a, 1f, .97f, 1f)
+        }
+        return android.graphics.Bitmap.createBitmap(px, n, n, android.graphics.Bitmap.Config.ARGB_8888)
+    }
+
+    /** Uma camada do disco: textura de raio [ro] achatada por [ys], girada [graus], só na metade de cima ou de baixo. */
+    private fun camada(c: Canvas, b: android.graphics.Bitmap?, cx: Float, cy: Float, ro: Float, ys: Float, graus: Float, cima: Boolean, a: Float) {
+        if (b == null || a <= 0f) return
+        c.save()
+        if (cima) c.clipRect(cx - ro, cy - ro, cx + ro, cy) else c.clipRect(cx - ro, cy, cx + ro, cy + ro)
+        c.translate(cx, cy); c.scale(1f, ys); if (graus != 0f) c.rotate(graus)
+        rTex.set(-ro, -ro, ro, ro)
+        pTex.alpha = (a.coerceIn(0f, 1f) * 255).toInt(); pTex.xfermode = add
+        c.drawBitmap(b, null, rTex, pTex)
         c.restore()
     }
 
     /**
-     * Buraco negro no estilo da prévia 3D: disco achatado atrás, o mesmo disco curvado pela gravidade
-     * por cima e por baixo da esfera, anel de fótons, sombra e o disco da frente passando na frente.
+     * Buraco negro: sombra preta sem superfície, anel de fótons fino e nítido, halo ofuscado em volta,
+     * disco de acreção achatado girando de lado (o lado esquerdo vem na nossa direção e brilha mais)
+     * e a parte de trás do disco dobrada pela gravidade por cima e por baixo da sombra (lente gravitacional).
      */
     fun blackHole(c: Canvas, cx: Float, cy: Float, R: Float, t: Float, spin: Float, s: Float) {
         if (R <= 0.5f) return
         val ys = .14f
-        // brilho quente em volta (luz espalhada pelo gás)
+        val g = -(t * .9f * spin) * 57.29578f                 // giro do disco (graus); a lente gira mais rápido
+        val gl = g * 1.6f
+        // luz espalhada pelo gás e halo ofuscado colado na sombra
         radial(c, cx, cy, R * 4.2f, intArrayOf(argb(.32f, .86f, .80f, 1f), argb(.13f, .62f, .48f, .95f), argb(0f, .25f, .15f, .5f)), floatArrayOf(0f, .35f, 1f), true)
-        aneis(c, cx, cy, R, t, spin, ys, 1.5f, 4.6f, 56, 180f, 180f, .17f, .75f)     // disco de trás
-        aneis(c, cx, cy, R, t, spin, .88f, 1.05f, 2.05f, 40, 180f, 180f, .58f, .7f)  // disco curvado por cima (lente gravitacional)
-        aneis(c, cx, cy, R, t, spin, .93f, 1.03f, 1.45f, 18, 0f, 180f, .34f, .7f)    // imagem de baixo
+        radial(c, cx, cy, R * 1.9f, intArrayOf(0, 0, argb(.55f, .80f, .70f, 1f), argb(.25f, .62f, .50f, 1f), argb(0f, .3f, .2f, .6f)), floatArrayOf(0f, .5f, .545f, .62f, 1f), true)
+        // disco de trás e as imagens dobradas pela gravidade
+        camada(c, texDisco, cx, cy, R * 4.6f, ys, g, true, .72f)
+        camada(c, texDoppler, cx, cy, R * 4.6f, ys, 0f, true, .6f)
+        camada(c, texLente, cx, cy, R * 2.05f, .88f, gl, true, 1f)
+        camada(c, texLente, cx, cy, R * 2.05f, .88f, gl, true, .6f)
+        camada(c, texLente, cx, cy, R * 1.45f, .93f, gl, false, 1f)
         stroke.xfermode = add
-        // anel de fótons: luz que deu uma volta no buraco (fino e muito claro) + um segundo anel mais fraco
+        // anel de fótons: luz que deu voltas no buraco (fino e muito claro) + um segundo anel mais fraco
         stroke.strokeWidth = 7 * s; stroke.color = argb(.32f, .85f, .76f, 1f); c.drawCircle(cx, cy, R * 1.025f, stroke)
-        stroke.strokeWidth = 1.4f * s; stroke.color = argb(.98f, .98f, .97f, 1f); c.drawCircle(cx, cy, R * 1.025f, stroke)
-        stroke.strokeWidth = .8f * s; stroke.color = argb(.45f, .9f, .85f, 1f); c.drawCircle(cx, cy, R * 1.06f, stroke)
+        stroke.strokeWidth = 1.6f * s; stroke.color = argb(.98f, .98f, .97f, 1f); c.drawCircle(cx, cy, R * 1.025f, stroke)
+        stroke.strokeWidth = 1f * s; stroke.color = argb(.45f, .9f, .85f, 1f); c.drawCircle(cx, cy, R * 1.06f, stroke)
         stroke.xfermode = null
         // sombra: um pouco maior que o horizonte, com a borda suave
         radial(c, cx, cy, R * 1.03f, intArrayOf(0xFF000000.toInt(), 0xFF000000.toInt(), 0x00000000), floatArrayOf(0f, .93f, 1f))
-        aneis(c, cx, cy, R, t, spin, ys, 1.5f, 4.6f, 56, 0f, 180f, .26f, .75f)       // disco da frente
+        // disco da frente passando na frente da sombra
+        camada(c, texDisco, cx, cy, R * 4.6f, ys, g, false, .72f)
+        camada(c, texDoppler, cx, cy, R * 4.6f, ys, 0f, false, .6f)
     }
 
     /** Filamento de plasma ondulado entre dois pontos (vem do próprio objeto, não do céu). */
@@ -304,6 +345,7 @@ fun IntroScreen(soundOn: Boolean, onDone: () -> Unit) {
     val typeface = remember { ResourcesCompat.getFont(ctx, R.font.nanum_brush) ?: Typeface.SERIF }
     val text = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { this.typeface = typeface } }
 
+    LaunchedEffect(Unit) { withContext(Dispatchers.Default) { Space.prepararDisco() } }
     LaunchedEffect(Unit) {
         // a imagem começa na hora; o som entra assim que estiver pronto, já no ponto certo
         var playing = !soundOn
@@ -485,7 +527,7 @@ private fun drawName(c: Canvas, plan: IntroPlan, p: Paint, t: Float, s: Float, c
         p.xfermode = null
     }
     // 3) letras 3D com pintura metálica (como verniz de carro): degradê de cromo com "horizonte" escuro no meio,
-    //    profundidade para baixo/direita, faixa de brilho que passa e reflexo embaixo, como num piso espelhado
+    //    profundidade para baixo/direita, faixa de brilho que passa e moldura de luz ofuscada em volta
     val metal = LinearGradient(0f, topo, 0f, topo + alt,
         intArrayOf(0xFFF6F2FF.toInt(), 0xFFC9B8FF.toInt(), 0xFF6B5BE2.toInt(), 0xFF2B2777.toInt(), 0xFF7F9DFF.toInt(), 0xFFD8E6FF.toInt(), 0xFF8E7DF0.toInt()),
         floatArrayOf(0f, .2f, .44f, .52f, .6f, .84f, 1f), Shader.TileMode.CLAMP)
@@ -500,6 +542,15 @@ private fun drawName(c: Canvas, plan: IntroPlan, p: Paint, t: Float, s: Float, c
             c.restore()
         }
     } else {
+        // moldura ofuscada atrás do nome: a mesma luz do buraco negro contornando as letras (sem reflexo no chão)
+        Space.radial(c, cx, base - alt * .3f, ww * .62f, intArrayOf(rgba(0xC8B4FF, .20f * alfa), rgba(0x8C78FF, .10f * alfa), 0), floatArrayOf(0f, .45f, 1f), true)
+        p.style = Paint.Style.STROKE; p.strokeJoin = Paint.Join.ROUND
+        p.xfermode = Space.add
+        p.strokeWidth = 26f * s; p.color = rgba(0x7E6CFF, .10f * alfa); c.drawText(word, x0, base, p)
+        p.strokeWidth = 14f * s; p.color = rgba(0xA894FF, .16f * alfa); c.drawText(word, x0, base, p)
+        p.strokeWidth = 6f * s; p.color = rgba(0xE4DAFF, .22f * alfa)
+        p.setShadowLayer(min(25f, 22f * s), 0f, 0f, rgba(0xB9A6FF, .9f * alfa)); c.drawText(word, x0, base, p); p.clearShadowLayer()
+        p.xfermode = null; p.style = Paint.Style.FILL
         // profundidade: cópias escuras deslocadas, da mais funda para a mais perto
         val camadas = 9
         for (k in camadas downTo 1) {
@@ -517,13 +568,6 @@ private fun drawName(c: Canvas, plan: IntroPlan, p: Paint, t: Float, s: Float, c
         val px = x0 - ww * .4f + ((t - start) % 2.2f) / 2.2f * ww * 1.8f
         p.shader = LinearGradient(px - 90 * s, topo, px + 90 * s, topo + alt, intArrayOf(0x00FFFFFF, 0xCCFFFFFF.toInt(), 0x00FFFFFF), floatArrayOf(0f, .5f, 1f), Shader.TileMode.CLAMP)
         p.xfermode = Space.add; p.alpha = (alfa * 255).toInt(); c.drawText(word, x0, base, p); p.xfermode = null; p.shader = null
-        // reflexo no "chão": o nome espelhado, sumindo para baixo
-        val chao = base + fm.descent * .6f
-        c.save(); c.scale(1f, -1f, 0f, chao)
-        // desenhado no mesmo lugar do nome e virado em torno do chão: a base das letras fica junto do chão e o topo some
-        p.shader = LinearGradient(0f, base, 0f, base - alt * .7f, intArrayOf(rgba(0xB9A8FF, .38f * alfa), 0), null, Shader.TileMode.CLAMP)
-        c.drawText(word, x0, base, p); p.shader = null
-        c.restore()
     }
     p.alpha = 255
     // 4) brilho estável quando o sinal firma
