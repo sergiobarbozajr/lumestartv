@@ -64,6 +64,7 @@ Como investigar um fechamento:
 | 52 | Luz do disco com cara de geometria (faixas e gomos) | Poucos anéis estreitos e turbulência que mudava de um anel para o outro | Mais anéis, largos e sobrepostos, com turbulência suave que varia devagar entre anéis vizinhos e menos contraste: o disco vira uma superfície contínua, como gás. No simulador: degradê circular e um desfoque só por camada | 0.12.1 |
 | 53 | Nome do app entrava com plasma nas letras | Pedido de entrada estilo interferência de TV | Mesma abertura (buraco negro → big bang); o nome surge de uma interferência: chuvisco, linhas de varredura, faixa rolando, nome rasgado em faixas, cores separadas e piscadas; firma, tem 3 falhas curtas e uma final antes do apagão. Ruído pseudoaleatório fixo: igual a cada abertura | 0.12.1 |
 | 54 | Nome do app chapado | Só degradê de cor | Letras 3D com pintura metálica de carro: degradê de cromo lilás/azul com horizonte escuro, 9 camadas de profundidade, contorno claro, faixa de brilho que passa a cada 2,2 s e reflexo no chão sumindo para baixo; com interferência, o mesmo metal rasgado em faixas | 0.12.1 |
+| 55 | Assistente com chifres | Desenho original | Chifres tirados das 5 partes e o alto da cabeça coberto por cabelo desenhado fio a fio (cores tiradas do cabelo dela, saindo do topo da cabeça, com volume); o mesmo recorte nas 5 para não pular entre quadros; proporção nova 0,711 | 0.12.1 |
 
 Lições gerais:
 - Testar sempre no aparelho mais fraco do público (o tank), não só no emulador (API 30).

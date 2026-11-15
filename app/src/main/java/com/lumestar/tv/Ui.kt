@@ -525,7 +525,7 @@ fun AvatarIA(altura: androidx.compose.ui.unit.Dp, conversando: Boolean = false, 
         val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "resp")
         inf.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(3200), androidx.compose.animation.core.RepeatMode.Reverse), label = "r").value
     }
-    Box(Modifier.height(altura).width(altura * .629f).graphicsLayer { translationY = -3f * density * resp; val k = 1f + .012f * resp; scaleX = k; scaleY = k }) {
+    Box(Modifier.height(altura).width(altura * .711f).graphicsLayer { translationY = -3f * density * resp; val k = 1f + .012f * resp; scaleX = k; scaleY = k }) {
         androidx.compose.animation.Crossfade(parte, animationSpec = tween(260), label = "expressao") { p ->
             androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(partes[p]), null, Modifier.fillMaxSize())
         }
