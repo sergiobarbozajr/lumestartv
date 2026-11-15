@@ -3,6 +3,8 @@ package com.lumestar.tv
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,8 +47,11 @@ object Conta {
     val logado get() = sp().getString("token", "").orEmpty().isNotEmpty()
     /** Libera Configurações e ajustes. O APK do teste automático (-Pteste) já vem liberado. */
     val premium get() = BuildConfig.TESTE || (estado == "ativa" && !vencidoLocal())
+
+    /** Endereço nativo do painel: o cliente nunca vê nem digita isso; só aparece no toque oculto de suporte (ver LoginDialog). */
+    private const val SERVIDOR_NATIVO = BuildConfig.SERVIDOR_PADRAO
     var servidor: String
-        get() = sp().getString("servidor", "").orEmpty()
+        get() = sp().getString("servidor", "").orEmpty().ifBlank { SERVIDOR_NATIVO }
         set(v) { sp().edit().putString("servidor", v.trim().trimEnd('/')).apply() }
 
     /** Usuário e senha guardados no aparelho (senha criptografada) para preencher e entrar de novo sozinho. */
@@ -174,6 +179,7 @@ object LoginRascunho {
 }
 
 /** Tela de entrada: aparece quando a abertura termina, até o usuário entrar ou escolher convidado. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LoginDialog(st: AppState) {
     val r = LoginRascunho
@@ -191,11 +197,12 @@ fun LoginDialog(st: AppState) {
             Modifier.width(520.dp).clip(RoundedCornerShape(20.dp)).background(C.panel).border(1.dp, C.a1, RoundedCornerShape(20.dp)).padding(26.dp).focusGroup(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            T("ENTRAR", 11, C.a1, FontWeight.Bold)
+            Box(Modifier.combinedClickable(onClick = {}, onLongClick = { verServidor = true })) { T("ENTRAR", 11, C.a1, FontWeight.Bold) }
             T("Bem-vindo ao LumeStarTV", 22, C.fg, FontWeight.ExtraBold)
             T("Entre com a sua conta para liberar Configurações e todos os ajustes. Como convidado você assiste, mas não altera nada.", 13, C.muted, lineHeight = 18)
             Box(Modifier.focusRequester(primeiro)) { FieldRow(st, "Usuário", u, false, hint = "Seu usuário", salvarAoVoltar = true) { u = it.trim() } }
             FieldRow(st, "Senha", s, false, secret = true, salvarAoVoltar = true) { s = it }
+            // endereço do servidor é nativo do app: fica oculto do cliente; só aparece com toque longo em "ENTRAR" (suporte)
             if (verServidor) FieldRow(st, "Servidor", srv, false, hint = "Ex.: 192.168.0.10:8080", salvarAoVoltar = true) { srv = it.trim(); Conta.servidor = srv }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Btn(if (busy) "Entrando…" else "Entrar", locked = false, primary = true) {
@@ -205,7 +212,6 @@ fun LoginDialog(st: AppState) {
                     Conta.entrar(u, s) { m, ok -> busy = false; msg = m; if (ok) { s = ""; st.loginAsk = false; st.say("Bem-vindo, ${Conta.usuario}! $m"); st.refocus++ } }
                 }
                 Btn("Continuar como convidado", locked = false) { Conta.escolherConvidado(); st.loginAsk = false; st.refocus++ }
-                if (!verServidor) Btn("Servidor…", locked = false) { verServidor = true }
             }
             if (msg.isNotEmpty()) T(msg, 13, if (Conta.premium) C.ok else C.warn, FontWeight.SemiBold, lineHeight = 18)
         }
