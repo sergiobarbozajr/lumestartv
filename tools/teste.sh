@@ -248,6 +248,38 @@ shot "grande_navegando"
 abre --es pagina filmes
 sleep 4
 shot "grande_filmes"
+# ---------- diagnóstico de navegação: em cada aba do menu, direita entra no conteúdo e voltar devolve ao mesmo item
+ultimo() { adb logcat -d | grep "LumeStar: foco:" | tail -1 | sed 's/.*foco: //'; }
+adb logcat -c
+abre --es pagina inicio
+case "$(ultimo)" in "menu "*) ;; *) key KEYCODE_BACK 1 ;; esac
+: > teste/diag_nav.txt; travou=""
+for i in $(seq 1 20); do
+  m=$(ultimo)
+  case "$m" in "menu sair"*|"") break ;; esac
+  key KEYCODE_DPAD_RIGHT 1.3; c=$(ultimo)
+  key KEYCODE_BACK 1; v=$(ultimo)
+  echo "$m  →  $c  ←  $v" >> teste/diag_nav.txt
+  case "$c" in "menu "*) travou="$travou ${m#menu }" ;; esac
+  key KEYCODE_DPAD_DOWN 0.9
+done
+shot "diag_nav_fim"
+if [ -n "$travou" ]; then
+  echo "FALHOU diagnóstico: o foco ficou preso no menu em:$travou" >> teste/resumo_extra.txt; echo "navegação: foco preso no menu em:$travou" >> teste/falhou.txt
+else echo "ok   diagnóstico: menu → conteúdo → menu em $(wc -l < teste/diag_nav.txt) abas" >> teste/resumo_extra.txt; fi
+# filtro de catálogo em Filmes: destaque → bloquinho → abre a lista → escolhe o 2º streaming
+adb logcat -c
+abre --es pagina filmes
+case "$(ultimo)" in "menu "*) key KEYCODE_DPAD_RIGHT 1.3 ;; esac
+for i in 1 2 3; do case "$(ultimo)" in "chip ▾"*) break ;; esac; key KEYCODE_DPAD_DOWN 0.9; done
+key KEYCODE_DPAD_CENTER 1.2; key KEYCODE_DPAD_DOWN 0.6; key KEYCODE_DPAD_DOWN 0.6; key KEYCODE_DPAD_CENTER 1.5
+shot "diag_filtro"
+adb logcat -d | grep -E "LumeStar: (foco|filtro):" > teste/diag_filtro.txt
+if grep -q "filtro: aberto" teste/diag_filtro.txt && grep -q "filtro: escolhido" teste/diag_filtro.txt; then
+  echo "ok   diagnóstico: filtro abriu e escolheu $(grep 'filtro: escolhido' teste/diag_filtro.txt | tail -1 | sed 's/.*escolhido //')" >> teste/resumo_extra.txt
+else echo "FALHOU diagnóstico: filtro do catálogo não abriu ou não escolheu" >> teste/resumo_extra.txt; echo "filtro: não abriu ou não escolheu" >> teste/falhou.txt; fi
+key KEYCODE_BACK 1
+
 # navegação em Filmes: descer várias fileiras não pode levar o foco para o menu da esquerda
 adb logcat -c
 key KEYCODE_DPAD_RIGHT 1.2

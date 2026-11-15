@@ -205,7 +205,7 @@ fun BotaoLupa(st: AppState, locked: Boolean) {
             .clip(RoundedCornerShape(30.dp)).background(if (f) C.fg else Color.Transparent)
             .border(1.dp, if (f) C.fg else C.line, RoundedCornerShape(30.dp))
             .focusProperties { canFocus = !locked }
-            .onFocusChanged { val x = it.isFocused; if (x && !f) Sfx.tick(); f = x }
+            .onFocusChanged { val x = it.isFocused; if (x && !f) { Sfx.tick(); android.util.Log.i("LumeStar", "foco: lupa") }; f = x }
             .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); st.focarBusca = true; st.page = "pesquisa" },
         contentAlignment = Alignment.Center
     ) { Icon("search", if (f) Color(0xFF050816) else C.muted, 16.dp) }
@@ -247,7 +247,7 @@ private fun SeletorCatalogo(atual: String, pres: List<Pair<String, Int>>, locked
     val total = pres.sumOf { it.second }
     val rotulo = if (atual.isEmpty()) "Todos · $total" else "$atual · ${pres.firstOrNull { it.first == atual }?.second ?: 0}"
     Box(Modifier.focusRequester(volta)) {
-        Chip("▾  $rotulo", atual.isNotEmpty(), locked) { aberto = true }
+        Chip("▾  $rotulo", atual.isNotEmpty(), locked) { aberto = true; android.util.Log.i("LumeStar", "filtro: aberto") }
         if (aberto) {
             val dy = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.roundToPx() }
             val fechar = { aberto = false; try { volta.requestFocus() } catch (e: Exception) {} }
@@ -268,7 +268,7 @@ private fun SeletorCatalogo(atual: String, pres: List<Pair<String, Int>>, locked
                     ops.forEach { (s, n) ->
                         val ehAtual = s == atual
                         OpcaoCatalogo(s.ifEmpty { "Todos" }, n, ehAtual, if (ehAtual) Modifier.focusRequester(primeiro) else Modifier) {
-                            fechar(); if (!ehAtual) onPick(s)
+                            fechar(); if (!ehAtual) onPick(s); android.util.Log.i("LumeStar", "filtro: escolhido ${s.ifEmpty { "Todos" }}")
                         }
                     }
                 }
@@ -282,7 +282,7 @@ private fun OpcaoCatalogo(nome: String, n: Int, marcado: Boolean, modifier: Modi
     var f by remember { mutableStateOf(false) }
     Row(
         modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(10.dp)).background(if (f) C.fg else if (marcado) C.a1.copy(alpha = .16f) else Color.Transparent)
-            .onFocusChanged { val x = it.isFocused; if (x && !f) Sfx.tick(); f = x }
+            .onFocusChanged { val x = it.isFocused; if (x && !f) { Sfx.tick(); android.util.Log.i("LumeStar", "foco: filtro $nome") }; f = x }
             .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); onClick() }
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically

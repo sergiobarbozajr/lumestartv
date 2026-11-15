@@ -56,7 +56,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -497,8 +496,14 @@ private fun Page(st: AppState, locked: Boolean) {
     if (st.page == "modelos") { GaleriaModelos(); return }
     val n = MENU.firstOrNull { it.id == st.page } ?: MENU[0]
     Block(st, 1) {
-        // ao sair para o menu e voltar (seta à direita ou OK), o foco volta para onde estava nesta aba
-        Box(Modifier.fillMaxSize().focusRestorer().focusGroup()) {
+        // Ao sair para o menu e voltar (seta à direita ou OK), o foco volta para onde estava nesta aba.
+        // (O focusRestorer do Compose travava o foco no menu da TV quando o item guardado já não existia:
+        //  aqui só se devolve um alvo que ainda está na tela; senão, entra normal.)
+        val comTitulo = temTitulo(n.id)
+        Column(Modifier.fillMaxSize()) {
+          if (comTitulo) TituloAba(st, n)
+          androidx.compose.runtime.CompositionLocalProvider(LocalNaAba provides n.id) {
+          Box(Modifier.fillMaxWidth().weight(1f).focusProperties { enter = { FocoAba.alvo(n.id) ?: FocusRequester.Default } }.focusGroup()) {
             Box(Modifier.fillMaxSize()) { when (n.id) {
                 "config" -> if (Conta.premium) Settings(st, locked) else ConfigBloqueada(st, locked)
                 "inicio" -> HomePage(st, locked)
@@ -525,7 +530,8 @@ private fun Page(st: AppState, locked: Boolean) {
                     InfoCard("Em construção", n.soon, "próxima entrega", locked, wide = true)
                 }
             } }
-            TituloAba(st, n)
+          }
+          }
         }
     }
 }
@@ -643,8 +649,9 @@ fun Compact(scale: Float = 0.8f, content: @Composable () -> Unit) {
 @Composable
 fun Btn(label: String, on: Boolean = false, locked: Boolean, primary: Boolean = false, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
+    val lugar = lembrarLugar("botão $label")
     Box(
-        Modifier.graphicsLayer { scaleX = if (f) 1.06f else 1f; scaleY = scaleX }
+        lugar.then(Modifier.graphicsLayer { scaleX = if (f) 1.06f else 1f; scaleY = scaleX })
             .clip(RoundedCornerShape(11.dp))
             .background(if (f) Color.White else if (primary) C.a1.copy(alpha = .3f) else if (on) C.a1.copy(alpha = .22f) else C.panel2)
             .border(1.dp, if (on && !f) C.a1 else Color.Transparent, RoundedCornerShape(11.dp))

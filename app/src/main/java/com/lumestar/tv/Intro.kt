@@ -11,6 +11,8 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -270,6 +272,7 @@ object Space {
      */
     fun blackHole(c: Canvas, cx: Float, cy: Float, R: Float, t: Float, spin: Float, s: Float) {
         if (R <= 0.5f) return
+        val s = min(s, R / 86f)   // linhas finas acompanham o tamanho: no fim, nada de anel sobrando no meio
         val ys = .14f
         val g = -(t * .9f * spin) * 57.29578f                 // giro do disco (graus); a lente gira mais rápido
         val gl = g * 1.6f
@@ -581,8 +584,6 @@ private fun drawName(c: Canvas, plan: IntroPlan, p: Paint, t: Float, s: Float, c
     // (sem brilho de fundo atrás do nome: a pedido, a luz fica só na moldura das letras)
 }
 
-/** Abas que não ganham o título nascendo do buraco negro. */
-private val SEM_TITULO = setOf("streaming", "musicas", "radio", "assistente", "config", "modelos")
 
 /**
  * Título da aba no topo, por cima do conteúdo (não empurra nada). Ao escolher a opção no menu (OK),
@@ -592,7 +593,7 @@ private val SEM_TITULO = setOf("streaming", "musicas", "radio", "assistente", "c
 fun TituloAba(st: AppState, n: Nav) {
     // lembra o último OK antes de sair (mesmo nas abas sem título), para a próxima aba saber que é um OK novo
     var tick by remember { androidx.compose.runtime.mutableIntStateOf(st.tituloTick) }
-    if (n.id in SEM_TITULO) { tick = st.tituloTick; return }
+    if (!temTitulo(n.id)) { tick = st.tituloTick; return }
     val p = remember(n.id) { androidx.compose.animation.core.Animatable(1f) }
     LaunchedEffect(st.tituloTick, n.id) {
         if (st.tituloTick != tick) {
@@ -603,7 +604,12 @@ fun TituloAba(st: AppState, n: Nav) {
     }
     val t = p.value * 1.35f
     val nome = kotlin.math.max(0f, kotlin.math.min(1f, (t - .78f) / .45f)).let { 1 - (1 - it).pow(3) }
-    androidx.compose.foundation.layout.Box(Modifier.padding(start = 28.dp, top = 10.dp).height(48.dp)) {
+    // faixa própria no topo (o destaque começa abaixo dela), com o nome centralizado
+    androidx.compose.foundation.layout.Box(
+        Modifier.fillMaxWidth().height(58.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(C.bg.copy(alpha = .92f), C.bg.copy(alpha = .6f)))),
+        contentAlignment = androidx.compose.ui.Alignment.Center
+    ) {
+    androidx.compose.foundation.layout.Box(Modifier.height(48.dp)) {
         if (p.value < 1f) Canvas(Modifier.offset(x = (-63).dp, y = (-50).dp).size(148.dp)) {
             drawIntoCanvas { cc ->
                 val nasce = min(1f, t / .3f); val some = ((t - .75f) / .35f).coerceIn(0f, 1f)
@@ -618,5 +624,6 @@ fun TituloAba(st: AppState, n: Nav) {
                 modifier = Modifier.graphicsLayer { alpha = nome; translationX = -26.dp.toPx() * (1 - nome); val k = .25f + .75f * nome; scaleX = k; scaleY = k; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, .5f) },
                 brush = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color(0xFFF6F2FF), androidx.compose.ui.graphics.Color(0xFFC9B8FF), androidx.compose.ui.graphics.Color(0xFF6B5BE2), androidx.compose.ui.graphics.Color(0xFFD8E6FF), androidx.compose.ui.graphics.Color(0xFF8E7DF0))))
         }
+    }
     }
 }
