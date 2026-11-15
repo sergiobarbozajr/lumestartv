@@ -484,17 +484,45 @@ private fun drawName(c: Canvas, plan: IntroPlan, p: Paint, t: Float, s: Float, c
         for (k in 0..2) { p.color = rgba(canais[k], .55f * falha * alfa); c.drawText(word, x0 + desl[k], base + (k - 1) * sep * .15f, p) }
         p.xfermode = null
     }
-    // 3) o nome em faixas horizontais: com falha, cada faixa desliza para um lado (rasgo)
-    val grad = LinearGradient(x0, 0f, x0 + ww, 0f, intArrayOf(0xFF4F9DFF.toInt(), 0xFF7F8BFF.toInt(), 0xFFC9A6FF.toInt()), floatArrayOf(0f, .48f, 1f), Shader.TileMode.CLAMP)
+    // 3) letras 3D com pintura metálica (como verniz de carro): degradê de cromo com "horizonte" escuro no meio,
+    //    profundidade para baixo/direita, faixa de brilho que passa e reflexo embaixo, como num piso espelhado
+    val metal = LinearGradient(0f, topo, 0f, topo + alt,
+        intArrayOf(0xFFF6F2FF.toInt(), 0xFFC9B8FF.toInt(), 0xFF6B5BE2.toInt(), 0xFF2B2777.toInt(), 0xFF7F9DFF.toInt(), 0xFFD8E6FF.toInt(), 0xFF8E7DF0.toInt()),
+        floatArrayOf(0f, .2f, .44f, .52f, .6f, .84f, 1f), Shader.TileMode.CLAMP)
     val faixas = 14
-    for (i in 0 until faixas) {
-        val y1 = topo + alt * i / faixas; val y2 = topo + alt * (i + 1) / faixas
-        val rasgo = if (falha > .05f && ruido(q, 200 + i) < .55f) (ruido(q, 300 + i) - .5f) * 2f * 90f * s * falha else 0f
-        c.save(); c.clipRect(x0 - 200 * s, y1, x0 + ww + 200 * s, y2)
-        p.shader = grad; p.alpha = (alfa * 255).toInt()
-        if (falha < .4f) p.setShadowLayer(14f * s, 0f, 0f, rgba(0x968CFF, .6f * alfa))
-        c.drawText(word, x0 + rasgo, base, p)
-        p.clearShadowLayer(); p.shader = null
+    if (falha > .05f) {
+        // com falha: o nome rasgado em faixas que deslizam para os lados
+        for (i in 0 until faixas) {
+            val y1 = topo + alt * i / faixas; val y2 = topo + alt * (i + 1) / faixas
+            val rasgo = if (ruido(q, 200 + i) < .55f) (ruido(q, 300 + i) - .5f) * 2f * 90f * s * falha else 0f
+            c.save(); c.clipRect(x0 - 200 * s, y1, x0 + ww + 200 * s, y2)
+            p.shader = metal; p.alpha = (alfa * 255).toInt(); c.drawText(word, x0 + rasgo, base, p); p.shader = null
+            c.restore()
+        }
+    } else {
+        // profundidade: cópias escuras deslocadas, da mais funda para a mais perto
+        val camadas = 9
+        for (k in camadas downTo 1) {
+            val d = k * 1.15f * s
+            p.color = rgba(if (k > 3) 0x120E33 else 0x2A2270, alfa)
+            c.drawText(word, x0 + d, base + d, p)
+        }
+        // face da letra com o verniz metálico e um contorno fino claro
+        p.shader = metal; p.alpha = (alfa * 255).toInt()
+        p.setShadowLayer(18f * s, 0f, 0f, rgba(0x9C8CFF, .55f * alfa))
+        c.drawText(word, x0, base, p); p.clearShadowLayer(); p.shader = null
+        p.style = Paint.Style.STROKE; p.strokeWidth = 1.2f * s; p.color = rgba(0xFFFFFF, .5f * alfa)
+        c.drawText(word, x0, base, p); p.style = Paint.Style.FILL
+        // faixa de brilho que atravessa as letras (reflexo da luz no verniz)
+        val px = x0 - ww * .4f + ((t - start) % 2.2f) / 2.2f * ww * 1.8f
+        p.shader = LinearGradient(px - 90 * s, topo, px + 90 * s, topo + alt, intArrayOf(0x00FFFFFF, 0xCCFFFFFF.toInt(), 0x00FFFFFF), floatArrayOf(0f, .5f, 1f), Shader.TileMode.CLAMP)
+        p.xfermode = Space.add; p.alpha = (alfa * 255).toInt(); c.drawText(word, x0, base, p); p.xfermode = null; p.shader = null
+        // reflexo no "chão": o nome espelhado, sumindo para baixo
+        val chao = base + fm.descent * .6f
+        c.save(); c.scale(1f, -1f, 0f, chao)
+        // desenhado no mesmo lugar do nome e virado em torno do chão: a base das letras fica junto do chão e o topo some
+        p.shader = LinearGradient(0f, base, 0f, base - alt * .7f, intArrayOf(rgba(0xB9A8FF, .38f * alfa), 0), null, Shader.TileMode.CLAMP)
+        c.drawText(word, x0, base, p); p.shader = null
         c.restore()
     }
     p.alpha = 255
