@@ -411,7 +411,7 @@ private fun MLive(st: AppState) {
     var cat by remember(modelo) { mutableStateOf("Todos") }
     val list = if (cat == "Todos") rows.flatMap { it.second }.distinctBy { it.id } else rows.firstOrNull { it.first == cat }?.second ?: emptyList()
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { T("Ao vivo", 24, C.fg, FontWeight.ExtraBold, modifier = Modifier.weight(1f)); T("${list.size} canais", 12, C.dim, FontWeight.SemiBold) }
+        Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) { T("Ao vivo", 20, C.fg, FontWeight.ExtraBold, modifier = Modifier.weight(1f)); T("${list.size} canais", 12, C.dim, FontWeight.SemiBold) }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             items(Canais.NOMES.keys.filter { (cont[it] ?: 0) > 0 || it == modelo }.toList()) { k -> MChip("${Canais.NOMES[k]} · ${cont[k] ?: 0}", k == modelo) { modelo = k } }
         }

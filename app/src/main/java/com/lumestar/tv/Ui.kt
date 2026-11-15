@@ -100,7 +100,7 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
     val mola = spring<Float>(dampingRatio = .72f, stiffness = Spring.StiffnessMediumLow)
     // o cartão em foco cresce pouco e os vizinhos encolhem: o conjunto cabe no espaço que já estava reservado
     val alvoEscala = when { !onda -> if (f) 1.06f else 1f; f -> ZOOM; dist == null -> 1f; else -> 1f - .05f * minOf(kotlin.math.abs(dist), 3) }
-    val alvoY = if (!onda) 0f else if (f) -4f else 0f
+    val alvoY = 0f   // sem subir: o zoom fica centrado no espaço reservado e não encosta no título da fileira
     val escala by animateFloatAsState(alvoEscala, mola, label = "escala")
     val subida by animateFloatAsState(alvoY, mola, label = "y")
     val scope = rememberCoroutineScope()
@@ -130,8 +130,8 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
     ) {
         Box(
             Modifier.fillMaxWidth().height(h)
-                // selecionado: sombra colorida em volta (brilho), além da borda
-                .shadow(if (f) 22.dp else if (dist != null && onda) 6.dp else 0.dp, RoundedCornerShape(10.dp), ambientColor = C.a1, spotColor = C.a1)
+                // selecionado: brilho colorido curto, rente à borda (não sobe até o título da fileira)
+                .shadow(if (f) 7.dp else 0.dp, RoundedCornerShape(10.dp), ambientColor = C.a1, spotColor = C.a1)
                 .clip(RoundedCornerShape(10.dp)).background(coverBrush(it.title))
                 .border(if (f) 2.dp else 0.dp, if (f) Color.White else Color.Transparent, RoundedCornerShape(10.dp))
         ) {
@@ -164,13 +164,13 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
 @Composable
 fun ItemRow(st: AppState, title: String, items: List<Item>, locked: Boolean, captions: Map<String, String> = emptyMap()) {
     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        Row(Modifier.fillMaxWidth().padding(end = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(end = 28.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             T(title, 14, C.fg, FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
             T("${items.size}", 11, C.dim, FontWeight.SemiBold)
         }
         var focoI by remember(items) { mutableIntStateOf(-1) }
         val largo = items.firstOrNull()?.kind == LIVE
-        val alt = (if (largo) 95.dp else 158.dp) * ZOOM + 13.dp + 10.dp   // altura reservada para o cartão em zoom + legenda
+        val alt = ((if (largo) 95.dp else 158.dp) + 18.dp) * ZOOM + 16.dp   // cartão + legenda já em zoom, com 8 dp livres em cima e embaixo para o brilho
         LazyRow(
             Modifier.height(alt),
             contentPadding = PaddingValues(start = 20.dp, end = 60.dp),
