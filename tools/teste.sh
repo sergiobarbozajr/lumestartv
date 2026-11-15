@@ -28,6 +28,7 @@ toque() { adb shell input tap "$1" "$2"; sleep "${3:-1.2}"; }
 abre --es pagina config
 key KEYCODE_DPAD_RIGHT 1
 for i in $(seq 1 12); do key KEYCODE_DPAD_UP 0.3; done
+key KEYCODE_DPAD_DOWN 1   # pula "Minha conta" (1º item) e para em Contas IPTV
 sleep 2
 shot "config_contas"
 adb forward tcp:8765 tcp:8765
@@ -100,6 +101,7 @@ key KEYCODE_BACK 1; key KEYCODE_BACK 1; key KEYCODE_BACK 1.5
 abre --es pagina config
 key KEYCODE_DPAD_RIGHT 1
 for i in $(seq 1 12); do key KEYCODE_DPAD_UP 0.3; done
+key KEYCODE_DPAD_DOWN 1   # pula "Minha conta" (1º item) e para em Contas IPTV
 key KEYCODE_DPAD_DOWN 0.4; key KEYCODE_DPAD_DOWN 1.5
 shot "config_tmdb"
 key KEYCODE_DPAD_DOWN 1
@@ -174,6 +176,7 @@ adb reverse tcp:8098 tcp:8098
 abre --es pagina config
 key KEYCODE_DPAD_RIGHT 1
 for i in $(seq 1 14); do key KEYCODE_DPAD_UP 0.3; done
+key KEYCODE_DPAD_DOWN 1   # pula "Minha conta" (1º item) e para em Contas IPTV
 sleep 2
 adb forward tcp:8765 tcp:8765
 for l in studio.m3u studio.json kodi.m3u; do
@@ -230,6 +233,7 @@ adb reverse tcp:8099 tcp:8099
 abre --es pagina config
 key KEYCODE_DPAD_RIGHT 1
 for i in $(seq 1 14); do key KEYCODE_DPAD_UP 0.3; done
+key KEYCODE_DPAD_DOWN 1   # pula "Minha conta" (1º item) e para em Contas IPTV
 sleep 2
 adb forward tcp:8765 tcp:8765
 curl -s -m 15 -d "tipo=lista&nome=Gigante&url=http%3A%2F%2F127.0.0.1%3A8099%2Fgrande.m3u" http://127.0.0.1:8765/ > /dev/null

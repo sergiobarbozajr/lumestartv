@@ -498,27 +498,27 @@ fun FundoFoco(st: AppState) {
 /** Humor da resposta da assistente: decide a expressão. */
 const val HUMOR_NEUTRO = 0   // resposta comum: sorriso
 const val HUMOR_OK = 1       // diagnóstico sem nada de errado: gargalhada
-const val HUMOR_ERRO = 2     // diagnóstico com problema: olhos fechados
+const val HUMOR_ERRO = 2     // diagnóstico com problema: rosto sereno (parte1)
 
 /**
- * Assistente IA com as 5 partes do desenho, cada troca segura no mínimo 1 segundo:
- * parte1 olhos fechados · parte2 olhos abertos · parte3 piscando · parte4 sorriso · parte5 gargalhada.
+ * Assistente IA (elfa) com as 5 partes, na ordem dos nomes enviados; cada troca segura no mínimo 1 segundo:
+ * parte1 rosto sereno · parte2 sorriso · parte3 piscadela · parte4 gargalhada · parte5 sorriso.
  * Fora da conversa: parada na parte1. Na conversa: alterna parte2 e parte3.
- * A cada resposta: sorriso (parte4); se o diagnóstico deu tudo certo, gargalhada (parte5);
+ * A cada resposta: sorriso (parte5); se o diagnóstico deu tudo certo, gargalhada (parte4) entre dois sorrisos;
  * se deu erro, volta para a parte1 e fica assim até a próxima resposta.
  */
 @Composable
 fun AvatarIA(altura: androidx.compose.ui.unit.Dp, conversando: Boolean = false, respostas: Int = 0, humor: Int = HUMOR_NEUTRO) {
-    val partes = remember { listOf(R.drawable.ia_parte1_olhos_fechados, R.drawable.ia_parte2_olhos_abertos, R.drawable.ia_parte3_olhos_piscando, R.drawable.ia_parte4_sorriso_natural, R.drawable.ia_parte5_gargalhada) }
+    val partes = remember { listOf(R.drawable.ia_parte1_olhos_fechados, R.drawable.ia_parte2_olhos_abertos, R.drawable.ia_parte3_olhos_piscando, R.drawable.ia_parte4_sorriso_natural, R.drawable.ia_parte5_olhos_abertos) }
     var parte by remember { mutableIntStateOf(0) }
     LaunchedEffect(conversando, respostas, humor) {
         if (!conversando) { parte = 0; return@LaunchedEffect }
         if (respostas > 0) when (humor) {
-            HUMOR_ERRO -> { parte = 0; return@LaunchedEffect }                 // erro: olhos fechados até a próxima resposta
-            HUMOR_OK -> { parte = 3; delay(1000); parte = 4; delay(1000); parte = 3; delay(1000) }
-            else -> { parte = 3; delay(2000) }
+            HUMOR_ERRO -> { parte = 0; return@LaunchedEffect }                 // erro: rosto sereno até a próxima resposta
+            HUMOR_OK -> { parte = 4; delay(1000); parte = 3; delay(1000); parte = 4; delay(1000) }
+            else -> { parte = 4; delay(2000) }
         }
-        // resto da conversa: olhos abertos e piscadela, sempre com 1 s no mínimo em cada quadro
+        // resto da conversa: sorriso e piscadela, sempre com 1 s no mínimo em cada quadro
         while (true) { parte = 1; delay(kotlin.random.Random.nextLong(2000, 4000)); parte = 2; delay(1000) }
     }
     val resp = if (Perf.lite) 0f else {
