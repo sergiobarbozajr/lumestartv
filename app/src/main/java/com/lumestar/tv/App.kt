@@ -212,7 +212,7 @@ class AppState(val prefs: Prefs) {
     /** a lupa das abas pede o campo de busca já em foco ao abrir a Pesquisa */
     var focarBusca by mutableStateOf(false)
     /** Biblioteca: coluna do cartão em foco e a rolagem da fileira dele (subir/descer mantém a coluna, como numa planilha). */
-    var colCartao = 0; var linhaFocada: androidx.compose.foundation.lazy.LazyListState? = null; var cartoesEmFoco = 0
+    var colCartao = 0; var linhaFocada: androidx.compose.foundation.lazy.LazyListState? = null
     var cfgSel by mutableStateOf("contas")
     // OK duas vezes = favoritar
     var lastTapId: String? = null
@@ -339,6 +339,7 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
         }
         onDispose { Conta.aoPerderAcesso = null }
     }
+    LaunchedEffect(st.page) { st.linhaFocada = null; st.colCartao = 0 }   // cada aba começa a sua coluna do zero
     LaunchedEffect(st.refocus) { if (st.refocus > 0) { delay(60); try { st.navReq[st.page]?.requestFocus() } catch (e: Exception) {} } }
     LaunchedEffect(st.focusTick) { val r = st.focusTarget; if (r != null) { delay(60); try { r.requestFocus() } catch (e: Exception) { st.refocus++ } } }
     BackHandler(enabled = !opening && !st.overlay || st.exitAsk || (st.updAsk && st.player == null) || (st.versoes != null && st.player == null) || (st.streamApp != null && st.player == null) || (st.loginAsk && st.player == null)) {

@@ -183,8 +183,8 @@ fun ItemRow(st: AppState, title: String, items: List<Item>, locked: Boolean, cap
                 // subir/descer de outra fileira: entra no cartão da mesma coluna, com a fileira rolada igual à de onde veio
                 .focusProperties {
                     enter = { dir ->
-                        // só vale vindo de outro cartão (do destaque ou da barra, entra normal)
-                        if (dir != FocusDirection.Up && dir != FocusDirection.Down || items.isEmpty() || st.cartoesEmFoco <= 0) FocusRequester.Default
+                        // vale também voltando do destaque ou da barra: entra na mesma coluna em que estava nesta aba
+                        if (dir != FocusDirection.Up && dir != FocusDirection.Down || items.isEmpty() || st.linhaFocada == null) FocusRequester.Default
                         else {
                             val alvo = st.colCartao.coerceIn(0, items.lastIndex)
                             scope.launch {
@@ -211,7 +211,6 @@ fun ItemRow(st: AppState, title: String, items: List<Item>, locked: Boolean, cap
                 Card(st, x, locked, caption = captions[x.id], dist = if (focoI >= 0) i - focoI else null,
                     aoFocar = { on ->
                         // guarda a coluna e a fileira (a rolagem dela é lida na hora de subir/descer)
-                        st.cartoesEmFoco = (st.cartoesEmFoco + if (on) 1 else -1).coerceAtLeast(0)
                         if (on) { st.colCartao = i; st.linhaFocada = estado }
                         if (on) focoI = i else if (focoI == i) focoI = -1
                     })
