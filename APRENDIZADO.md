@@ -78,6 +78,7 @@ Como investigar um fechamento:
 | 66 | OK no menu esquerdo só trocava a página | O foco continuava no menu | Aba principal: OK (ou seta à direita) entra no destino; voltar devolve ao mesmo item do menu. Assistente com expressão de "pensando" enquanto verifica. |
 
 Lições gerais:
+- Regra do simulador: toda correção visual começa por uma nota no simulador. Cada aba é uma página com as suas notas, e cada cena da abertura também. A nota se prende ao template (fileira › cartão, barra, botão, menu) e, na abertura, ao tempo do quadro (pausar e andar de 0,1 s). Antes de corrigir, ler as notas abertas; depois de corrigir, marcar como resolvida.
 - Testar sempre no aparelho mais fraco do público (o tank), não só no emulador (API 30).
 - Toda API nova precisa de `if (Build.VERSION.SDK_INT >= N)`; o lint NewApi no CI acha as que faltarem.
 - `catch (e: Exception)` não pega `NoSuchMethodError`/`NoClassDefFoundError` (são `Error`): em código que depende de versão, use `Throwable`.
