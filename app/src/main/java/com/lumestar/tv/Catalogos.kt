@@ -252,11 +252,12 @@ private fun QuadroFita(st: AppState, q: Quadro, atual: String, locked: Boolean, 
                 }
             } else {
                 val it = q.item
+                val ctx = LocalContext.current
                 Tmdb.rev.let { }
                 val capa = Tmdb.poster(it).ifBlank { it.logo }
                 Box(Modifier.fillMaxSize().background(coverBrush(it.title)))
                 if (capa.isNotBlank()) AsyncImage(
-                    model = remember(capa) { coil.request.ImageRequest.Builder(LocalContext.current).data(capa).size(168, 236).build() }, contentDescription = null,
+                    model = remember(capa) { coil.request.ImageRequest.Builder(ctx).data(capa).size(168, 236).build() }, contentDescription = null,
                     contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
                     // fora de foco, tom de filme antigo; em foco, cor de verdade
                     colorFilter = if (f) null else ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(.2f) })
