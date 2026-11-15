@@ -178,12 +178,23 @@ object Space {
     private val CORES = IntArray(37)
     private val POS = FloatArray(37) { it / 36f }
 
-    /** Cor do disco: branco-azulado na borda de dentro, azul no meio, roxo por fora. */
-    private fun corDisco(f: Float, a: Float): Int {
-        val r: Float; val g: Float; val b: Float
-        if (f < .35f) { val k = f / .35f; r = .92f + (.55f - .92f) * k; g = .94f + (.62f - .94f) * k; b = 1f }
-        else { val k = (f - .35f) / .65f; r = .55f + (.62f - .55f) * k; g = .62f + (.36f - .62f) * k; b = 1f + (.95f - 1f) * k }
-        return argb(a.coerceIn(0f, 1f), r, g, b)
+    /**
+     * Cor do disco pela temperatura, como num buraco negro de verdade: branco quente por dentro, dourado,
+     * laranja e vermelho escuro por fora. [d] é o Doppler: > 1 vem na nossa direção (mais claro e azulado),
+     * < 1 se afasta (mais escuro e avermelhado).
+     */
+    private fun corDisco(f: Float, a: Float, d: Float = 1f): Int {
+        var r: Float; var g: Float; var b: Float
+        when {
+            f < .18f -> { val k = f / .18f; r = 1f; g = 1f - .08f * k; b = .96f - .30f * k }          // branco → creme
+            f < .45f -> { val k = (f - .18f) / .27f; r = 1f; g = .92f - .22f * k; b = .66f - .40f * k } // dourado
+            f < .75f -> { val k = (f - .45f) / .30f; r = 1f - .10f * k; g = .70f - .30f * k; b = .26f - .12f * k } // laranja
+            else -> { val k = (f - .75f) / .25f; r = .90f - .35f * k; g = .40f - .25f * k; b = .14f - .06f * k }    // vermelho
+        }
+        val x = ((d - 1f) / .9f).coerceIn(-1f, 1f)
+        if (x > 0) { r += (1f - r) * .35f * x; g += (1f - g) * .45f * x; b += (1f - b) * .7f * x }   // chegando: azulado/branco
+        else { val y = -x; g *= 1f - .35f * y; b *= 1f - .55f * y }                                  // indo: avermelhado
+        return argb(a.coerceIn(0f, 1f), r.coerceIn(0f, 1f), g.coerceIn(0f, 1f), b.coerceIn(0f, 1f))
     }
 
     /**
@@ -201,8 +212,9 @@ object Space {
             for (k in 0..36) {
                 val m = (2 * PI * k / 36).toFloat()
                 val d = 1 + dop * -cos(m)
-                val ruido = .35f + .65f * (.5f + .5f * sin(3 * (m - fase) + i * 2.1f)) * (.6f + .4f * sin(7 * (m - fase * 1.3f) + i * 5.3f))
-                CORES[k] = corDisco(f, base * d * ruido)
+                // turbulência em três escalas (filamentos do plasma girando em velocidades diferentes)
+                val ruido = .30f + .70f * (.5f + .5f * sin(3 * (m - fase) + i * 2.1f)) * (.6f + .4f * sin(7 * (m - fase * 1.3f) + i * 5.3f)) * (.8f + .2f * sin(17 * (m - fase * 1.7f) + i * 3.7f))
+                CORES[k] = corDisco(f, base * d * d * ruido, d)   // brilho cresce com o quadrado do Doppler
             }
             stroke.shader = android.graphics.SweepGradient(0f, 0f, CORES, POS)
             oval.set(-rr, -rr, rr, rr)
@@ -218,18 +230,21 @@ object Space {
      */
     fun blackHole(c: Canvas, cx: Float, cy: Float, R: Float, t: Float, spin: Float, s: Float) {
         if (R <= 0.5f) return
-        val ys = .17f
-        radial(c, cx, cy, R * 3.6f, intArrayOf(argb(.28f, .47f, .35f, .86f), argb(.12f, .35f, .27f, .78f), argb(0f, .16f, .12f, .47f)), floatArrayOf(0f, .4f, 1f), true)
-        aneis(c, cx, cy, R, t, spin, ys, 1.3f, 4.2f, 30, 180f, 180f, .3f, .5f)      // disco de trás
-        aneis(c, cx, cy, R, t, spin, .86f, 1.03f, 1.95f, 20, 180f, 180f, .85f, .45f) // curvado por cima
-        aneis(c, cx, cy, R, t, spin, .92f, 1.02f, 1.4f, 9, 0f, 180f, .5f, .45f)       // imagem de baixo
+        val ys = .14f
+        // brilho quente em volta (luz espalhada pelo gás)
+        radial(c, cx, cy, R * 4.2f, intArrayOf(argb(.30f, 1f, .62f, .25f), argb(.12f, .85f, .35f, .12f), argb(0f, .4f, .12f, .05f)), floatArrayOf(0f, .35f, 1f), true)
+        aneis(c, cx, cy, R, t, spin, ys, 1.5f, 4.6f, 34, 180f, 180f, .28f, .75f)     // disco de trás
+        aneis(c, cx, cy, R, t, spin, .88f, 1.05f, 2.05f, 24, 180f, 180f, .95f, .7f)  // disco curvado por cima (lente gravitacional)
+        aneis(c, cx, cy, R, t, spin, .93f, 1.03f, 1.45f, 11, 0f, 180f, .55f, .7f)    // imagem de baixo
         stroke.xfermode = add
-        stroke.strokeWidth = 6 * s; stroke.color = argb(.35f, .67f, .59f, 1f); c.drawCircle(cx, cy, R * 1.02f, stroke)
-        stroke.strokeWidth = 1.6f * s; stroke.color = argb(.95f, .92f, .91f, 1f); c.drawCircle(cx, cy, R * 1.02f, stroke)
+        // anel de fótons: luz que deu uma volta no buraco (fino e muito claro) + um segundo anel mais fraco
+        stroke.strokeWidth = 7 * s; stroke.color = argb(.30f, 1f, .78f, .45f); c.drawCircle(cx, cy, R * 1.025f, stroke)
+        stroke.strokeWidth = 1.4f * s; stroke.color = argb(.98f, 1f, .97f, .9f); c.drawCircle(cx, cy, R * 1.025f, stroke)
+        stroke.strokeWidth = .8f * s; stroke.color = argb(.45f, 1f, .9f, .75f); c.drawCircle(cx, cy, R * 1.06f, stroke)
         stroke.xfermode = null
-        fill.color = 0xFF000000.toInt()
-        c.drawCircle(cx, cy, R, fill)
-        aneis(c, cx, cy, R, t, spin, ys, 1.3f, 4.2f, 30, 0f, 180f, .4f, .5f)        // disco da frente
+        // sombra: um pouco maior que o horizonte, com a borda suave
+        radial(c, cx, cy, R * 1.03f, intArrayOf(0xFF000000.toInt(), 0xFF000000.toInt(), 0x00000000), floatArrayOf(0f, .93f, 1f))
+        aneis(c, cx, cy, R, t, spin, ys, 1.5f, 4.6f, 34, 0f, 180f, .42f, .75f)       // disco da frente
     }
 
     /** Filamento de plasma ondulado entre dois pontos (vem do próprio objeto, não do céu). */
@@ -326,8 +341,17 @@ private fun drawIntro(c: Canvas, plan: IntroPlan, text: Paint, t: Float, W: Floa
     if (t < TB) {
         val sk = if (t > 3.6f) min(1f, (t - 3.6f) / 1.1f) else 0f
         val pull = easeIn(sk) * .85f
+        // lente gravitacional: as estrelas atrás do buraco são empurradas para fora do anel (anel de Einstein)
+        val eL = 1 - (1 - min(1f, t / 1.7f)).pow(3)
+        val shrL = if (t > 3.6f) max(.015f, 1 - easeIn(min(1f, (t - 3.6f) / 1.1f))) else 1f
+        val rL = 720 * .12f * s * eL * shrL
+        val re2 = (rL * 1.9f) * (rL * 1.9f)
         Space.stars(c, plan.stars, t, min(1f, t / 1.2f) * (1 - sk), s) { st ->
-            Pair(ox + (st.x + (640 - st.x) * pull) * s, oy + (st.y + (360 - st.y) * pull) * s)
+            val x = ox + (st.x + (640 - st.x) * pull) * s; val y = oy + (st.y + (360 - st.y) * pull) * s
+            val dx = x - cx; val dy = y - cy; val r = hypot(dx, dy)
+            if (rL < 1f || r < 1f) Pair(x, y)
+            else if (r < rL * 1.05f) Pair(-999f, -999f)                 // atrás da sombra: some
+            else { val k = (r + re2 / r) / r; Pair(cx + dx * k, cy + dy * k) }
         }
     } else {
         val k = t - TB

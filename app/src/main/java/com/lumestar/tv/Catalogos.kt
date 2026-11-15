@@ -58,6 +58,8 @@ object Catalogos {
         "Universal+" to Regex("\\buniversal ?\\+|universal plus\\b"),
     )
     val NOMES: List<String> get() = REGRAS.keys.toList()
+    /** Filtro para o que não foi identificado em nenhum serviço. */
+    const val OUTROS = "Outros"
 
     private val cache = HashMap<String, String>()
     private var cacheRev = -1
@@ -81,26 +83,65 @@ object Catalogos {
         for ((_, l) in Catalog.rows(tab)) for (i in l) { if (n >= limite) return; if (i.kind != LIVE && !Tmdb.naoAchou(i) && Tmdb.servicos(i, buscar = true) == null) n++ }
     }
 
-    /** Serviços que aparecem nesta aba, com quantos títulos cada um tem. */
+    /** Serviços que aparecem nesta aba, com quantos títulos cada um tem, e por fim "Outros" (sem origem identificada). */
     fun presentes(tab: String): List<Pair<String, Int>> {
-        val c = HashMap<String, Int>()
-        Catalog.rows(tab).forEach { (_, l) -> l.forEach { for (s in servicos(it)) c[s] = (c[s] ?: 0) + 1 } }
-        return REGRAS.keys.mapNotNull { k -> c[k]?.let { k to it } }
+        val c = HashMap<String, Int>(); var outros = 0
+        Catalog.rows(tab).forEach { (_, l) -> l.forEach {
+            val ss = servicos(it)
+            if (ss.isEmpty()) outros++ else for (s in ss) c[s] = (c[s] ?: 0) + 1
+        } }
+        val l = REGRAS.keys.mapNotNull { k -> c[k]?.let { k to it } }
+        return if (outros > 0) l + (OUTROS to outros) else l
     }
+
+    private fun bate(i: Item, servico: String) = if (servico == OUTROS) servicos(i).isEmpty() else servico in servicos(i)
 
     /** Fileiras da aba só com o serviço escolhido ("" = todos). */
     fun rows(tab: String, servico: String): List<Pair<String, List<Item>>> =
         if (servico.isEmpty()) Catalog.rows(tab)
-        else Catalog.rows(tab).map { (g, l) -> g to l.filter { servico in servicos(it) } }.filter { it.second.isNotEmpty() }
+        else Catalog.rows(tab).map { (g, l) -> g to l.filter { bate(it, servico) } }.filter { it.second.isNotEmpty() }
+
+    /** Igual a [presentes], mas sobre uma lista pronta (ex.: os lançamentos). */
+    fun presentesDe(itens: List<Item>): List<Pair<String, Int>> {
+        val c = HashMap<String, Int>(); var outros = 0
+        itens.forEach { val ss = servicos(it); if (ss.isEmpty()) outros++ else for (s in ss) c[s] = (c[s] ?: 0) + 1 }
+        val l = REGRAS.keys.mapNotNull { k -> c[k]?.let { k to it } }
+        return if (outros > 0) l + (OUTROS to outros) else l
+    }
+
+    fun amostraDe(itens: List<Item>, servico: String, n: Int = 8): List<Item> {
+        val l = itens.filter { bate(it, servico) }
+        return (l.filter { Tmdb.poster(it).isNotBlank() || it.logo.isNotBlank() } + l).distinctBy { it.id }.take(n)
+    }
+
+    /** Pede ao TMDB os serviços de uma lista pronta (aos poucos). */
+    fun prepararLista(itens: List<Item>, limite: Int = 400) {
+        var n = 0
+        for (i in itens) { if (n >= limite) return; if (i.kind != LIVE && !Tmdb.naoAchou(i) && Tmdb.servicos(i, buscar = true) == null) n++ }
+    }
+
+    /** Nome da categoria sem o serviço (o serviço já aparece no filtro acima): "Filmes | Netflix" → "Filmes". */
+    fun semServico(grupo: String): String {
+        val partes = grupo.split('|', '/', '·', '-').map { it.trim() }.filter { it.isNotEmpty() }
+        val fica = partes.filter { p -> val n = norm(p); REGRAS.values.none { rx -> rx.containsMatchIn(n) } }
+        return (if (fica.isEmpty()) partes.lastOrNull() ?: grupo else fica.joinToString(" · ")).ifBlank { grupo }
+    }
 
     /** Catálogo escolhido num bloco só (sem separar por categoria). O título não muda com a contagem: o cartão em foco não some. */
     fun bloco(tab: String, servico: String): List<Pair<String, List<Item>>> {
         val l = rows(tab, servico).flatMap { it.second }.distinctBy { it.id }.sortedBy { it.nt }
-        return if (l.isEmpty()) emptyList() else listOf("Tudo em $servico" to l)
+        return if (l.isEmpty()) emptyList() else listOf((if (servico == OUTROS) "Sem streaming identificado" else servico) to l)
+    }
+
+    /** Fileiras por gênero, sem repetir o nome do serviço no título (o filtro acima já diz qual é). */
+    fun generos(tab: String, servico: String): List<Pair<String, List<Item>>> {
+        val junta = LinkedHashMap<String, ArrayList<Item>>()
+        rows(tab, servico).forEach { (g, l) -> junta.getOrPut(semServico(g)) { ArrayList() }.addAll(l) }
+        return junta.entries.map { it.key to it.value.distinctBy { x -> x.id } }
     }
 
     /** Alguns títulos do serviço para passar na fita (os com capa primeiro). */
-    fun amostra(tab: String, servico: String, n: Int = 12): List<Item> {
+    fun amostra(tab: String, servico: String, n: Int = 8): List<Item> {
         val l = rows(tab, servico).flatMap { it.second }.distinctBy { it.id }
         return (l.filter { Tmdb.poster(it).isNotBlank() || it.logo.isNotBlank() } + l).distinctBy { it.id }.take(n)
     }
@@ -174,30 +215,33 @@ private class Quadro(val serv: String, val item: Item?, val n: Int = 0)
  * OK no quadro do serviço filtra a página (de novo = Todos); OK num título abre o título.
  */
 @Composable
-fun FitaCatalogo(st: AppState, tab: String, atual: String, locked: Boolean, onPick: (String) -> Unit) {
-    LaunchedEffect(tab, Catalog.rev, Tmdb.rev / 20) { try { Catalogos.preparar(tab) } catch (e: Throwable) {} }
-    val pres = remember(Catalog.rev, Store.adultOpen, tab, Tmdb.rev / 20) { Catalogos.presentes(tab) }
+fun FitaCatalogo(st: AppState, tab: String, atual: String, locked: Boolean, itens: List<Item>? = null, onPick: (String) -> Unit) {
+    LaunchedEffect(tab, Catalog.rev, Tmdb.rev / 20) { try { if (itens == null) Catalogos.preparar(tab) else Catalogos.prepararLista(itens) } catch (e: Throwable) {} }
+    val pres = remember(Catalog.rev, Store.adultOpen, tab, itens, Tmdb.rev / 20) { if (itens == null) Catalogos.presentes(tab) else Catalogos.presentesDe(itens) }
     if (pres.isEmpty()) return
-    val quadros = remember(pres, tab) {
+    val quadros = remember(pres, tab, itens) {
         buildList {
             add(Quadro("", null, pres.sumOf { it.second }))
-            pres.forEach { (s, n) -> add(Quadro(s, null, n)); Catalogos.amostra(tab, s).forEach { add(Quadro(s, it)) } }
+            pres.forEach { (s, n) ->
+                add(Quadro(s, null, n))
+                (if (itens == null) Catalogos.amostra(tab, s) else Catalogos.amostraDe(itens, s)).forEach { add(Quadro(s, it)) }
+            }
         }
     }
     var passando by remember(tab) { mutableStateOf(atual) }
     var focoI by remember(quadros) { mutableIntStateOf(-1) }
     Column(Modifier.padding(start = 28.dp, top = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            T("🎞  CATÁLOGOS", 11, C.a1, FontWeight.Bold)
+            T("🎞  CATÁLOGO", 11, C.a1, FontWeight.Bold)
             T(passando.ifEmpty { "Todos" }, 13, C.fg, FontWeight.ExtraBold)
-            if (atual.isNotEmpty()) T("· filtrando $atual (OK de novo no quadro para ver todos)", 11, C.muted)
+            T(if (atual.isEmpty()) "· aperte OK num quadro para filtrar por streaming (ou Outros)" else "· filtrando $atual · OK de novo mostra todos", 11, C.muted)
         }
         LazyRow(
             Modifier.padding(top = 6.dp, end = 28.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)),
             contentPadding = PaddingValues(horizontal = 0.dp), horizontalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             itemsIndexed(quadros, key = { _, q -> q.serv + "|" + (q.item?.id ?: "abre") }) { i, q ->
-                QuadroFita(st, q, atual, locked, dist = if (focoI >= 0) i - focoI else null,
+                QuadroFita(st, q, atual, locked, estilo = estiloDa(tab), dist = if (focoI >= 0) i - focoI else null,
                     aoFocar = { on -> if (on) { focoI = i; passando = q.serv } else if (focoI == i) focoI = -1 }, onPick = onPick)
             }
         }
@@ -209,22 +253,15 @@ private val FURO = Color(0xFF2B2620)
 private val CREME = Color(0xFFE8DCC0)
 
 @Composable
-private fun QuadroFita(st: AppState, q: Quadro, atual: String, locked: Boolean, dist: Int?, aoFocar: (Boolean) -> Unit, onPick: (String) -> Unit) {
+private fun QuadroFita(st: AppState, q: Quadro, atual: String, locked: Boolean, estilo: Int, dist: Int?, aoFocar: (Boolean) -> Unit, onPick: (String) -> Unit) {
     var f by remember { mutableStateOf(false) }
     val meuFoco = remember { FocusRequester() }
     val mola = spring<Float>(dampingRatio = .6f, stiffness = Spring.StiffnessMediumLow)
     val escala by animateFloatAsState(if (f) 1.1f else if (dist != null && !Perf.lite) 1f - .03f * minOf(abs(dist), 3) else 1f, mola, label = "q")
     val larg = if (q.item == null) 150.dp else 84.dp
     Column(
-        Modifier.width(larg + 10.dp).background(FILME)
-            .drawBehind { // furos do filme, em cima e embaixo de cada quadro (andam junto com a fita)
-                val passo = 18.dp.toPx(); val w = 9.dp.toPx(); val h = 6.dp.toPx(); var x = 4.dp.toPx()
-                while (x + w < size.width) {
-                    drawRoundRect(FURO, androidx.compose.ui.geometry.Offset(x, 4.dp.toPx()), androidx.compose.ui.geometry.Size(w, h), androidx.compose.ui.geometry.CornerRadius(2f, 2f))
-                    drawRoundRect(FURO, androidx.compose.ui.geometry.Offset(x, size.height - 4.dp.toPx() - h), androidx.compose.ui.geometry.Size(w, h), androidx.compose.ui.geometry.CornerRadius(2f, 2f))
-                    x += passo
-                }
-            }
+        Modifier.width(larg + 10.dp).background(when (estilo) { ESTILO_LANCAMENTO -> NOITE; else -> FILME })
+            .drawBehind { molduraFita(estilo, (q.serv + (q.item?.id ?: "")).hashCode()) }
             .padding(horizontal = 5.dp, vertical = 16.dp)
     ) {
         Box(
@@ -245,6 +282,10 @@ private fun QuadroFita(st: AppState, q: Quadro, atual: String, locked: Boolean, 
                 val sel = atual == q.serv
                 Column(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF2A2418), Color(0xFF0A0806)))).padding(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    // ícone do quadro: tela com play para streaming, estrela nos lançamentos
+                    if (q.serv.isNotEmpty() && q.serv != Catalogos.OUTROS) Box(Modifier.padding(bottom = 4.dp)) {
+                        Icon(if (estilo == ESTILO_LANCAMENTO) "estrela" else "telaplay", if (sel || f) CREME else CREME.copy(alpha = .75f), 20.dp)
+                    }
                     BasicText(q.serv.ifEmpty { "Todos" }.uppercase(), style = TextStyle(fontFamily = FontFamily.Serif, fontSize = 15.sp, letterSpacing = 2.sp, color = if (sel || f) CREME else CREME.copy(alpha = .8f), fontWeight = FontWeight.Bold), maxLines = 2)
                     Box(Modifier.padding(vertical = 5.dp).width(60.dp).height(1.dp).background(CREME.copy(alpha = .5f)))
                     BasicText("${q.n} títulos", style = TextStyle(fontFamily = FontFamily.Serif, fontSize = 10.sp, color = CREME.copy(alpha = .75f)))
@@ -267,6 +308,80 @@ private fun QuadroFita(st: AppState, q: Quadro, atual: String, locked: Boolean, 
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0xCC0A0806)).padding(horizontal = 4.dp, vertical = 2.dp)) {
                     BasicText(q.serv, style = TextStyle(fontSize = 8.sp, color = CREME, fontWeight = FontWeight.Bold), maxLines = 1)
                 }
+            }
+        }
+    }
+}
+
+
+// ---------------- molduras da fita por aba ----------------
+const val ESTILO_FILME = 0       // filme antigo: furos em cima e embaixo (Filmes e demais)
+const val ESTILO_LANCAMENTO = 1  // céu de festa: estrelas e fogos de artifício
+const val ESTILO_SERIE = 2       // listras branco e vermelho
+
+fun estiloDa(tab: String) = when (tab) { "lancamentos" -> ESTILO_LANCAMENTO; "series", "novelas" -> ESTILO_SERIE; else -> ESTILO_FILME }
+
+private val NOITE = Color(0xFF0B0A1E)
+private val VERMELHO = Color(0xFFD7263D)
+private val BRANCO = Color(0xFFF4F1EA)
+
+/** Desenha a borda de cima e de baixo do quadro conforme o estilo (anda junto com a fita). */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.molduraFita(estilo: Int, semente: Int) {
+    val faixa = 12.dp.toPx()
+    when (estilo) {
+        ESTILO_SERIE -> {
+            // listras diagonais branco/vermelho nas faixas de cima e de baixo
+            val passo = 10.dp.toPx()
+            for (y0 in listOf(0f, size.height - faixa)) {
+                drawRect(BRANCO, androidx.compose.ui.geometry.Offset(0f, y0), androidx.compose.ui.geometry.Size(size.width, faixa))
+                var x = -faixa
+                while (x < size.width + faixa) {
+                    val p = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(x, y0 + faixa); lineTo(x + passo / 2, y0 + faixa); lineTo(x + passo / 2 + faixa, y0); lineTo(x + faixa, y0); close()
+                    }
+                    drawPath(p, VERMELHO)
+                    x += passo
+                }
+            }
+        }
+        ESTILO_LANCAMENTO -> {
+            // faixas com estrelas e estouros de fogos (sempre os mesmos para o mesmo quadro)
+            val r = java.util.Random(semente.toLong())
+            val cores = listOf(Color(0xFFFFD166), Color(0xFFFF6FD8), Color(0xFF5AA8FF), Color(0xFF52D6A8), Color(0xFFFFFFFF))
+            for (y0 in listOf(0f, size.height - faixa)) {
+                var x = 6.dp.toPx()
+                while (x < size.width - 4.dp.toPx()) {
+                    val cy = y0 + faixa / 2; val c = cores[r.nextInt(cores.size)]
+                    if (r.nextInt(3) == 0) {
+                        // fogo: raios saindo do centro
+                        val raio = faixa * .42f
+                        for (k in 0 until 8) {
+                            val a = k * Math.PI.toFloat() / 4
+                            drawLine(c, androidx.compose.ui.geometry.Offset(x + kotlin.math.cos(a) * raio * .35f, cy + kotlin.math.sin(a) * raio * .35f),
+                                androidx.compose.ui.geometry.Offset(x + kotlin.math.cos(a) * raio, cy + kotlin.math.sin(a) * raio), strokeWidth = 1.2f)
+                        }
+                    } else {
+                        // estrela de 5 pontas
+                        val ro = faixa * .38f; val ri = ro * .45f
+                        val p = androidx.compose.ui.graphics.Path()
+                        for (k in 0 until 10) {
+                            val a = -Math.PI.toFloat() / 2 + k * Math.PI.toFloat() / 5; val rr = if (k % 2 == 0) ro else ri
+                            val px = x + kotlin.math.cos(a) * rr; val py = cy + kotlin.math.sin(a) * rr
+                            if (k == 0) p.moveTo(px, py) else p.lineTo(px, py)
+                        }
+                        p.close(); drawPath(p, c)
+                    }
+                    x += 9.dp.toPx() + r.nextInt(6).dp.toPx()
+                }
+            }
+        }
+        else -> {
+            // furos do filme antigo
+            val passo = 18.dp.toPx(); val w = 9.dp.toPx(); val h = 6.dp.toPx(); var x = 4.dp.toPx()
+            while (x + w < size.width) {
+                drawRoundRect(FURO, androidx.compose.ui.geometry.Offset(x, 4.dp.toPx()), androidx.compose.ui.geometry.Size(w, h), androidx.compose.ui.geometry.CornerRadius(2f, 2f))
+                drawRoundRect(FURO, androidx.compose.ui.geometry.Offset(x, size.height - 4.dp.toPx() - h), androidx.compose.ui.geometry.Size(w, h), androidx.compose.ui.geometry.CornerRadius(2f, 2f))
+                x += passo
             }
         }
     }

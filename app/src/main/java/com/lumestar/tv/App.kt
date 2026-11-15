@@ -10,6 +10,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -93,6 +94,9 @@ class Nav(val id: String, val label: String, val icon: String, val desc: String,
 private val IC = mapOf(
     "home" to "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
     "entrar" to "M10 17l5-5-5-5M15 12H3M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4",
+    // streaming: tela com sinal de play · lançamentos: estrela
+    "telaplay" to "M3 5h18v12H3zM8 20h8M12 17v3M10.5 9.2v3.6l3.2-1.8z",
+    "estrela" to "M12 3.2l2.5 5.4 5.9.7-4.4 4 1.2 5.8L12 16.2 6.8 19.1 8 13.3 3.6 9.3l5.9-.7z",
     "novo" to "M15 19c0-3-2.5-5-6-5s-6 2-6 5M9 11a3.5 3.5 0 1 0 0-7a3.5 3.5 0 1 0 0 7zM19 8v6M16 11h6",
     "convidado" to "M12 12a4 4 0 1 0 0-8a4 4 0 1 0 0 8zM4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5",
     "search" to "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM20 20l-4-4",
@@ -119,8 +123,8 @@ val MENU = listOf(
     Nav("pesquisa", "Pesquisa", "search", "Teclado virtual flutuante com sugestões e busca por voz.", "Chega na entrega 2, já buscando dentro da sua lista."),
     Nav("aovivo", "TV ao vivo", "live", "Canais de TV aberta separados por categoria.", "Chega na entrega 2, lendo os canais da sua lista IPTV."),
     Nav("lista", "Minha lista", "heart", "Tudo o que você favoritar apertando OK duas vezes.", "Chega na entrega 2."),
-    Nav("streaming", "Streaming", "grid", "Netflix, Prime Video, Disney+, HBO Max, Apple TV, Globoplay, YouTube, Pluto TV, Mercado Play e Plex.", "Chega na entrega 4, abrindo os apps oficiais instalados na TV."),
-    Nav("lancamentos", "Lançamentos", "spark", "Tudo da sua lista com data de lançamento no ano atual.", "Chega na entrega 2."),
+    Nav("streaming", "Streaming", "telaplay", "Netflix, Prime Video, Disney+, HBO Max, Apple TV, Globoplay, YouTube, Pluto TV, Mercado Play e Plex.", "Chega na entrega 4, abrindo os apps oficiais instalados na TV."),
+    Nav("lancamentos", "Lançamentos", "estrela", "Tudo da sua lista com data de lançamento no ano atual.", "Chega na entrega 2."),
     Nav("filmes", "Filmes", "film", "Destaque com sinopse e fileiras por categoria, em ordem alfabética.", "Chega na entrega 2."),
     Nav("series", "Séries", "series", "Destaque com sinopse e fileiras por categoria, em ordem alfabética.", "Chega na entrega 2."),
     Nav("novelas", "Novelas", "novela", "Fileiras por categoria, em ordem alfabética.", "Chega na entrega 2."),
@@ -215,7 +219,7 @@ class AppState(val prefs: Prefs) {
     var voltarFoco: FocusRequester? = null
     fun voltarParaCartao() { val r = voltarFoco; if (r != null) focusLater(r) else refocus++ }
     fun play(r: PlayReq) { pendingOpen?.cancel(); try { Radio.parar() } catch (e: Throwable) {}; player = r }
-    fun closePlayer() { player = null; voltarParaCartao() }
+    fun closePlayer() { player = null; voltarParaCartao(); Conta.conferirDeNovo() }
     /** Recria o reprodutor do zero (ex.: trocar o modo de som), mesmo que seja o mesmo vídeo. */
     var playerGen by mutableIntStateOf(0)
     fun reabrirPlayer(r: PlayReq) { playerGen++; player = r }
@@ -319,6 +323,16 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
         }
     }
     val opening by remember { derivedStateOf { st.openT >= 0f } }
+    DisposableEffect(Unit) {
+        // conta bloqueada no painel: fecha vídeo, telas e ajustes, e volta para o Início como convidado
+        Conta.aoPerderAcesso = {
+            st.player = null; st.detail = null; st.kb = null; st.versoes = null; st.streamApp = null; st.catalogo = null
+            st.updAsk = false; st.loginAsk = false; st.cfgSel = "contas"
+            if (st.page == "config") st.page = "inicio"
+            st.refocus++
+        }
+        onDispose { Conta.aoPerderAcesso = null }
+    }
     LaunchedEffect(st.refocus) { if (st.refocus > 0) { delay(60); try { st.navReq[st.page]?.requestFocus() } catch (e: Exception) {} } }
     LaunchedEffect(st.focusTick) { val r = st.focusTarget; if (r != null) { delay(60); try { r.requestFocus() } catch (e: Exception) { st.refocus++ } } }
     BackHandler(enabled = !opening && !st.overlay || st.exitAsk || (st.updAsk && st.player == null) || (st.versoes != null && st.player == null) || (st.streamApp != null && st.player == null) || (st.loginAsk && st.player == null)) {
@@ -484,10 +498,15 @@ private fun Page(st: AppState, locked: Boolean) {
                 "assistente" -> AssistantPage(st, locked)
                 "filmes", "series", "novelas", "infantil", "documentarios", "esportes", "noticias" -> {
                     var servico by remember(n.id) { mutableStateOf("") }
-                    // catálogo escolhido: tudo dele num bloco só; o TMDB completa aos poucos sem trocar a fileira (o foco não sai do lugar)
+                    // filtro (fita) → streaming escolhido num bloco só → gêneros, sem repetir o nome do streaming
                     TabPage(st, n.id, n.label, n.desc, locked, rowsKey = servico, refresh = if (servico.isEmpty()) 0 else Tmdb.rev / 20,
-                        rowsOf = { if (servico.isEmpty()) Catalog.rows(n.id) else Catalogos.bloco(n.id, servico) },
-                        top = { FitaCatalogo(st, n.id, servico, locked) { servico = it } })
+                        rowsOf = { if (servico.isEmpty()) Catalog.rows(n.id) else Catalogos.generos(n.id, servico) },
+                        top = {
+                            FitaCatalogo(st, n.id, servico, locked) { servico = it }
+                            if (servico.isNotEmpty()) Catalogos.bloco(n.id, servico).forEach { (g, l) ->
+                                Box(Modifier.padding(start = 28.dp)) { ItemRow(st, g, l, locked) }
+                            }
+                        })
                 }
                 else -> Column(Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 56.dp)) {
                     T(n.label, 28, C.fg, FontWeight.ExtraBold)
@@ -533,6 +552,7 @@ fun cfgName(id: String): String? = CFG.firstOrNull { it.id == id }?.name
 fun CfgPanelById(st: AppState, id: String) { CFG.firstOrNull { it.id == id }?.let { CfgPanel(st, it, false) } }
 
 private val CFG = listOf(
+    Cfg("conta", "Minha conta", 1, ""),
     Cfg("contas", "Contas IPTV", 1, "Até 3 contas com URL do servidor, usuário e senha (padrão Xtream Codes). A senha fica guardada criptografada no aparelho."),
     Cfg("listas", "Listas e formatos", 1, ""),
     Cfg("tmdb", "Capas e sinopses (TMDB)", 1, ""),
@@ -561,20 +581,22 @@ private fun Settings(st: AppState, locked: Boolean) {
     var sel by remember { mutableStateOf(st.cfgSel) }
     LaunchedEffect(sel) { st.cfgSel = sel }
     Column(Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 56.dp)) {
-        Block(st, 1) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) { T("Configurações", 30, C.fg, FontWeight.ExtraBold); ContaResumo(st, locked) } }
+        Block(st, 1) { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { T("Configurações", 30, C.fg, FontWeight.ExtraBold, modifier = Modifier.weight(1f)); ContaResumo(st, locked) } }
         Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             Block(st, 2) {
                 // ao voltar do painel para a lista, o foco vai para a opção aberta (não para a mais próxima na altura)
                 val reqs = remember { CFG.associate { it.id to FocusRequester() } }
-                Column(Modifier.width(230.dp).fillMaxHeight().focusProperties { enter = { reqs[sel] ?: FocusRequester.Default } }.verticalScroll(rememberScrollState()).focusGroup().padding(bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                val rolLista = rememberScrollState(); val esc = rememberCoroutineScope()
+                Column(Modifier.width(230.dp).fillMaxHeight().focusProperties { enter = { reqs[sel] ?: FocusRequester.Default } }.rolarComSetas(rolLista, esc).verticalScroll(rolLista).focusGroup().padding(bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     CFG.forEach { c -> Box(Modifier.focusRequester(reqs.getValue(c.id))) { CfgItem(c, sel == c.id, locked) { sel = c.id } } }
                 }
             }
             Block(st, 3) {
+                val rolPainel = remember(sel) { ScrollState(0) }; val esc2 = rememberCoroutineScope()
                 Column(
                     Modifier.fillMaxWidth().fillMaxHeight().padding(bottom = 18.dp).clip(RoundedCornerShape(16.dp)).background(C.panel).border(1.dp, C.line, RoundedCornerShape(16.dp))
-                        .verticalScroll(rememberScrollState()).padding(20.dp).focusGroup(),
+                        .rolarComSetas(rolPainel, esc2).verticalScroll(rolPainel).padding(20.dp).focusGroup(),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) { CfgPanel(st, CFG.first { it.id == sel }, locked) }
             }
@@ -686,6 +708,7 @@ private fun CfgPanel(st: AppState, c: Cfg, locked: Boolean) {
         "ai" -> AiImagePanel(st, locked)
         "audio" -> AiAudioPanel(st, locked)
         "tema" -> ThemePanel(st, locked)
+        "conta" -> MinhaConta(st, locked)
         "clima" -> WeatherPanel(st, locked)
         "controle" -> RemotePanel(st, locked)
         "celular" -> CelularPanel(st, locked)

@@ -3,6 +3,8 @@ package com.lumestar.tv
 import android.os.SystemClock
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.lazy.LazyListState
@@ -60,6 +62,9 @@ import coil.request.ImageRequest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/** Quanto o cartão em foco cresce. O espaço da fileira já é reservado por este valor, então nada é empurrado. */
+const val ZOOM = 1.12f
+
 /** Cor de capa gerada pelo nome, para quando o título não tem imagem. */
 fun coverBrush(seed: String): Brush {
     val h = ((seed.hashCode() % 360) + 360) % 360
@@ -92,12 +97,11 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
     var f by remember { mutableStateOf(false) }
     // biblioteca estilo PS5: o cartão em foco cresce antes do OK e os vizinhos se afastam; a mola dá o efeito de onda
     val onda = !Perf.lite
-    val mola = spring<Float>(dampingRatio = .58f, stiffness = Spring.StiffnessMediumLow)
-    val alvoEscala = when { !onda -> if (f) 1.08f else 1f; f -> 1.24f; dist == null -> 1f; else -> 1f - .045f * minOf(kotlin.math.abs(dist), 3) }
-    val alvoX = if (!onda || dist == null || dist == 0) 0f else kotlin.math.sign(dist.toFloat()) * when (kotlin.math.abs(dist)) { 1 -> 22f; 2 -> 14f; else -> 8f }
-    val alvoY = if (!onda) 0f else if (f) -6f else if (dist != null && kotlin.math.abs(dist) == 1) 3f else 0f
+    val mola = spring<Float>(dampingRatio = .72f, stiffness = Spring.StiffnessMediumLow)
+    // o cartão em foco cresce pouco e os vizinhos encolhem: o conjunto cabe no espaço que já estava reservado
+    val alvoEscala = when { !onda -> if (f) 1.06f else 1f; f -> ZOOM; dist == null -> 1f; else -> 1f - .05f * minOf(kotlin.math.abs(dist), 3) }
+    val alvoY = if (!onda) 0f else if (f) -4f else 0f
     val escala by animateFloatAsState(alvoEscala, mola, label = "escala")
-    val desloc by animateFloatAsState(alvoX, mola, label = "x")
     val subida by animateFloatAsState(alvoY, mola, label = "y")
     val scope = rememberCoroutineScope()
     val fav = remember(Store.rev) { Store.favs.contains(it.id) }
@@ -107,7 +111,7 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
     val meuFoco = remember { androidx.compose.ui.focus.FocusRequester() }
     Column(
         Modifier.width(w).focusRequester(meuFoco)
-            .graphicsLayer { scaleX = escala; scaleY = escala; translationX = desloc * density; translationY = subida * density; transformOrigin = TransformOrigin(.5f, .62f) }
+            .graphicsLayer { scaleX = escala; scaleY = escala; translationY = subida * density; transformOrigin = TransformOrigin(.5f, .5f) }
             .focusProperties { canFocus = !locked }
             .onFocusChanged { x -> val n = x.isFocused; if (n && !f) { Sfx.tick(); st.mostrarFundo(it); android.util.Log.i("LumeStar", "foco: cartão") }; if (n != f) aoFocar(n); f = n }
             .clickable(remember { MutableInteractionSource() }, null) {
@@ -151,7 +155,9 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
             if (f) Box(Modifier.matchParentSize().background(Brush.linearGradient(0f to Color.White.copy(alpha = .22f), .45f to Color.Transparent)))
             if (f) Box(Modifier.matchParentSize().border(2.dp, C.a1, RoundedCornerShape(10.dp)))
         }
-        T(caption ?: if (wide) Tmdb.title(it) else listOf(it.group, if (it.year > 0) it.year.toString() else "").filter { it.isNotBlank() }.joinToString(" · "), 10, if (f) C.fg else C.muted, maxLines = 1)
+        Box(Modifier.fillMaxWidth().height(13.dp), contentAlignment = Alignment.CenterStart) {
+            T(caption ?: if (wide) Tmdb.title(it) else listOf(it.group, if (it.year > 0) it.year.toString() else "").filter { it.isNotBlank() }.joinToString(" · "), 8, if (f) C.fg else C.muted, maxLines = 1)
+        }
     }
 }
 
@@ -163,7 +169,14 @@ fun ItemRow(st: AppState, title: String, items: List<Item>, locked: Boolean, cap
             T("${items.size}", 11, C.dim, FontWeight.SemiBold)
         }
         var focoI by remember(items) { mutableIntStateOf(-1) }
-        LazyRow(contentPadding = PaddingValues(start = 20.dp, end = 60.dp, top = if (Perf.lite) 10.dp else 22.dp, bottom = if (Perf.lite) 12.dp else 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        val largo = items.firstOrNull()?.kind == LIVE
+        val alt = (if (largo) 95.dp else 158.dp) * ZOOM + 13.dp + 10.dp   // altura reservada para o cartão em zoom + legenda
+        LazyRow(
+            Modifier.height(alt),
+            contentPadding = PaddingValues(start = 20.dp, end = 60.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (Perf.lite) 14.dp else 18.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             itemsIndexed(items, key = { _, x -> x.id }) { i, x ->
                 Card(st, x, locked, caption = captions[x.id], dist = if (focoI >= 0) i - focoI else null,
                     aoFocar = { on -> if (on) focoI = i else if (focoI == i) focoI = -1 })
@@ -188,12 +201,20 @@ fun Hero(st: AppState, list: List<HeroEntry>, locked: Boolean) {
         e0.text.ifBlank { m.overview }, m.posterUrl(500).ifBlank { e0.img }, e0.item, null)
     val bgImg = m?.backdropUrl()?.ifBlank { null } ?: e.img
     val fav = remember(Store.rev, e.item) { e.item?.let { Store.favs.contains(it.id) } ?: false }
+    // com tema de cenário, o destaque não mostra foto nenhuma (não briga com a imagem do tema)
+    val comTema = C.pal.img != 0 || C.pal.custom
+    val ctx = LocalContext.current
+    CorCapa.rev.let { }
+    val tom = e.item?.let { CorCapa.de(ctx, it) } ?: C.a1
+    val cor by animateColorAsState(tom, tween(700), label = "tomhero")
+    // os títulos do destaque entram na frente da fila do TMDB, para a capa aparecer logo
+    LaunchedEffect(list) { list.forEach { x -> x.item?.let { Tmdb.meta(it) } } }
     Box(Modifier.fillMaxWidth().height(262.dp).padding(end = 0.dp)) {
-        Box(Modifier.fillMaxSize().background(coverBrush(e.title)))
-        Img(bgImg, 960, 540, Modifier.fillMaxSize().graphicsLayer { alpha = if (bgImg != e.img) .62f else .5f })
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(C.bg, cor.copy(alpha = .55f)))))
+        if (!comTema) Img(bgImg, 960, 540, Modifier.fillMaxSize().graphicsLayer { alpha = if (bgImg != e.img) .62f else .5f })
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xF5050816), .5f to Color(0xB8050816), 1f to Color(0x26050816))))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.55f to Color.Transparent, 1f to C.bg)))
-        if (e.img.isNotBlank() && e.item != null && e.item.kind != LIVE) {
+        if (!comTema && e.img.isNotBlank() && e.item != null && e.item.kind != LIVE) {
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 56.dp).width(140.dp).height(210.dp).graphicsLayer { rotationZ = 4f }.clip(RoundedCornerShape(12.dp))) {
                 Img(e.img, 280, 420, Modifier.fillMaxSize())
             }
@@ -408,74 +429,121 @@ fun Modifier.semFugirParaOMenu(state: LazyListState, scope: CoroutineScope): Mod
 }
 
 /**
- * Fundo da página com a imagem do título em foco: camada separada atrás dos cartões (não se mistura com eles),
- * levemente ampliada e deslocada para dar profundidade (efeito 3D). No modo leve não aparece.
+ * Cor que representa a capa de um título. Lê a capa num tamanho miúdo (24 x 36, direto do cache do Coil)
+ * e tira a cor média puxada para o lado mais vivo. Fica guardada na memória: nada é baixado de novo.
  */
-@Composable
-fun FundoFoco(st: AppState) {
-    if (Perf.lite) return
-    // espera parar num cartão (navegação rápida não carrega imagem a cada passo)
-    LaunchedEffect(st.fundoPedido) { delay(260); st.fundo = st.fundoPedido }
-    val it = st.fundo ?: return
-    Tmdb.rev.let { }
-    val url = remember(it.id, Tmdb.rev) { Tmdb.meta(it)?.backdropUrl(1280)?.ifBlank { null } ?: if (it.kind == LIVE) "" else Tmdb.poster(it) }
-    if (url.isBlank()) return
-    val ctx = LocalContext.current
-    Box(Modifier.fillMaxSize()) {
-        AsyncImage(
-            model = remember(url) { ImageRequest.Builder(ctx).data(url).size(960, 540).crossfade(600).build() },
-            contentDescription = null, contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = .42f; scaleX = 1.08f; scaleY = 1.08f; translationX = 18f * density }
-        )
-        // véu: escurece embaixo e à esquerda, onde ficam os cartões e o texto, para o fundo não se misturar com eles
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .35f to C.bg.copy(alpha = .55f), 1f to C.bg.copy(alpha = .97f))))
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to C.bg.copy(alpha = .9f), .45f to C.bg.copy(alpha = .25f), 1f to Color.Transparent)))
+object CorCapa {
+    private val cache = HashMap<String, Color>()
+    private val pedindo = HashSet<String>()
+    var rev by mutableIntStateOf(0); private set
+
+    fun de(ctx: android.content.Context, it: Item): Color? {
+        val url = (if (it.kind == LIVE) it.logo else Tmdb.poster(it).ifBlank { it.logo }).ifBlank { return null }
+        cache[url]?.let { c -> return c }
+        if (!pedindo.add(url)) return null
+        val req = ImageRequest.Builder(ctx).data(url).size(24, 36).allowHardware(false)
+            .target(
+                onSuccess = { d ->
+                    val b = (d as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                    cache[url] = if (b == null) C.a1 else media(b)
+                    rev++
+                },
+                onError = { cache[url] = C.a1; rev++ }
+            ).build()
+        coil.Coil.imageLoader(ctx).enqueue(req)
+        return null
+    }
+
+    private fun media(b: android.graphics.Bitmap): Color {
+        var r = 0L; var g = 0L; var bl = 0L; var n = 0L
+        val px = IntArray(b.width * b.height)
+        b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
+        for (p in px) {
+            val pr = (p shr 16) and 255; val pg = (p shr 8) and 255; val pb = p and 255
+            val mx = maxOf(pr, pg, pb); val mn = minOf(pr, pg, pb)
+            val peso = 1 + (mx - mn) / 32          // cor viva conta mais que cinza
+            r += pr.toLong() * peso; g += pg.toLong() * peso; bl += pb.toLong() * peso; n += peso
+        }
+        if (n == 0L) return C.a1
+        val hsv = FloatArray(3)
+        android.graphics.Color.RGBToHSV((r / n).toInt(), (g / n).toInt(), (bl / n).toInt(), hsv)
+        hsv[1] = (hsv[1] * 1.5f).coerceIn(.25f, .85f)   // mais viva
+        hsv[2] = hsv[2].coerceIn(.3f, .72f)             // nem apagada, nem clara demais
+        return Color(android.graphics.Color.HSVToColor(hsv))
     }
 }
 
 /**
- * Assistente IA: compilado de expressões das 5 partes do desenho (na ordem dos nomes):
- * parte1 olhos fechados · parte2 olhos abertos · parte3 piscando · parte4 sorriso natural · parte5 gargalhada.
- * Ao abrir: acorda (1 → 2). Parada: olhos abertos, pisca (1 por instantes) e às vezes dá uma piscadela (3).
- * A cada resposta: sorriso natural (4); de vez em quando, gargalhada (5). Respira de leve.
+ * Fundo da página tingido pela capa do título em foco: luz colorida que nasce atrás da capa e se apaga
+ * nas bordas, sem baixar imagem grande (só a cor). Nos temas com cenário não aparece, para não brigar com o tema.
  */
 @Composable
-fun AvatarIA(altura: androidx.compose.ui.unit.Dp, sorrir: Int = 0) {
-    val partes = remember { listOf(R.drawable.ia_parte1_olhos_fechados, R.drawable.ia_parte2_olhos_abertos, R.drawable.ia_parte3_olhos_piscando, R.drawable.ia_parte4_sorriso_natural, R.drawable.ia_parte5_gargalhada) }
-    var parte by remember { mutableIntStateOf(0) } // índice em [partes]
-    var falando by remember { mutableStateOf(false) }
-    // acorda e depois vive: piscar, piscadela e, de tempos em tempos, o compilado inteiro
-    LaunchedEffect(Unit) {
-        parte = 0; delay(900); parte = 1
-        var n = 0
-        while (true) {
-            delay(kotlin.random.Random.nextLong(2800, 5200))
-            if (falando) continue
-            n++
-            when {
-                n % 7 == 0 -> { parte = 3; delay(1200); parte = 4; delay(1000); parte = 3; delay(600); parte = 1 } // compilado: sorriso → gargalhada → sorriso
-                kotlin.random.Random.nextInt(5) == 0 -> { parte = 2; delay(450); parte = 1 }                    // piscadela
-                else -> { parte = 0; delay(140); parte = 1 }                                                     // piscar
-            }
-        }
+fun FundoFoco(st: AppState) {
+    if (Perf.lite || C.pal.img != 0 || C.pal.custom) return
+    LaunchedEffect(st.fundoPedido) { delay(220); st.fundo = st.fundoPedido }
+    val it = st.fundo ?: return
+    val ctx = LocalContext.current
+    CorCapa.rev.let { }
+    val alvo = CorCapa.de(ctx, it) ?: C.a1
+    val cor by animateColorAsState(alvo, tween(700), label = "cor")
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().background(Brush.radialGradient(
+            listOf(cor.copy(alpha = .40f), cor.copy(alpha = .16f), Color.Transparent),
+            center = androidx.compose.ui.geometry.Offset(260f, 420f), radius = 900f)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+            listOf(cor.copy(alpha = .14f), Color.Transparent, C.bg.copy(alpha = .45f)))))
     }
-    // respondeu: sorri; a cada 4 respostas, gargalha
-    LaunchedEffect(sorrir) {
-        if (sorrir > 1) {
-            falando = true
-            if (sorrir % 4 == 0) { parte = 3; delay(500); parte = 4; delay(1000) }
-            parte = 3; delay(2000); parte = 1
-            falando = false
+}
+
+/** Humor da resposta da assistente: decide a expressão. */
+const val HUMOR_NEUTRO = 0   // resposta comum: sorriso
+const val HUMOR_OK = 1       // diagnóstico sem nada de errado: gargalhada
+const val HUMOR_ERRO = 2     // diagnóstico com problema: olhos fechados
+
+/**
+ * Assistente IA com as 5 partes do desenho, cada troca segura no mínimo 1 segundo:
+ * parte1 olhos fechados · parte2 olhos abertos · parte3 piscando · parte4 sorriso · parte5 gargalhada.
+ * Fora da conversa: parada na parte1. Na conversa: alterna parte2 e parte3.
+ * A cada resposta: sorriso (parte4); se o diagnóstico deu tudo certo, gargalhada (parte5);
+ * se deu erro, volta para a parte1 e fica assim até a próxima resposta.
+ */
+@Composable
+fun AvatarIA(altura: androidx.compose.ui.unit.Dp, conversando: Boolean = false, respostas: Int = 0, humor: Int = HUMOR_NEUTRO) {
+    val partes = remember { listOf(R.drawable.ia_parte1_olhos_fechados, R.drawable.ia_parte2_olhos_abertos, R.drawable.ia_parte3_olhos_piscando, R.drawable.ia_parte4_sorriso_natural, R.drawable.ia_parte5_gargalhada) }
+    var parte by remember { mutableIntStateOf(0) }
+    LaunchedEffect(conversando, respostas, humor) {
+        if (!conversando) { parte = 0; return@LaunchedEffect }
+        if (respostas > 0) when (humor) {
+            HUMOR_ERRO -> { parte = 0; return@LaunchedEffect }                 // erro: olhos fechados até a próxima resposta
+            HUMOR_OK -> { parte = 3; delay(1000); parte = 4; delay(1000); parte = 3; delay(1000) }
+            else -> { parte = 3; delay(2000) }
         }
+        // resto da conversa: olhos abertos e piscadela, sempre com 1 s no mínimo em cada quadro
+        while (true) { parte = 1; delay(kotlin.random.Random.nextLong(2000, 4000)); parte = 2; delay(1000) }
     }
     val resp = if (Perf.lite) 0f else {
         val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "resp")
         inf.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(3200), androidx.compose.animation.core.RepeatMode.Reverse), label = "r").value
     }
     Box(Modifier.height(altura).width(altura * .629f).graphicsLayer { translationY = -3f * density * resp; val k = 1f + .012f * resp; scaleX = k; scaleY = k }) {
-        // troca suave entre as partes (rápida o bastante para o piscar parecer piscar)
-        androidx.compose.animation.Crossfade(parte, animationSpec = androidx.compose.animation.core.tween(if (parte == 0) 70 else 160), label = "expressao") { p ->
+        androidx.compose.animation.Crossfade(parte, animationSpec = tween(260), label = "expressao") { p ->
             androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(partes[p]), null, Modifier.fillMaxSize())
+        }
+    }
+}
+
+
+/**
+ * Painel que rola com as setas do controle: se não houver mais nada para focar para baixo (ou para cima),
+ * a seta rola o texto em vez de deixar o painel parado ou mandar o foco para outro lugar.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+fun Modifier.rolarComSetas(scroll: androidx.compose.foundation.ScrollState, scope: CoroutineScope): Modifier = this.focusProperties {
+    exit = { dir ->
+        when (dir) {
+            FocusDirection.Down -> if (scroll.value < scroll.maxValue) { scope.launch { scroll.animateScrollBy(260f) }; FocusRequester.Cancel } else FocusRequester.Default
+            FocusDirection.Up -> if (scroll.value > 0) { scope.launch { scroll.animateScrollBy(-260f) }; FocusRequester.Cancel } else FocusRequester.Default
+            else -> FocusRequester.Default
         }
     }
 }
