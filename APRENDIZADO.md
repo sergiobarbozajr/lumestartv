@@ -114,6 +114,7 @@ Como investigar um fechamento:
 | 102 | Faixas pretas não achadas em alguns canais | Logotipo do canal no canto da faixa "sujava" a linha | Linhas e colunas julgadas só pela parte central. | 0.12.5 |
 | 103 | Ajuste manual de tela valia para todos os vídeos | Ampliação era global | Ampliação guardada só para o conteúdo ajustado (aprendizado) e registrada no log com o que o automático tinha medido. | 0.12.5 |
 | 104 | Títulos identificados antes da 0.12.5 continuavam na aba errada | A classe só era calculada em identificações novas | Título já identificado sem classe busca os detalhes uma vez e guarda a classe; vale na próxima carga do catálogo. | 0.12.6 |
+| 105 | Rádio sem ambiente e com blocos grandes | — | Três cenários com ambiente próprio na tela: Mundo (as mais ouvidas do mundo), Férias (internacionais por país) e Nacional (cidade e estado); favoritas e busca em blocos pequenos; cartões de rádio menores. | 0.12.6 |
 
 Lições gerais:
 - Regra de navegação em bibliotecas (cartões em fileiras): seta para cima/baixo mantém a coluna e alinha a rolagem das fileiras; esquerda/direita andam na fileira; voltar leva ao item da aba no menu e retornar devolve ao mesmo cartão.
