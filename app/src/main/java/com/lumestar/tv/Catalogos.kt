@@ -87,8 +87,15 @@ object Catalogos {
         for ((_, l) in Catalog.rows(tab)) for (i in l) { if (n >= limite) return; if (i.kind != LIVE && !Tmdb.naoAchou(i) && Tmdb.servicos(i, buscar = true) == null) n++ }
     }
 
+    private val presCache = java.util.concurrent.ConcurrentHashMap<String, List<Pair<String, Int>>>()
+    private fun chavePres(tab: String) = tab + "|" + Catalog.rev + "|" + Store.adultOpen
+    /** Contagem do filtro já pronta (sem calcular nada); null = ainda não calculada. */
+    fun presentesProntos(tab: String) = presCache[chavePres(tab)]
+
     /** Serviços que aparecem nesta aba, com quantos títulos cada um tem, e por fim "Outros" (sem origem identificada). */
-    fun presentes(tab: String): List<Pair<String, Int>> {
+    fun presentes(tab: String): List<Pair<String, Int>> = presentesCalc(tab).also { presCache[chavePres(tab)] = it }
+
+    private fun presentesCalc(tab: String): List<Pair<String, Int>> {
         val c = HashMap<String, Int>(); var outros = 0
         Catalog.rows(tab).forEach { (_, l) -> l.forEach {
             val ss = servicos(it)
@@ -228,7 +235,7 @@ fun BarraCatalogo(st: AppState, tab: String, atual: String, locked: Boolean, ite
     LaunchedEffect(tab, Catalog.rev) {
         while (true) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { try { if (itens == null) Catalogos.preparar(tab) else Catalogos.prepararLista(itens) } catch (e: Throwable) {} }; ocioso() }
     }
-    val pres by androidx.compose.runtime.produceState(emptyList<Pair<String, Int>>(), Catalog.rev, Store.adultOpen, tab, itens) {
+    val pres by androidx.compose.runtime.produceState((if (itens == null) Catalogos.presentesProntos(tab) ?: Catalogos.presentes(tab) else Catalogos.presentesDe(itens)), Catalog.rev, Store.adultOpen, tab, itens) {
         while (true) {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { try { if (itens == null) Catalogos.presentes(tab) else Catalogos.presentesDe(itens) } catch (e: Throwable) { null } }?.let { value = it }
             ocioso()

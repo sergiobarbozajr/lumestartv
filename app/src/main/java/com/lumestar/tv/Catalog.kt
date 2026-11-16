@@ -157,6 +157,14 @@ object Catalog {
         android.util.Log.i("LumeStar", "versões agrupadas: ${b.versoes.values.distinctBy { it[0].id }.size} títulos em ${b.items.size} itens")
         rowsCache.clear()
         rev++
+        // deixa as fileiras das abas principais (e a contagem do filtro) prontas em segundo plano, antes de o usuário entrar
+        val r = rev
+        Thread {
+            for (t in listOf("filmes", "series", "novelas", "infantil", "documentarios", "lancamentos", "esportes", "noticias", "aovivo")) {
+                if (rev != r) return@Thread
+                try { rows(t); if (t != "aovivo") Catalogos.presentes(t) } catch (e: Throwable) {}
+            }
+        }.apply { priority = Thread.MIN_PRIORITY }.start()
     }
 
     fun publish(list: List<Item>) = apply(build(list))
