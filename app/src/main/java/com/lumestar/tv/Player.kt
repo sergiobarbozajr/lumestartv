@@ -181,12 +181,15 @@ private fun tracksOf(t: Tracks, type: Int): List<TrackOpt> {
     return out
 }
 
-/** Erro do decodificador cujo formato é de áudio (o som já estava sendo decodificado no app: trocar para PCM não muda nada). */
+/** Erro vindo do renderizador de som (formato de áudio): não é culpa da saída de vídeo. */
 @OptIn(UnstableApi::class)
-private fun audioFalhaDecoder(e: PlaybackException): Boolean =
-    e.errorCode in 4001..4003 && (e as? androidx.media3.exoplayer.ExoPlaybackException)?.let {
+private fun erroDoSom(e: PlaybackException): Boolean =
+    (e as? androidx.media3.exoplayer.ExoPlaybackException)?.let {
         it.type == androidx.media3.exoplayer.ExoPlaybackException.TYPE_RENDERER && MimeTypes.isAudio(it.rendererFormat?.sampleMimeType)
     } == true
+
+/** Erro do decodificador cujo formato é de áudio (o som já estava sendo decodificado no app: trocar para PCM não muda nada). */
+private fun audioFalhaDecoder(e: PlaybackException): Boolean = e.errorCode in 4001..4003 && erroDoSom(e)
 
 @OptIn(UnstableApi::class)
 private class Engine(ctx: android.content.Context, cacheMs: Int, live: Boolean = false) {
@@ -339,7 +342,7 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
     var semFoto by remember { mutableStateOf(false) }                    // a TV não deixa ver o quadro (modo direto)
     var cmpOn by remember { mutableStateOf(false) }
     // estado da IA de imagem neste vídeo: cap = limite do disjuntor (2 Ultra, 1 Alta, 0 sem reforço)
-    val ai = remember { object { var key = ""; var cap = 2; var hadFx = false; var compare = false; var lost = 0L; var stable = 0; var tier = 0; var outH = 0; var hot = 0; var bestOn = false; var buffered = false; val hist = LongArray(10); var idx = 0 } }
+    val ai = remember { object { var key = ""; var cap = 2; var hadFx = false; var quadro1 = 0; var compare = false; var lost = 0L; var stable = 0; var tier = 0; var outH = 0; var hot = 0; var bestOn = false; var buffered = false; val hist = LongArray(10); var idx = 0 } }
     val rootFocus = remember { FocusRequester() }
     val playFocus = remember { FocusRequester() }
     val panelFocus = remember { FocusRequester() }
@@ -502,24 +505,27 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
 
     // Falha de som. Saída de som (5xxx ou som travado): 1º reabre o vídeo com o som em PCM e lembra nesta TV.
     // Decodificador de áudio: 1º tenta de novo (trocar para PCM não muda nada). Se ainda falhar: toca sem som e oferece converter o áudio.
+    // Saída de som que já está em PCM (TCL A400M: travou de novo minutos depois): também tenta de novo uma vez antes de tirar o som.
     // Devolve false quando não há mais o que tentar (o erro segue para o aviso normal).
     var semSom by remember { mutableStateOf(false) }
     var somTentou by remember { mutableStateOf(false) }
-    fun falhaSom(motivo: String, saida: Boolean): Boolean {
+    fun falhaSom(motivo: String, saida: Boolean, detalhe: String = ""): Boolean {
         if (semSom) return false
         val p = player.currentPosition
         val convertido = url.startsWith("file:")
+        val det = if (detalhe.isNotEmpty()) "\n$detalhe" else ""
         if (saida && !convertido && PP.audioMode == "auto" && !PP.audioPcm) {
             PP.audioPcm = true
-            Reporter.evento(ctx, "audio", "Som falhou ($motivo); passou a usar som PCM nesta TV", null)
+            Reporter.evento(ctx, "audio", "Som falhou ($motivo); passou a usar som PCM nesta TV$det", null)
             // aviso do app (o desta tela some junto com ela ao reabrir)
             st.say("O som não tocou: tentando de novo com outro modo de som")
             save(); st.reabrirPlayer(PlayReq(req.id, req.title, req.url, req.live, if (req.live) 0L else p, req.group, req.ext, req.cacheMs, req.teste))
             return true
         }
-        if (!saida && !somTentou) { somTentou = true; startAt = p; attempt++; return true }
+        // reabre o vídeo uma vez (o som é recriado do zero) antes de desistir do som
+        if (!somTentou) { somTentou = true; android.util.Log.i("LumeStar", "som: $motivo; tentando de novo uma vez"); startAt = p; attempt++; return true }
         semSom = true
-        Reporter.evento(ctx, "audio", "Som falhou de novo ($motivo); tocando sem som", null)
+        Reporter.evento(ctx, "audio", "Som falhou de novo ($motivo); tocando sem som$det", null)
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(MC.TRACK_TYPE_AUDIO, true).build()
         startAt = p; attempt++
         if (!convertido && Conversor.disponivel()) convOferta = "audio"
@@ -537,6 +543,7 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
             }
             override fun onIsPlayingChanged(p: Boolean) { playing = p }
             override fun onRenderedFirstFrame() {
+                ai.quadro1++ // teste de desempenho: conta se a imagem voltou depois da troca clássico → direto
                 if (tInicio > 0 && inicioMs < 0) { inicioMs = android.os.SystemClock.elapsedRealtime() - tInicio; android.util.Log.i("LumeStar", "tempo até tocar: $inicioMs ms") }
             }
             override fun onTracksChanged(t: Tracks) {
@@ -561,7 +568,8 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
                 // teste: rede/formato (e, no clássico, decodificador que não aguenta o 4K) passam para o próximo vídeo de reserva
                 if (req.teste) PlayerDiag.lastError = e.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')
                 if (req.teste && (e.errorCode in 2000..3999 || (!direto && e.errorCode in 4000..4999)) && testeReserva < VideoOut.TESTE_RESERVA.size) { url = VideoOut.TESTE_RESERVA[testeReserva++]; attempt++; return }
-                if (direto && (e.errorCode in 7000..7999 || e.errorCode in 4000..4999)) {
+                // erro de som (decodificador de áudio) não desliga o vídeo direto: o vídeo não tem culpa (emulador: c2.android.mp3.decoder)
+                if (direto && !erroDoSom(e) && (e.errorCode in 7000..7999 || e.errorCode in 4000..4999)) {
                     // vídeo direto não funcionou nesta TV: volta para o clássico e lembra para os próximos vídeos
                     direto = false; if (PP.videoMode == "auto") PP.diretoFalhou = true; ai.key = ""
                     Reporter.evento(ctx, "video-direto", "Vídeo direto falhou (${e.errorCodeName}); voltou para o clássico", e)
@@ -585,7 +593,7 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
                 val formato = e.errorCode in 4000..4999 || e.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
                 if (formato && !url.startsWith("file:") && Conversor.disponivel()) {
                     // só o som não toca (ex.: AC3/DTS): converte só o áudio, bem mais rápido
-                    val soSom = (e as? androidx.media3.exoplayer.ExoPlaybackException)?.let { it.type == androidx.media3.exoplayer.ExoPlaybackException.TYPE_RENDERER && androidx.media3.common.MimeTypes.isAudio(it.rendererFormat?.sampleMimeType) } == true
+                    val soSom = erroDoSom(e)
                     val videoSemSuporte = tracks.groups.any { it.type == MC.TRACK_TYPE_VIDEO && !it.isSupported }
                     convOferta = if (soSom && !videoSemSuporte) "audio" else "video"; err = null; wait = 0
                     android.util.Log.i("LumeStar", "conversor: oferta ${convOferta} (erro ${e.errorCodeName}, ${(e as? androidx.media3.exoplayer.ExoPlaybackException)?.rendererFormat?.sampleMimeType})"); return
@@ -642,7 +650,15 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
             // relógio do som travado: "pronto para tocar" mas o tempo não anda por 10 s (o som não sai e segura a imagem)
             val travado = player.playbackState == Player.STATE_READY && player.playWhenReady && pos == ultimaPos && player.audioFormat != null && !semSom
             parado = if (travado) parado + 1 else 0; ultimaPos = pos
-            if (parado >= 20) { parado = 0; falhaSom("som travado", true) }
+            if (parado >= 20) {
+                parado = 0
+                // dados para achar a causa (TCL A400M travou de novo já em PCM): tipo de vídeo, som, modo e quanto havia carregado
+                val f = player.audioFormat
+                val det = "detalhe: ${if (req.live) "ao vivo" else "filme/série"} · som ${f?.sampleMimeType ?: "?"} ${f?.channelCount ?: 0} canais ${f?.sampleRate ?: 0} Hz" +
+                    " · PCM ${if (PP.somPcm()) "sim" else "não"} · ${if (direto) "direto" else "clássico"} · IA ${if (ai.hadFx) "ligada" else "desligada"}" +
+                    " · carregado +${((player.bufferedPosition - pos) / 1000).coerceAtLeast(0)} s · tocando há ${(android.os.SystemClock.elapsedRealtime() - tInicio) / 60000} min"
+                falhaSom("som travado", true, det)
+            }
             SceneAi.step()
             if (SceneAi.on && n % 4 == 0 && player.isPlaying) VideoOut.foto(vview(), 64, 36) { b -> try { SceneAi.analyze(b); if (!aiLabel.contains(SceneAi.scene)) applyAiLabel() } catch (e: Throwable) {} }
         }
@@ -652,6 +668,7 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
         PlayerDiag.lastError = ""
         val pm = ctx.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
         suspend fun fase(dir: Boolean, nome: String): Pair<Boolean, String> {
+            val q1Antes = ai.quadro1
             direto = dir; ai.cap = 2; ai.key = ""
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setForceHighestSupportedBitrate(true).build()
             testeMsg = "Teste de desempenho · $nome…"
@@ -667,8 +684,10 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
                 (if (PlayerDiag.lastError.isNotEmpty()) " (${PlayerDiag.lastError})" else " (sem resposta do servidor)")
             delay(4000)
             val c0 = player.videoDecoderCounters; c0?.ensureUpdated(); val r0 = c0?.renderedOutputBufferCount ?: 0; val d0 = c0?.droppedBufferCount ?: 0
+            val e0 = c0?.queuedInputBufferCount ?: 0; val p0 = player.currentPosition
             delay(15000)
             val c1 = player.videoDecoderCounters; c1?.ensureUpdated()
+            val e1 = c1?.queuedInputBufferCount ?: 0; val andou = (player.currentPosition - p0) / 1000
             var r = (c1?.renderedOutputBufferCount ?: 0) - r0; var d = (c1?.droppedBufferCount ?: 0) - d0
             if (r < 0 || d < 0) { r = c1?.renderedOutputBufferCount ?: 0; d = c1?.droppedBufferCount ?: 0 }
             val h = player.videoFormat?.height ?: 0
@@ -677,7 +696,11 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
             val ok = !caiu && !quente && r > 0 && d <= maxOf(3, r / 50)
             val saida = if (dir) (if (ai.outH > 0) ai.outH else h) else minOf(h, ImageAi.telaH)
             return ok to "$nome: ${if (ok) "aprovado" else "reprovado"} · vídeo ${h}p → tela ${saida}p · $d de ${r + d} quadros perdidos" +
-                (if (quente) " · TV esquentou" else "") + (if (caiu) " · deu erro e voltou ao clássico" else "")
+                (if (quente) " · TV esquentou" else "") + (if (caiu) " · deu erro e voltou ao clássico" else "") +
+                // nenhum quadro contado: dados para separar "a contagem falhou" de "a imagem parou" (TCL A400M, Issue #2)
+                (if (r + d == 0) " · diagnóstico: tempo +${andou} s, entrada ${if (c1 == null) "sem contador" else "+${e1 - e0}"}" +
+                    ", desenhados ${c1?.renderedOutputBufferCount ?: 0}, IA ${if (ai.hadFx) "ligada" else "desligada"}" +
+                    ", 1º quadro ${if (ai.quadro1 > q1Antes) "sim" else "não"}" else "")
         }
         val a = fase(false, "Clássico")
         val podeDireto = Build.VERSION.SDK_INT >= 24 && !Perf.lite

@@ -144,7 +144,15 @@ object Catalog {
     fun rows(tab: String): List<Pair<String, List<Item>>> {
         val key = tab + "|" + Store.adultOpen + "|" + PP.offlineMode + PP.offline.size
         return rowsCache.getOrPut(key) {
-            (byTab[tab] ?: emptyList()).map { (g, l) -> g to Versoes.juntar(Versoes.ordenarFila(l.filter { visible(it) }, versoes), versoes) }.filter { it.second.isNotEmpty() }
+            val brutas = (byTab[tab] ?: emptyList()).map { (g, l) -> g to Versoes.juntar(Versoes.ordenarFila(l.filter { visible(it) }, versoes), versoes) }
+            // Um título aparece numa fileira só. As versões dele (dublado, legendado…) podem estar em grupos diferentes
+            // da lista (ex.: "Animes Dublados · Ação" e "Animes Legendados · Drama"): o cartão fica só na fileira da
+            // versão principal (a 1ª do grupo: dublada, na melhor qualidade); sem ela na aba, na 1ª fileira em que aparece.
+            val dona = HashMap<String, Int>()
+            brutas.forEachIndexed { r, (_, l) -> l.forEach { i -> versoes[i.id]?.let { g -> if (i.id == g[0].id) dona[g[0].id] = r } } }
+            brutas.forEachIndexed { r, (_, l) -> l.forEach { i -> versoes[i.id]?.let { g -> dona.putIfAbsent(g[0].id, r) } } }
+            brutas.mapIndexed { r, (g, l) -> g to l.filter { i -> val gr = versoes[i.id]; gr == null || dona[gr[0].id] == r } }
+                .filter { it.second.isNotEmpty() }
         }
     }
 

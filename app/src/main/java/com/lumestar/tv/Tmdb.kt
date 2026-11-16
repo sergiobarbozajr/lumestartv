@@ -63,7 +63,7 @@ object Tmdb {
                 if (file.exists()) {
                     val o = JSONObject(file.readText())
                     o.keys().forEach { k -> val m = o.getJSONObject(k); cache[k] = Meta(m.optInt("i"), m.optBoolean("tv"), m.optString("p"), m.optString("b"), m.optString("o"), m.optDouble("v", 0.0), m.optInt("y"), m.optString("g"), m.optString("c"), m.optInt("r"), m.optString("k"), if (m.has("t")) m.optString("t") else null, m.optString("n"), if (m.has("sv")) m.optString("sv") else null) }
-                    main.post { rev++ }
+                    avisarTela()
                 }
             } catch (e: Exception) {}
         }.start()
@@ -78,6 +78,10 @@ object Tmdb {
         cache.entries.removeIf { it.value.tid == 0 } // tenta de novo o que não tinha achado
         rev++
     }
+
+    /** Junta as respostas do TMDB: no máximo uma atualização da tela a cada 300 ms (cada uma redesenha todos os cartões). */
+    @Volatile private var avisoMarcado = false
+    private fun avisarTela() { if (avisoMarcado) return; avisoMarcado = true; main.postDelayed({ avisoMarcado = false; rev++ }, 300) }
 
     fun clear() { cache.clear(); file.delete(); rev++ }
 
@@ -148,7 +152,7 @@ object Tmdb {
                 name = o.optString(if (tv) "name" else "title").takeIf { n -> n != "null" } ?: ""
             )
             dirty = true
-            main.post { rev++ }
+            avisarTela()
             scheduleSave()
         } catch (e: java.io.IOException) {
             if (e.message?.contains("401") == true && userKey.isBlank() && !backup && BuildConfig.TMDB_KEY2.isNotBlank() && BuildConfig.TMDB_KEY.isNotBlank()) { backup = true; pending.remove(k); return }
@@ -193,7 +197,7 @@ object Tmdb {
                 val br = get((if (m.tv) "tv/" else "movie/") + m.tid + "/watch/providers").optJSONObject("results")?.optJSONObject("BR")
                 val l = LinkedHashSet<String>()
                 for (tipo in listOf("flatrate", "free", "ads")) br?.optJSONArray(tipo)?.let { a -> for (i in 0 until a.length()) servico(a.getJSONObject(i).optString("provider_name"))?.let { s -> l.add(s) } }
-                m.prov = l.joinToString(","); dirty = true; scheduleSave(); main.post { rev++ }
+                m.prov = l.joinToString(","); dirty = true; scheduleSave(); avisarTela()
             } catch (e: Exception) {} finally { provPend.remove(m.tid) }
         }
         return null

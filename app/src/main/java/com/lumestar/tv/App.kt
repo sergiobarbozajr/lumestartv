@@ -213,7 +213,9 @@ class AppState(val prefs: Prefs) {
     /** Biblioteca: coluna do cartão em foco e a rolagem da fileira dele (subir/descer mantém a coluna, como numa planilha). */
     /** Muda a cada OK numa opção do menu: o título da aba nasce de um buraco negro. */
     var tituloTick by mutableIntStateOf(0)
-    var colCartao = 0; var linhaFocada: androidx.compose.foundation.lazy.LazyListState? = null; var redirecionando = false
+    var colCartao = 0; var linhaFocada: androidx.compose.foundation.lazy.LazyListState? = null
+    /** último cartão visitado em cada fileira ("aba|fileira" → posição) e o pulo em andamento para ele */
+    val memLinha = HashMap<String, Int>(); var redirLinha: androidx.compose.foundation.lazy.LazyListState? = null; var redirIdx = -1
     var cfgSel by mutableStateOf("contas")
     // OK duas vezes = favoritar
     var lastTapId: String? = null
@@ -265,6 +267,7 @@ fun LumeApp(prefs: Prefs, args: LaunchArgs = LaunchArgs(), finish: () -> Unit) {
             Box(Modifier.size(100.dp, 58.dp).background(C.bg))
             ThemeBackdrop()
             if (phase != "intro") Shell(st, args, finish)
+            if (phase != "intro" && st.openT < 0f) AvisoAssistente()   // só depois da abertura e do menu
             if (phase == "intro") {
                 Box(Modifier.fillMaxSize()) { IntroScreen(prefs.sounds) { phase = "open" } }
             }
@@ -300,6 +303,7 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
         withFrameNanos { }; withFrameNanos { }
         args.page?.let { p -> if (MENU.any { it.id == p } || p == "modelos") st.page = p else if (p.startsWith("pesquisa:")) { st.query = p.removePrefix("pesquisa:"); st.page = "pesquisa" } else if (p.startsWith("cfg:")) { st.cfgSel = p.removePrefix("cfg:"); st.page = "config" } }
         try { st.navReq[st.page]?.requestFocus() } catch (e: Exception) {}
+        Recepcao.aoAbrir(ctx)   // depois de uma atualização: a assistente avisa que limpou o cache
         args.url?.let { u ->
             if (u == "desempenho") st.play(testeDesempenho())
             else if (u.startsWith("canal:")) {
@@ -466,7 +470,7 @@ private fun NavItem(st: AppState, n: Nav, idx: Int, center: Offset, locked: Bool
             .clickable(remember { MutableInteractionSource() }, null) {
                 Sfx.ok()
                 // aba principal: OK (como a seta para a direita) entra no lugar escolhido; voltar traz de novo para este item
-                if (n.id == "sair") st.exitAsk = true else { st.page = n.id; st.tituloTick++; scope.launch { delay(140); try { fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Right) } catch (e: Exception) {} } }
+                if (n.id == "sair") st.exitAsk = true else { st.page = n.id; scope.launch { delay(140); try { fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Right) } catch (e: Exception) {} } }
             }
             
             .padding(start = 10.dp),
