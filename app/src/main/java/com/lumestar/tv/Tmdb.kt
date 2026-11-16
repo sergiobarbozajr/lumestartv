@@ -76,6 +76,18 @@ object Tmdb {
         }
     }
 
+    private val classePend = ConcurrentHashMap.newKeySet<Int>()
+    /** Busca gêneros, país e idioma de origem de um título já identificado e guarda a classe dele. */
+    private fun completarClasse(m: Meta) {
+        try {
+            val o = get((if (m.tv) "tv/" else "movie/") + m.tid)
+            val ids = org.json.JSONArray(); o.optJSONArray("genres")?.let { a -> for (i in 0 until a.length()) ids.put(a.getJSONObject(i).optInt("id")) }
+            o.put("genre_ids", ids)
+            if (!o.has("origin_country")) o.optJSONArray("production_countries")?.let { a -> val c = org.json.JSONArray(); for (i in 0 until a.length()) c.put(a.getJSONObject(i).optString("iso_3166_1")); o.put("origin_country", c) }
+            m.cls = classificar(o); dirty = true; scheduleSave()
+        } catch (e: Exception) {}
+    }
+
     fun init(c: Context) {
         sp = c.getSharedPreferences("lumestar-tmdb", Context.MODE_PRIVATE)
         userKey = Secret.dec(sp.getString("chave", "") ?: "")
@@ -137,7 +149,11 @@ object Tmdb {
         if (it.kind == LIVE) return null
         if (!on && cache.isEmpty()) return null // sem chave e nada guardado: não gasta tempo
         val k = cacheKey(it)
-        cache[k]?.let { m -> return if (m.tid > 0) m else null }
+        cache[k]?.let { m ->
+            // identificado antes da regra de classificação (0.12.5): completa a classe uma vez, pelos detalhes do título
+            if (m.tid > 0 && m.cls.isEmpty() && on && classePend.add(m.tid)) pool.execute { completarClasse(m) }
+            return if (m.tid > 0) m else null
+        }
         if (on && pending.add(k)) pool.execute { fetch(it, k) }
         return null
     }

@@ -93,6 +93,18 @@ fun HomePage(st: AppState, locked: Boolean) {
     }
     val lista = rememberLazyListState(); val scope = rememberCoroutineScope()
     DisposableEffect(Unit) { onDispose { st.fundo = null; st.fundoPedido = null } }
+    // As fileiras do Início são montadas uma vez por carga do catálogo, em segundo plano. Antes eram refeitas (varrendo
+    // os 45 mil itens) a cada redesenho da página, e cada lista nova fazia as fileiras se refazerem: cartões tremendo.
+    val chNov = Novidades.chaves
+    val fileiras by produceState<Pair<List<Item>, List<Pair<String, List<Item>>>>>(emptyList<Item>() to emptyList(), rev, chNov, Store.adultOpen) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            try {
+                Novidades.itens(Catalog.items) to listOf("filmes", "series", "aovivo").map { tb ->
+                    tb to Catalog.rows(tb).flatMap { it.second }.let { all -> all.filter { it.logo.isNotBlank() }.ifEmpty { all } }.take(20)
+                }
+            } catch (e: Throwable) { emptyList<Item>() to emptyList() }
+        }
+    }
     Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize().semFugirParaOMenu(lista, scope), state = lista, contentPadding = PaddingValues(bottom = 40.dp)) {
         item {
@@ -101,7 +113,6 @@ fun HomePage(st: AppState, locked: Boolean) {
                 GradientText("LumeStarTV", androidx.compose.ui.text.TextStyle(fontFamily = F.logo, fontSize = 76.sp))
             }
         }
-        item { Loading() }
         // "Comece por aqui" (quando ainda não há lista) e, ao lado direito, o balão de sugestões
         item {
             Row(Modifier.padding(start = 28.dp, top = 12.dp, end = 28.dp).focusGroup(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
@@ -124,7 +135,7 @@ fun HomePage(st: AppState, locked: Boolean) {
                 }
             }
         }
-        val novas = Novidades.itens(Catalog.items)
+        val novas = fileiras.first
         if (novas.isNotEmpty()) item(key = "novidades") { Box(Modifier.padding(start = 28.dp)) { ItemRow(st, "Novidades da semana", novas, locked) } }
         item {
             Column(Modifier.padding(start = 28.dp)) {
@@ -135,12 +146,12 @@ fun HomePage(st: AppState, locked: Boolean) {
                 else Hint("Visto", "Filmes, séries e novelas que você terminar aparecem aqui.")
             }
         }
-        val tabs = listOf("filmes", "series", "aovivo")
-        tabs.forEach { tb ->
-            val l = Catalog.rows(tb).flatMap { it.second }.let { all -> all.filter { it.logo.isNotBlank() }.ifEmpty { all } }.take(20)
+        fileiras.second.forEach { (tb, l) ->
             if (l.isNotEmpty()) item(key = "dest-$tb") { Box(Modifier.padding(start = 28.dp)) { ItemRow(st, "Destaques · ${TAB_NAMES[tb]}", l, locked) } }
         }
     }
+    // aviso de carregamento flutuando (aparecer e sumir não empurra mais as fileiras)
+    Box(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 120.dp)) { Loading() }
     }
 }
 

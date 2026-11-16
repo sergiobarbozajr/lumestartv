@@ -183,10 +183,18 @@ object Radio {
 
 /** Página Rádio: cidade escolhida, rádios por perto e do estado, e a barra "tocando agora". */
 @androidx.annotation.OptIn(UnstableApi::class)
+/** Os três cenários do Rádio: cada um tem o seu ambiente na tela e as rádios que combinam com ele. */
+private enum class Cena(val id: String, val titulo: String, val img: Int) {
+    MUNDO("mundo", "Mundo", R.drawable.radio_mundo),
+    FERIAS("ferias", "Férias · Internacional", R.drawable.radio_ferias),
+    NACIONAL("nacional", "Nacional", R.drawable.radio_nacional)
+}
+
 @Composable
 fun RadioPage(st: AppState, locked: Boolean) {
     val ctx = LocalContext.current
     PP.rev.let { }
+    var cena by remember { mutableStateOf(Cena.values().firstOrNull { it.id == (try { PP.sp.getString("radioCena", "") } catch (e: Throwable) { "" }) } ?: Cena.NACIONAL) }
     var perto by remember { mutableStateOf<List<Estacao>?>(null) }
     var doEstado by remember { mutableStateOf<List<Estacao>>(emptyList()) }
     var erro by remember { mutableStateOf("") }
@@ -198,7 +206,15 @@ fun RadioPage(st: AppState, locked: Boolean) {
     var pais by remember { mutableStateOf("PT") }
     var doPais by remember { mutableStateOf<List<Estacao>?>(null) }
     var paisMsg by remember { mutableStateOf("") }
-    LaunchedEffect(pais) { doPais = null; paisMsg = ""; Radio.buscarPais(pais) { l, m -> doPais = l; paisMsg = m } }
+    var doMundo by remember { mutableStateOf<List<Estacao>?>(null) }
+    var mundoMsg by remember { mutableStateOf("") }
+    LaunchedEffect(cena, pais) {
+        when (cena) {
+            Cena.FERIAS -> { doPais = null; paisMsg = ""; Radio.buscarPais(pais) { l, m -> doPais = l; paisMsg = m } }
+            Cena.MUNDO -> if (doMundo == null) Radio.buscarPais("") { l, m -> doMundo = l; mundoMsg = m }
+            Cena.NACIONAL -> {}
+        }
+    }
     // cidade padrão: a do clima; se não houver, Rio de Janeiro
     if (PP.radioEstado.isBlank()) { PP.radioCidade = "Rio de Janeiro, Rio de Janeiro"; PP.radioEstado = "Rio de Janeiro"; PP.radioPos = "-22.9068,-43.1729" }
     val pos = PP.radioPos.split(',').mapNotNull { it.toDoubleOrNull() }
@@ -206,99 +222,127 @@ fun RadioPage(st: AppState, locked: Boolean) {
         perto = null; erro = ""
         Radio.buscar(PP.radioCidade, PP.radioEstado, pos.getOrNull(0), pos.getOrNull(1)) { p, e, m -> perto = p; doEstado = e; erro = m }
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 28.dp, end = 28.dp, top = 56.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        T("Rádio", 30, C.fg, FontWeight.ExtraBold)
-        T("Rádios online da cidade que você escolher, de outros países, ou busque pelo nome. A rádio continua tocando quando você sai do app; os controles ficam na notificação e no controle remoto.", 13, C.muted, lineHeight = 19)
+    Box(Modifier.fillMaxSize()) {
+        // o ambiente do cenário escolhido, atrás de tudo (fixo; só as rádios rolam por cima)
+        androidx.compose.animation.Crossfade(cena, animationSpec = androidx.compose.animation.core.tween(500), label = "cena") { c ->
+            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(c.img), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        }
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.horizontalGradient(0f to C.bg.copy(alpha = .86f), .5f to C.bg.copy(alpha = .45f), 1f to C.bg.copy(alpha = .05f))))
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, .6f to Color.Transparent, 1f to C.bg.copy(alpha = .75f))))
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 28.dp, end = 28.dp, top = 40.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        T("Rádio", 28, C.fg, FontWeight.ExtraBold)
+        // os três cenários
+        Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Cena.values().forEach { c -> Chip(c.titulo, cena == c, locked) { cena = c; try { PP.sp.edit().putString("radioCena", c.id).apply() } catch (e: Throwable) {} } }
+        }
         Radio.tocando?.let { e ->
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.panel).border(1.dp, C.a1, RoundedCornerShape(14.dp)).padding(12.dp).focusGroup(),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                LogoArte(e.nome, e.logo, Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)), pad = 6.dp, tamanhoNome = 11) { ModeloCard(Modelo.RADIO, e.nome, Modifier.fillMaxSize(), aoVivo = false) }
-                Column(Modifier.weight(1f)) {
-                    T("TOCANDO AGORA", 10, C.a1, FontWeight.Bold)
-                    T(e.nome, 16, C.fg, FontWeight.Bold, maxLines = 1)
-                    T(Radio.estado.ifBlank { if (Radio.pausado) "Pausada" else "No ar · continua tocando fora do app" }, 11, C.muted, maxLines = 1)
+            Row(Modifier.clip(RoundedCornerShape(12.dp)).background(C.panel.copy(alpha = .9f)).border(1.dp, C.a1, RoundedCornerShape(12.dp)).padding(8.dp).focusGroup(),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LogoArte(e.nome, e.logo, Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)), pad = 4.dp, tamanhoNome = 9) { ModeloCard(Modelo.RADIO, e.nome, Modifier.fillMaxSize(), aoVivo = false) }
+                Column(Modifier.widthIn(max = 260.dp)) {
+                    T("TOCANDO AGORA", 9, C.a1, FontWeight.Bold)
+                    T(e.nome, 13, C.fg, FontWeight.Bold, maxLines = 1)
+                    T(Radio.estado.ifBlank { if (Radio.pausado) "Pausada" else "No ar · continua tocando fora do app" }, 10, C.muted, maxLines = 1)
                 }
                 Btn(if (Radio.pausado) "▶ Tocar" else "⏸ Pausar", locked = locked, primary = true) { Radio.alternar() }
                 Btn(if (Radio.favorita(e)) "♥ Favorita" else "♡ Favoritar", locked = locked) { st.say(if (Radio.alternarFavorita(e)) "♥ ${e.nome} nas rádios favoritas" else "${e.nome} saiu das favoritas") }
                 Btn("■ Parar", locked = locked) { Radio.parar() }
             }
         }
+        // favoritas e busca: blocos pequenos
         Radio.carregarFavoritas()
         if (Radio.favoritas.isNotEmpty()) {
-            T("♥ RÁDIOS FAVORITAS (${Radio.favoritas.size})", 11, C.a1, FontWeight.Bold)
-            GradeRadios(ctx, Radio.favoritas, locked)
-        } else T("Dica: toque uma rádio e use \"♡ Favoritar\" para ela aparecer aqui no topo.", 11, C.dim)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            T("Cidade: " + PP.radioCidade, 14, C.fg, FontWeight.SemiBold)
+            T("♥ FAVORITAS (${Radio.favoritas.size})", 10, C.a1, FontWeight.Bold)
+            GradeRadios(ctx, Radio.favoritas, locked, mini = true)
         }
-        FieldRow(st, "Trocar cidade", "", locked, hint = "Digite a cidade (ex.: São Paulo, Macaé)") { q ->
-            if (q.isNotBlank()) { buscaMsg = "Procurando…"; Weather.search(q) { l, m -> opcoes = l.filter { it.country.contains("Brasil", true) || it.country.contains("Brazil", true) }.ifEmpty { l }; buscaMsg = if (l.isEmpty()) m.ifBlank { "Não achei essa cidade." } else "" } }
+        Box(Modifier.widthIn(max = 560.dp)) {
+            FieldRow(st, "Buscar rádio", nomeBusca, locked, hint = "Nome da rádio (ex.: Jovem Pan, CBN, BBC)") { q ->
+                nomeBusca = q; achadas = null
+                if (q.isNotBlank()) { nomeMsg = "Procurando…"; Radio.buscarNome(q) { l, m -> achadas = l; nomeMsg = m } } else nomeMsg = ""
+            }
         }
-        if (buscaMsg.isNotBlank()) T(buscaMsg, 12, C.muted)
-        FieldRow(st, "Buscar rádio", nomeBusca, locked, hint = "Nome da rádio (ex.: Jovem Pan, CBN, Antena 1)") { q ->
-            nomeBusca = q; achadas = null
-            if (q.isNotBlank()) { nomeMsg = "Procurando…"; Radio.buscarNome(q) { l, m -> achadas = l; nomeMsg = m } } else nomeMsg = ""
-        }
-        if (nomeMsg.isNotBlank()) T(nomeMsg, 12, C.muted)
+        if (nomeMsg.isNotBlank()) T(nomeMsg, 11, C.muted)
         achadas?.takeIf { it.isNotEmpty() }?.let { l ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                T("RESULTADO PARA \"${nomeBusca.uppercase()}\" (${l.size})", 11, C.muted, FontWeight.Bold)
+                T("RESULTADO PARA \"${nomeBusca.uppercase()}\" (${l.size})", 10, C.muted, FontWeight.Bold)
                 Btn("Limpar busca", locked = locked) { achadas = null; nomeBusca = ""; nomeMsg = "" }
             }
-            GradeRadios(ctx, l, locked)
+            GradeRadios(ctx, l, locked, mini = true)
         }
-        if (opcoes.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.focusGroup()) {
-            opcoes.take(5).forEach { p ->
-                Btn(p.label, locked = locked) { PP.radioCidade = p.name + ", " + p.region; PP.radioEstado = p.region; PP.radioPos = "${p.lat},${p.lon}"; opcoes = emptyList(); st.say("Rádios de ${p.name}") }
+        when (cena) {
+            Cena.NACIONAL -> {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { T("Cidade: " + PP.radioCidade, 13, C.fg, FontWeight.SemiBold) }
+                Box(Modifier.widthIn(max = 560.dp)) {
+                    FieldRow(st, "Trocar cidade", "", locked, hint = "Digite a cidade (ex.: São Paulo, Macaé)") { q ->
+                        if (q.isNotBlank()) { buscaMsg = "Procurando…"; Weather.search(q) { l, m -> opcoes = l.filter { it.country.contains("Brasil", true) || it.country.contains("Brazil", true) }.ifEmpty { l }; buscaMsg = if (l.isEmpty()) m.ifBlank { "Não achei essa cidade." } else "" } }
+                    }
+                }
+                if (buscaMsg.isNotBlank()) T(buscaMsg, 11, C.muted)
+                if (opcoes.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.focusGroup()) {
+                    opcoes.take(5).forEach { p ->
+                        Btn(p.label, locked = locked) { PP.radioCidade = p.name + ", " + p.region; PP.radioEstado = p.region; PP.radioPos = "${p.lat},${p.lon}"; opcoes = emptyList(); st.say("Rádios de ${p.name}") }
+                    }
+                }
+                val l = perto
+                when {
+                    l == null -> T("Buscando rádios no ar…", 12, C.muted)
+                    erro.isNotBlank() && l.isEmpty() && doEstado.isEmpty() -> T(erro, 12, C.bad)
+                    else -> {
+                        T("PERTO DE ${PP.radioCidade.substringBefore(',').uppercase()} (${l.size})", 10, C.muted, FontWeight.Bold)
+                        if (l.isEmpty()) T("Nenhuma rádio desta cidade informa a localização. Veja as do estado abaixo.", 11, C.dim)
+                        else GradeRadios(ctx, l, locked)
+                        if (doEstado.isNotEmpty()) {
+                            T("MAIS OUVIDAS EM ${PP.radioEstado.uppercase()} (${doEstado.size})", 10, C.muted, FontWeight.Bold)
+                            GradeRadios(ctx, doEstado, locked)
+                        }
+                    }
+                }
             }
-        }
-        val l = perto
-        when {
-            l == null -> T("Buscando rádios no ar…", 13, C.muted)
-            erro.isNotBlank() && l.isEmpty() && doEstado.isEmpty() -> T(erro, 13, C.bad)
-            else -> {
-                T("PERTO DE ${PP.radioCidade.substringBefore(',').uppercase()} (${l.size})", 11, C.muted, FontWeight.Bold)
-                if (l.isEmpty()) T("Nenhuma rádio desta cidade informa a localização. Veja as do estado abaixo.", 12, C.dim)
-                else GradeRadios(ctx, l, locked)
-                if (doEstado.isNotEmpty()) {
-                    T("MAIS OUVIDAS EM ${PP.radioEstado.uppercase()} (${doEstado.size})", 11, C.muted, FontWeight.Bold)
-                    GradeRadios(ctx, doEstado, locked)
+            Cena.FERIAS -> {
+                T("RÁDIOS INTERNACIONAIS", 10, C.a1, FontWeight.Bold)
+                Row(Modifier.horizontalScroll(rememberScrollState()).focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Radio.PAISES.filter { it.first.isNotEmpty() }.forEach { (cc, nome) -> Chip(nome, pais == cc, locked) { pais = cc } }
+                }
+                val lp = doPais
+                when {
+                    lp == null -> T("Buscando rádios no ar…", 12, C.muted)
+                    lp.isEmpty() -> T(paisMsg, 12, if (paisMsg.startsWith("Não consegui")) C.bad else C.dim)
+                    else -> GradeRadios(ctx, lp, locked)
+                }
+            }
+            Cena.MUNDO -> {
+                T("AS MAIS OUVIDAS DO MUNDO", 10, C.a1, FontWeight.Bold)
+                val lm = doMundo
+                when {
+                    lm == null -> T("Buscando rádios no ar…", 12, C.muted)
+                    lm.isEmpty() -> T(mundoMsg, 12, if (mundoMsg.startsWith("Não consegui")) C.bad else C.dim)
+                    else -> GradeRadios(ctx, lm, locked)
                 }
             }
         }
-        // rádios internacionais públicas
-        T("RÁDIOS INTERNACIONAIS", 11, C.a1, FontWeight.Bold)
-        Row(Modifier.horizontalScroll(rememberScrollState()).focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Radio.PAISES.forEach { (cc, nome) -> Chip(nome, pais == cc, locked) { pais = cc } }
-        }
-        val lp = doPais
-        when {
-            lp == null -> T("Buscando rádios no ar…", 13, C.muted)
-            lp.isEmpty() -> T(paisMsg, 13, if (paisMsg.startsWith("Não consegui")) C.bad else C.dim)
-            else -> GradeRadios(ctx, lp, locked)
-        }
-        T("Fonte: Radio Browser (radio-browser.info), banco aberto de rádios com transmissão pública na internet.", 10, C.dim)
+        T("Fonte: Radio Browser (radio-browser.info), banco aberto de rádios com transmissão pública na internet. A rádio continua tocando quando você sai do app.", 9, C.dim)
+    }
     }
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-private fun GradeRadios(ctx: Context, l: List<Estacao>, locked: Boolean) {
-    Column(Modifier.focusGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        l.chunked(5).forEach { linha ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { linha.forEach { e -> CardRadio(ctx, e, locked) } }
+private fun GradeRadios(ctx: Context, l: List<Estacao>, locked: Boolean, mini: Boolean = false) {
+    Column(Modifier.focusGroup(), verticalArrangement = Arrangement.spacedBy(if (mini) 6.dp else 10.dp)) {
+        l.chunked(if (mini) 8 else 6).forEach { linha ->
+            Row(horizontalArrangement = Arrangement.spacedBy(if (mini) 8.dp else 10.dp)) { linha.forEach { e -> CardRadio(ctx, e, locked, mini) } }
         }
     }
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-private fun CardRadio(ctx: Context, e: Estacao, locked: Boolean) {
+private fun CardRadio(ctx: Context, e: Estacao, locked: Boolean, mini: Boolean = false) {
     var f by remember { mutableStateOf(false) }
     val ativo = Radio.tocando?.id == e.id
-    Column(Modifier.width(150.dp)) {
+    Column(Modifier.width(if (mini) 84.dp else 118.dp)) {
         Box(
-            Modifier.fillMaxWidth().height(84.dp)
+            Modifier.fillMaxWidth().height(if (mini) 46.dp else 64.dp)
                 .graphicsLayer { val k = if (f) 1.06f else 1f; scaleX = k; scaleY = k }
                 .shadow(if (f) 14.dp else 0.dp, RoundedCornerShape(12.dp), ambientColor = C.a1, spotColor = C.a1)
                 .clip(RoundedCornerShape(12.dp))
@@ -307,11 +351,11 @@ private fun CardRadio(ctx: Context, e: Estacao, locked: Boolean) {
                 .onFocusChanged { val n = it.isFocused; if (n && !f) Sfx.tick(); f = n }
                 .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); Radio.tocar(ctx, e) }
         ) {
-            LogoArte(e.nome, e.logo, Modifier.fillMaxSize(), pad = 8.dp, tamanhoNome = 13) { ModeloCard(Modelo.RADIO, e.nome, Modifier.fillMaxSize(), aoVivo = false) }
+            LogoArte(e.nome, e.logo, Modifier.fillMaxSize(), pad = if (mini) 4.dp else 6.dp, tamanhoNome = if (mini) 9 else 11) { ModeloCard(Modelo.RADIO, e.nome, Modifier.fillMaxSize(), aoVivo = false) }
             if (Radio.favorita(e)) Box(Modifier.align(Alignment.TopStart).padding(4.dp).size(18.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0xC8050816)), contentAlignment = Alignment.Center) { T("♥", 10, Color(0xFFFF8FB8), FontWeight.Bold) }
             if (ativo) Box(Modifier.align(Alignment.TopEnd).padding(4.dp).clip(RoundedCornerShape(6.dp)).background(C.a1).padding(horizontal = 5.dp, vertical = 1.dp)) { T("NO AR", 8, Color(0xFF050816), FontWeight.Bold) }
         }
-        T(e.nome, 11, if (f) C.fg else C.muted, FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
-        T(listOfNotNull(if (e.km >= 0) "${e.km.toInt()} km" else null, if (e.kbps > 0) "${e.kbps} kbps" else null).joinToString(" · "), 9, C.dim, maxLines = 1)
+        T(e.nome, if (mini) 9 else 10, if (f) C.fg else C.muted, FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
+        if (!mini) T(listOfNotNull(if (e.km >= 0) "${e.km.toInt()} km" else null, if (e.kbps > 0) "${e.kbps} kbps" else null).joinToString(" · "), 9, C.dim, maxLines = 1)
     }
 }

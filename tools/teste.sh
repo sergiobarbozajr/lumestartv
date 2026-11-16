@@ -296,6 +296,29 @@ elif [ "$(grep -c 'foco: cartão' teste/nav_filmes.txt)" -lt 6 ]; then
   echo "FALHOU navegação: descendo em Filmes o foco não passou pelas fileiras" >> teste/resumo_extra.txt; echo "navegação: descendo em Filmes o foco ficou parado ($(grep -c 'foco: cartão' teste/nav_filmes.txt) cartões)" >> teste/falhou.txt
 else echo "ok   navegação em Filmes: desceu e subiu sem cair no menu ($(grep -c 'foco: cartão' teste/nav_filmes.txt) cartões)" >> teste/resumo_extra.txt; fi
 grep -q "foco: cartão" teste/nav_filmes.txt || { echo "navegação: nenhum cartão recebeu foco em Filmes" >> teste/falhou.txt; }
+
+# fluidez (regra de aprendizagem): em Início, Filmes e Séries, anda pelos cartões e depois fica parado;
+# o cartão em foco não pode se mexer sozinho (tremor) e o foco não pode pular sem tecla
+adb logcat -c
+: > teste/fluidez.txt
+for pg in inicio filmes series; do
+  abre --es pagina $pg
+  case "$(ultimo)" in "menu "*) key KEYCODE_DPAD_RIGHT 1.2 ;; esac
+  for i in 1 2 3 4 5 6; do key KEYCODE_DPAD_DOWN 0.8; done
+  for i in 1 2 3 4 5; do key KEYCODE_DPAD_RIGHT 0.5; done
+  antes=$(adb logcat -d | grep -c "LumeStar: foco:")
+  sleep 12                                   # parado: nada pode se mexer
+  depois=$(adb logcat -d | grep -c "LumeStar: foco:")
+  [ "$depois" -gt "$antes" ] && echo "fluidez: o foco pulou sozinho $((depois - antes))x em $pg" >> teste/fluidez.txt
+  for i in 1 2 3; do key KEYCODE_DPAD_UP 0.8; done
+  sleep 4
+  shot "fluidez_$pg"
+done
+adb logcat -d | grep "LumeStar: fluidez:" | sed 's/.*LumeStar: //' >> teste/fluidez.txt
+if [ -s teste/fluidez.txt ]; then
+  echo "FALHOU fluidez: $(wc -l < teste/fluidez.txt) tremor(es) — $(sort teste/fluidez.txt | uniq -c | head -3 | tr '\n' ';')" >> teste/resumo_extra.txt
+  echo "fluidez: $(wc -l < teste/fluidez.txt) tremor(es): $(head -2 teste/fluidez.txt | tr '\n' ';')" >> teste/falhou.txt
+else echo "ok   fluidez: Início, Filmes e Séries sem tremor nem pulo de foco" >> teste/resumo_extra.txt; fi
 adb logcat -d | grep -E "ANR in|FATAL|Skipped [0-9]{3,} frames" > teste/grande_problemas.txt
 if grep -q "ANR in\|FATAL" teste/grande_problemas.txt; then echo "lista grande: travou ou fechou" >> teste/falhou.txt; cat teste/grande_problemas.txt >> teste/falhou.txt; fi
 adb shell pidof $PKG > /dev/null || echo "lista grande: o app fechou" >> teste/falhou.txt

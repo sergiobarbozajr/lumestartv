@@ -60,6 +60,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -84,11 +86,11 @@ fun coverBrush(seed: String): Brush {
 }
 
 @Composable
-fun Img(url: String, w: Int, h: Int, modifier: Modifier = Modifier, crop: Boolean = true) {
+fun Img(url: String, w: Int, h: Int, modifier: Modifier = Modifier, crop: Boolean = true, suave: Boolean = true) {
     if (url.isBlank()) return
     val ctx = LocalContext.current
     AsyncImage(
-        model = remember(url) { ImageRequest.Builder(ctx).data(url).size(w, h).crossfade(true).build() },
+        model = remember(url) { ImageRequest.Builder(ctx).data(url).size(w, h).crossfade(suave).build() },
         contentDescription = null, contentScale = if (crop) ContentScale.Crop else ContentScale.Fit, modifier = modifier
     )
 }
@@ -127,7 +129,8 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
             .graphicsLayer { scaleX = escala; scaleY = escala; translationY = subida * density; transformOrigin = TransformOrigin(.5f, .5f) }
             .focusProperties { canFocus = !locked }
             .then(lembrarLugar(null, meuFoco))
-            .onFocusChanged { x -> val n = x.isFocused; if (n && !f) { Sfx.tick(); st.mostrarFundo(it); android.util.Log.i("LumeStar", "foco: cartão") }; if (n != f) aoFocar(n); f = n }
+            .then(if (f) Modifier.onGloballyPositioned { c -> Fluidez.posicao(c.positionInRoot(), st.page) } else Modifier)
+            .onFocusChanged { x -> val n = x.isFocused; if (n && !f) { Fluidez.novoFoco(); Sfx.tick(); st.mostrarFundo(it); android.util.Log.i("LumeStar", "foco: cartão") }; if (n != f) aoFocar(n); f = n }
             .clickable(remember { MutableInteractionSource() }, null) {
                 val now = SystemClock.uptimeMillis()
                 if (st.lastTapId == it.id && now - st.lastTapAt < 450) {
@@ -160,8 +163,9 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
                 if (cover.isBlank()) ModeloCard(modeloDe(it), Tmdb.title(it), Modifier.fillMaxSize())
                 // capa inteira, na proporção dela (sem recorte); as sobras ficam com a própria capa escurecida atrás
                 if (cover.isNotBlank()) {
-                    Img(cover, 212, 316, Modifier.fillMaxSize().graphicsLayer { alpha = .32f }, crop = true)
-                    Img(cover, 212, 316, Modifier.fillMaxSize(), crop = false)
+                    // sem transição ao aparecer: as duas camadas surgindo aos poucos, a cada cartão que entra na tela, davam o "tremor"
+                    Img(cover, 212, 316, Modifier.fillMaxSize().graphicsLayer { alpha = .32f }, crop = true, suave = false)
+                    Img(cover, 212, 316, Modifier.fillMaxSize(), crop = false, suave = false)
                 }
             }
             if (it.kind == LIVE && it.id in PP.offline) Box(Modifier.align(Alignment.TopStart).padding(5.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xE0B0203C)).padding(horizontal = 6.dp, vertical = 2.dp)) { T("FORA DO AR", 8, Color.White, FontWeight.Bold) }
