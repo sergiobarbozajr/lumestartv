@@ -267,6 +267,7 @@ fun LumeApp(prefs: Prefs, args: LaunchArgs = LaunchArgs(), finish: () -> Unit) {
             Box(Modifier.size(100.dp, 58.dp).background(C.bg))
             ThemeBackdrop()
             if (phase != "intro") Shell(st, args, finish)
+            if (phase != "intro" && st.openT < 0f) AvisoAssistente()   // só depois da abertura e do menu
             if (phase == "intro") {
                 Box(Modifier.fillMaxSize()) { IntroScreen(prefs.sounds) { phase = "open" } }
             }
@@ -302,6 +303,7 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
         withFrameNanos { }; withFrameNanos { }
         args.page?.let { p -> if (MENU.any { it.id == p } || p == "modelos") st.page = p else if (p.startsWith("pesquisa:")) { st.query = p.removePrefix("pesquisa:"); st.page = "pesquisa" } else if (p.startsWith("cfg:")) { st.cfgSel = p.removePrefix("cfg:"); st.page = "config" } }
         try { st.navReq[st.page]?.requestFocus() } catch (e: Exception) {}
+        Recepcao.aoAbrir(ctx)   // depois de uma atualização: a assistente avisa que limpou o cache
         args.url?.let { u ->
             if (u == "desempenho") st.play(testeDesempenho())
             else if (u.startsWith("canal:")) {

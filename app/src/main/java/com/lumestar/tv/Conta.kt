@@ -194,8 +194,12 @@ object Conta {
             if (dia("maior_dia")?.isAfter(LocalDate.parse(srvHoje).plusDays(1)) == true) e.putString("maior_dia", srvHoje)
         }
         e.apply()
+        val venciaAntes = vence; val estadoAntes = estado
         usuario = j.optString("usuario"); nome = (j.optString("nome") + " " + j.optString("sobrenome")).trim(); estado = j.optString("estado")
         vence = j.optString("vence"); reativarAte = j.optString("reativar_ate"); teste = j.optBoolean("teste")
+        // assinatura renovada: o vencimento foi para frente (e a conta está ativa) → boas-vindas da assistente
+        val renovou = try { venciaAntes.isNotBlank() && LocalDate.parse(vence).isAfter(LocalDate.parse(venciaAntes)) } catch (e: Throwable) { false }
+        if (estado == "ativa" && !teste && (renovou || (estadoAntes == "vencida" && venciaAntes.isNotBlank()))) Recepcao.renovou(nome)
     }
 
     private fun limpar() {

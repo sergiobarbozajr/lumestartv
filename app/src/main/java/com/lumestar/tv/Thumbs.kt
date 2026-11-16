@@ -32,6 +32,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 @UnstableApi
 object Thumbs {
+    /** hora da última tecla do controle: enquanto o usuário navega, as fotos ao vivo esperam */
+    @Volatile var ultimaTecla = 0L
     var rev by mutableIntStateOf(0); private set
     private val fotos = object : LinkedHashMap<String, Pair<ImageBitmap, Long>>(64, .75f, true) {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Pair<ImageBitmap, Long>>?) = size > 60
@@ -109,6 +111,8 @@ fun ThumbHost(ocupado: () -> Boolean) {
         while (true) {
             delay(1500)
             if (ocupado() || !Thumbs.ligado) { if (player.isPlaying) player.stop(); continue }
+            // usuário navegando: espera 4 s parado antes de abrir outro canal escondido (não disputa com a navegação)
+            if (android.os.SystemClock.uptimeMillis() - Thumbs.ultimaTecla < 4000) continue
             val it = Thumbs.proximo() ?: continue
             val quadro = CompletableDeferred<Unit>()
             val l = object : Player.Listener {

@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
      * Durante a abertura, qualquer tecla (apertada e solta aqui) pula para o buraco de minhoca.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) Thumbs.ultimaTecla = android.os.SystemClock.uptimeMillis()
         val code = event.keyCode
         if (event.action == KeyEvent.ACTION_DOWN) {
             if (android.os.SystemClock.uptimeMillis() - createdAt < 600) return true

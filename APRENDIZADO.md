@@ -101,6 +101,10 @@ Como investigar um fechamento:
 | 89 | Abertura com aspecto geométrico e travando na TV | Texturas do disco grandes (512) e com faixas finas; anel de fótons nítido | Texturas 256 desfocadas na geração (zero custo por quadro), faixas mais largas, disco girando quase 3× mais rápido, anel mais suave. | 0.12.4 |
 | 90 | Medidas dos templates | Ajustadas pelo Sérgio no editor do simulador | Cartão 113×118, espaço 15, folga 26, título da fileira 13, destaque 226, faixa do título 44 (objeto Medidas). | 0.12.4 |
 | 91 | Rádio só do Brasil | Busca presa ao país BR | Seção "Rádios internacionais" (Mundo, Portugal, EUA, Reino Unido, França, Espanha, Itália, Alemanha, Argentina, México, Canadá, Japão) e busca por nome que inclui o mundo; mesma API pública sem chave (Radio Browser, da lista public-apis). | 0.12.4 |
+| 92 | Depois de atualizar, nada avisava nem limpava restos da versão anterior | — | Na 1ª abertura após atualizar (depois da abertura e do menu), o cache é limpo e a assistente avisa quanto havia e quanto ficou (continência séria → sorrindo); não pega o foco e some sozinha. | 0.12.4 |
+| 93 | Renovação da assinatura passava em silêncio | — | Vencimento foi para frente (ou conta voltou de vencida para ativa) → assistente de boas-vindas. | 0.12.4 |
+| 94 | Navegação engasgando enquanto as capas chegam | Cada resposta do TMDB redesenhava todos os cartões da tela | Respostas juntadas: no máximo uma atualização da tela a cada 300 ms. | 0.12.4 |
+| 95 | Engasgos periódicos navegando na TV | Fotos ao vivo dos canais abriam um canal escondido a cada 1,5 s (rede + decodificador + cópia do quadro na thread da tela) | Enquanto o usuário aperta teclas, as fotos ao vivo esperam 4 s parado. | 0.12.4 |
 
 Lições gerais:
 - Regra de navegação em bibliotecas (cartões em fileiras): seta para cima/baixo mantém a coluna e alinha a rolagem das fileiras; esquerda/direita andam na fileira; voltar leva ao item da aba no menu e retornar devolve ao mesmo cartão.
