@@ -335,7 +335,9 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
     var tInicio by remember { mutableStateOf(0L) }
     var inicioMs by remember { mutableStateOf(-1L) } // tempo até o 1º quadro na tela
     var faixasAuto by remember { mutableStateOf(PP.faixasAuto) }
-    var faixasManual by remember(url) { mutableStateOf(false) } // o usuário ajustou: o automático para neste vídeo
+    // ampliação manual deste conteúdo (aprendida: volta igual quando ele for aberto de novo; não vale para os outros)
+    var ampliar by remember(req.id) { mutableIntStateOf(FaixasAprendidas.ampliar(req.id) ?: 0) }
+    var faixasManual by remember(url) { mutableStateOf(FaixasAprendidas.ampliar(req.id) != null) } // o usuário ajustou: o automático para neste vídeo
     var medindo by remember { mutableStateOf(false) }
     var zFaixas by remember(url) { mutableFloatStateOf(1f) }              // ampliação das faixas pretas neste vídeo
     var medida by remember(url) { mutableStateOf<Faixas.Medida?>(null) }
@@ -368,7 +370,7 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
         if (h > H) { h = H; w = H * va }
         val u = when (PP.fit) { 1 -> maxOf(W / w, H / h); 2 -> 1.2f; else -> 1f }
         // sempre a mesma ampliação nos dois sentidos: corta as bordas, nunca estica a imagem
-        val sx = u * zFaixas * (1 + PP.fitV / 100f); val sy = sx
+        val sx = u * zFaixas * (1 + ampliar / 100f); val sy = sx
         // SurfaceView não aceita escala de View: no modo direto o zoom vira tamanho (a moldura corta o excesso)
         val lw = if (v is SurfaceView) (w * sx).toInt() else w.toInt(); val lh = if (v is SurfaceView) (h * sy).toInt() else h.toInt()
         val lp = v.layoutParams as FrameLayout.LayoutParams
@@ -625,6 +627,7 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
     LaunchedEffect(url, faixasAuto) {
         // com o modo Preencher/Zoom escolhido, o usuário já decidiu o enquadramento: o automático não briga com ele
         if (PP.fitH != 0) PP.fitH = 0   // ajuste antigo que esticava a imagem
+        if (PP.fitV != 0) PP.fitV = 0   // ampliação antiga era de todos os vídeos; agora é de cada conteúdo
         if (!faixasAuto || PP.fit != 0) return@LaunchedEffect
         var anterior: Faixas.Medida? = null
         while (true) {
@@ -923,10 +926,14 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
                         Opts("Tirar faixas pretas", Faixas.NOMES_NIVEL.indices.associate { it.toString() to Faixas.NOMES_NIVEL[it] }, PP.faixasNivel.toString()) { s ->
                             PP.faixasNivel = s.toInt(); medida?.let { aplicarFaixas(it, true) } ?: autoBars()
                         }
-                        Stepper("Ampliar (sem esticar)", PP.fitV, "%") { d -> faixasManual = true; PP.fitV = (PP.fitV + d * 2).coerceIn(0, 40); layoutVideo() }
+                        Stepper("Ampliar (sem esticar)", ampliar, "%") { d ->
+                            faixasManual = true; ampliar = (ampliar + d * 2).coerceIn(0, 40); layoutVideo()
+                            FaixasAprendidas.guardar(req.id, ampliar, medida)   // só para este conteúdo
+                        }
+                        if (ampliar > 0) T("Ajuste guardado só para este conteúdo: volta igual quando você abrir de novo.", 11, C.ok)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Btn(if (medindo) "Medindo…" else "✦ Medir de novo", locked = false, primary = true) { autoBars() }
-                            Btn("Restaurar", locked = false) { faixasManual = true; PP.fit = 0; PP.fitV = 0; PP.fitH = 0; zFaixas = 1f; layoutVideo(); say("Tela restaurada") }
+                            Btn("Restaurar", locked = false) { faixasManual = true; PP.fit = 0; PP.fitV = 0; PP.fitH = 0; ampliar = 0; FaixasAprendidas.esquecer(req.id); zFaixas = 1f; layoutVideo(); say("Tela restaurada") }
                         }
                         Btn(if (faixasAuto) "Faixas automáticas: ligado" else "Faixas automáticas: desligado", locked = false) {
                             faixasAuto = !faixasAuto; PP.faixasAuto = faixasAuto

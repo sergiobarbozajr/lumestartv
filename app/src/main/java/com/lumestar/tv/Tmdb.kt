@@ -23,6 +23,8 @@ class Meta(
     var name: String = "",
     /** Serviços de assinatura no Brasil (TMDB watch providers); null = ainda não buscado, "" = nenhum. */
     var prov: String? = null,
+    /** Classe verificada pelo TMDB (gêneros, país e idioma de origem): novela, anime, infantil, doc ou "" (comum). */
+    var cls: String = "",
 ) {
     fun posterUrl(w: Int = 342) = if (poster.isBlank()) "" else "https://image.tmdb.org/t/p/w$w$poster"
     fun backdropUrl(w: Int = 1280) = if (backdrop.isBlank()) "" else "https://image.tmdb.org/t/p/w$w$backdrop"
@@ -54,6 +56,26 @@ object Tmdb {
     private var testKey: String? = null
     private val useKey get() = testKey ?: key
 
+    private val carregado = java.util.concurrent.CountDownLatch(1)
+    /** Espera (no máximo [ms]) a identificação guardada no aparelho ser lida; chamada fora da linha da tela. */
+    fun esperarCache(ms: Long) { try { carregado.await(ms, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (e: Throwable) {} }
+
+    /** Classe verificada do título (null = ainda não identificado). */
+    fun classe(it: Item): String? = if (it.kind == LIVE) null else cache[cacheKey(it)]?.takeIf { m -> m.tid > 0 }?.cls?.ifBlank { null }
+
+    /** Classe a partir do resultado do TMDB: gêneros + país/idioma de origem. */
+    private fun classificar(o: JSONObject): String {
+        val g = HashSet<Int>(); o.optJSONArray("genre_ids")?.let { a -> for (i in 0 until a.length()) g.add(a.optInt(i)) }
+        val lang = o.optString("original_language"); val pais = o.optJSONArray("origin_country")?.toString().orEmpty()
+        return when {
+            10766 in g -> "novela"
+            16 in g && (lang == "ja" || "JP" in pais) -> "anime"
+            10762 in g || (16 in g && 10751 in g) -> "infantil"
+            99 in g -> "doc"
+            else -> "comum"
+        }
+    }
+
     fun init(c: Context) {
         sp = c.getSharedPreferences("lumestar-tmdb", Context.MODE_PRIVATE)
         userKey = Secret.dec(sp.getString("chave", "") ?: "")
@@ -62,10 +84,11 @@ object Tmdb {
             try {
                 if (file.exists()) {
                     val o = JSONObject(file.readText())
-                    o.keys().forEach { k -> val m = o.getJSONObject(k); cache[k] = Meta(m.optInt("i"), m.optBoolean("tv"), m.optString("p"), m.optString("b"), m.optString("o"), m.optDouble("v", 0.0), m.optInt("y"), m.optString("g"), m.optString("c"), m.optInt("r"), m.optString("k"), if (m.has("t")) m.optString("t") else null, m.optString("n"), if (m.has("sv")) m.optString("sv") else null) }
+                    o.keys().forEach { k -> val m = o.getJSONObject(k); cache[k] = Meta(m.optInt("i"), m.optBoolean("tv"), m.optString("p"), m.optString("b"), m.optString("o"), m.optDouble("v", 0.0), m.optInt("y"), m.optString("g"), m.optString("c"), m.optInt("r"), m.optString("k"), if (m.has("t")) m.optString("t") else null, m.optString("n"), if (m.has("sv")) m.optString("sv") else null, m.optString("cl")) }
                     avisarTela()
                 }
             } catch (e: Exception) {}
+            carregado.countDown()
         }.start()
     }
 
@@ -149,7 +172,8 @@ object Tmdb {
             cache[k] = if (o == null) Meta(0, tv, "", "", "", 0.0, 0) else Meta(
                 o.optInt("id"), tv, o.optString("poster_path").takeIf { p -> p != "null" } ?: "", o.optString("backdrop_path").takeIf { p -> p != "null" } ?: "",
                 o.optString("overview"), o.optDouble("vote_average", 0.0), (o.optString(if (tv) "first_air_date" else "release_date").take(4).toIntOrNull() ?: 0),
-                name = o.optString(if (tv) "name" else "title").takeIf { n -> n != "null" } ?: ""
+                name = o.optString(if (tv) "name" else "title").takeIf { n -> n != "null" } ?: "",
+                cls = classificar(o)
             )
             dirty = true
             avisarTela()
@@ -264,7 +288,7 @@ object Tmdb {
                 try {
                     dirty = false
                     val o = JSONObject()
-                    cache.forEach { (k, m) -> o.put(k, JSONObject().put("i", m.tid).put("tv", m.tv).put("p", m.poster).put("b", m.backdrop).put("o", m.overview).put("v", m.vote).put("y", m.year).put("g", m.genres).put("c", m.cast).put("r", m.runtime).put("k", m.cert).put("n", m.name).also { j -> m.trailer?.let { t -> j.put("t", t) }; m.prov?.let { p -> j.put("sv", p) } }) }
+                    cache.forEach { (k, m) -> o.put(k, JSONObject().put("i", m.tid).put("tv", m.tv).put("p", m.poster).put("b", m.backdrop).put("o", m.overview).put("v", m.vote).put("y", m.year).put("g", m.genres).put("c", m.cast).put("r", m.runtime).put("k", m.cert).put("n", m.name).put("cl", m.cls).also { j -> m.trailer?.let { t -> j.put("t", t) }; m.prov?.let { p -> j.put("sv", p) } }) }
                     file.writeText(o.toString())
                 } catch (e: Exception) {}
                 saving = false

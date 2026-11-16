@@ -50,28 +50,32 @@ object Faixas {
         val cl = Array(n) { IntArray(H) }; val cc = Array(n) { IntArray(W) }
         val ml = Array(n) { IntArray(H) }; val mc = Array(n) { IntArray(W) }
         var claroTotal = 0L
+        // Linhas e colunas são julgadas só pela parte central: o logotipo do canal (no canto, dentro da faixa)
+        // não impede mais de achar a faixa — antes, um logo parado no canto fazia a faixa "não existir".
+        val xa = W * 22 / 100; val xb = W - xa; val ya = H * 20 / 100; val yb = H - ya
         fr.forEachIndexed { q, f ->
             val sc = IntArray(W)
             for (y in 0 until H) {
                 var s = 0
                 for (x in 0 until W) {
                     val l = f[y * W + x]
-                    s += l; sc[x] += l
-                    if (l > escuro) { cl[q][y]++; cc[q][x]++; claroTotal++ }
+                    if (l > escuro) claroTotal++
+                    if (x in xa until xb) { s += l; if (l > escuro) cl[q][y]++ }
+                    if (y in ya until yb) { sc[x] += l; if (l > escuro) cc[q][x]++ }
                 }
-                ml[q][y] = s / W
+                ml[q][y] = s / (xb - xa)
             }
-            for (x in 0 until W) mc[q][x] = sc[x] / H
+            for (x in 0 until W) mc[q][x] = sc[x] / (yb - ya)
         }
         if (claroTotal < W.toLong() * H * n / 200) return null
 
         fun parada(m: Array<IntArray>, i: Int) = (0 until n).maxOf { m[it][i] } - (0 until n).minOf { m[it][i] } <= 6
-        fun linhaLimpa(y: Int) = (0 until n).all { cl[it][y] <= W / 50 } && parada(ml, y)
-        fun colLimpa(x: Int) = (0 until n).all { cc[it][x] <= H / 50 } && parada(mc, x)
+        fun linhaLimpa(y: Int) = (0 until n).all { cl[it][y] <= (xb - xa) / 50 } && parada(ml, y)
+        fun colLimpa(x: Int) = (0 until n).all { cc[it][x] <= (yb - ya) / 50 } && parada(mc, x)
         // texto queimado: apagado na maioria dos quadros e, quando acende, pouco da linha (letras, não cena)
         fun linhaTexto(y: Int): Boolean {
-            val acesas = (0 until n).count { cl[it][y] > W / 50 }
-            return acesas in 1..(n * 6 / 10) && (0 until n).all { cl[it][y] <= W * 45 / 100 }
+            val acesas = (0 until n).count { cl[it][y] > (xb - xa) / 50 }
+            return acesas in 1..(n * 6 / 10) && (0 until n).all { cl[it][y] <= (xb - xa) * 45 / 100 }
         }
 
         /** Faixa a partir de uma borda: anda enquanto acha linha limpa (ou texto), mas só conta até a última limpa. */
@@ -115,4 +119,20 @@ object Faixas {
 
     /** Duas medições "iguais" (diferença de até 2% em cada direção). */
     fun perto(a: Medida, b: Medida) = abs(a.v - b.v) <= .02f && abs(a.h - b.h) <= .02f
+}
+
+/**
+ * Aprendizado das faixas: quando o usuário amplia a tela na mão, o ajuste fica guardado só para aquele conteúdo
+ * (não vaza para os outros vídeos) e vale de novo quando ele voltar. Também fica registrado o que o automático
+ * tinha medido, para mostrar onde o cálculo errou (faixa que existia e não foi achada).
+ */
+object FaixasAprendidas {
+    private fun chave(id: String) = "fx:" + id.hashCode()
+    /** Ampliação (%) guardada para o conteúdo, ou null. */
+    fun ampliar(id: String): Int? = try { PP.sp.getInt(chave(id), -1).takeIf { it >= 0 } } catch (e: Throwable) { null }
+    fun guardar(id: String, v: Int, medida: Faixas.Medida?) {
+        try { PP.sp.edit().putInt(chave(id), v).apply() } catch (e: Throwable) {}
+        android.util.Log.i("LumeStar", "faixas: aprendido ajuste manual de $v% (automático tinha medido v=${medida?.v ?: -1f} h=${medida?.h ?: -1f})")
+    }
+    fun esquecer(id: String) { try { PP.sp.edit().remove(chave(id)).apply() } catch (e: Throwable) {} }
 }

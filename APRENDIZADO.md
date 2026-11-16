@@ -105,6 +105,14 @@ Como investigar um fechamento:
 | 93 | Renovação da assinatura passava em silêncio | — | Vencimento foi para frente (ou conta voltou de vencida para ativa) → assistente de boas-vindas. | 0.12.4 |
 | 94 | Navegação engasgando enquanto as capas chegam | Cada resposta do TMDB redesenhava todos os cartões da tela | Respostas juntadas: no máximo uma atualização da tela a cada 300 ms. | 0.12.4 |
 | 95 | Engasgos periódicos navegando na TV | Fotos ao vivo dos canais abriam um canal escondido a cada 1,5 s (rede + decodificador + cópia do quadro na thread da tela) | Enquanto o usuário aperta teclas, as fotos ao vivo esperam 4 s parado. | 0.12.4 |
+| 96 | Anime aparecendo em Novelas | A aba vinha só do nome da categoria da lista | Cada título identificado no TMDB ganha uma classe (novela, anime, infantil, documentário) guardada no aparelho; ao carregar o catálogo, a aba é conferida por ela (novela só se o TMDB diz novela). | 0.12.5 |
+| 97 | Filtro Netflix em Séries mostrando categoria "+SBT" | O serviço do TMDB somava com o da categoria da lista | A categoria da lista manda; o TMDB só completa quando a categoria não cita serviço. "+SBT" reconhecido como streaming. | 0.12.5 |
+| 98 | Cartões e fita tremendo em Séries/Filmes (Desenhos, Disney, Documentários, Globoplay) | Com filtro, fileiras, fita e contagens eram refeitas na linha da tela a cada lote do TMDB, mudando a ordem sob o foco; a linha do catálogo e o aviso de carregamento apareciam depois e empurravam as fileiras; a fita tinha mola com balanço | Fileiras, fita e contagens montadas em segundo plano e atualizadas só com o controle parado; linha do catálogo com altura fixa; aviso flutuando; fita sem balanço. | 0.12.5 |
+| 99 | Troca de aba travando com 30 mil títulos | Fileiras montadas na linha da tela | Montadas em segundo plano, com a versão pronta reaproveitada. | 0.12.5 |
+| 100 | Capas recortadas nos cartões novos (113×118) | Capa em "preencher" | Capa inteira na proporção dela; sobras com a própria capa escurecida. | 0.12.5 |
+| 101 | Fundo seguindo a capa do cartão em foco | Pedido do Sérgio (e pesava) | Cosmo: estrelas da Via Láctea paradas; Filmes/Séries/Novelas na cor do streaming filtrado ou com o cosmo ao longe; TV ao vivo com paisagem 2D pela hora e pelo tempo. | 0.12.5 |
+| 102 | Faixas pretas não achadas em alguns canais | Logotipo do canal no canto da faixa "sujava" a linha | Linhas e colunas julgadas só pela parte central. | 0.12.5 |
+| 103 | Ajuste manual de tela valia para todos os vídeos | Ampliação era global | Ampliação guardada só para o conteúdo ajustado (aprendizado) e registrada no log com o que o automático tinha medido. | 0.12.5 |
 
 Lições gerais:
 - Regra de navegação em bibliotecas (cartões em fileiras): seta para cima/baixo mantém a coluna e alinha a rolagem das fileiras; esquerda/direita andam na fileira; voltar leva ao item da aba no menu e retornar devolve ao mesmo cartão.
