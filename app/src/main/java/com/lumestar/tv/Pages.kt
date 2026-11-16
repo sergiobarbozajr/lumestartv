@@ -177,7 +177,7 @@ fun TabPage(st: AppState, tab: String, title: String, desc: String, locked: Bool
     }
     val rows: List<Pair<String, List<Item>>> = pronto?.takeIf { it.first == chave }?.second
         ?: (if (rowsOf == null && !recent) Catalog.rowsProntas(tab) else null) ?: pronto?.takeIf { (it.first as List<*>)[1] == tab && (it.first as List<*>)[4] == rowsKey }?.second ?: emptyList()
-    val heroL = remember(rev, tab) { if (hero) heroFrom(rows.flatMap { it.second }) else emptyList() }
+    val heroL = remember(rev, tab, rows.isNotEmpty()) { if (hero) heroFrom(rows.flatMap { it.second }) else emptyList() }   // refaz quando as fileiras ficam prontas
     val total = rows.sumOf { it.second.size }
     val lista = rememberLazyListState(); val scope = rememberCoroutineScope()
     DisposableEffect(tab, rowsKey) { onDispose { st.fundo = null; st.fundoPedido = null } }
