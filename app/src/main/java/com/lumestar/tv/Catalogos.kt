@@ -57,12 +57,13 @@ object Catalogos {
         "Pluto TV" to Regex("\\bpluto\\b"),
         "Discovery+" to Regex("\\bdiscovery ?\\+|discovery plus\\b"),
         "Universal+" to Regex("\\buniversal ?\\+|universal plus\\b"),
+        "+SBT" to Regex("\\+ ?sbt\\b|\\bsbt ?\\+|\\bsbt\\b"),
     )
     val NOMES: List<String> get() = REGRAS.keys.toList()
     /** Filtro para o que não foi identificado em nenhum serviço. */
     const val OUTROS = "Outros"
 
-    private val cache = HashMap<String, String>()
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private var cacheRev = -1
     /** Serviço citado na categoria do item, ou "" quando não há. */
     fun de(i: Item): String {
@@ -74,8 +75,10 @@ object Catalogos {
     fun servicos(i: Item): Set<String> {
         val g = de(i)
         val t = if (i.kind == LIVE) null else Tmdb.servicos(i)
-        if (t.isNullOrEmpty()) return if (g.isEmpty()) emptySet() else setOf(g)
-        return if (g.isEmpty()) t.toSet() else t.toSet() + g
+        // a categoria da lista diz o serviço: ela manda (ex.: "+SBT" não aparece no filtro Netflix só porque o TMDB
+        // diz que o título também está na Netflix); o TMDB só completa o que a lista não identificou
+        if (g.isNotEmpty()) return setOf(g)
+        return t?.toSet() ?: emptySet()
     }
 
     /** Pede ao TMDB os serviços dos títulos da aba que ainda não se sabe (aos poucos, sem travar). */
@@ -84,8 +87,15 @@ object Catalogos {
         for ((_, l) in Catalog.rows(tab)) for (i in l) { if (n >= limite) return; if (i.kind != LIVE && !Tmdb.naoAchou(i) && Tmdb.servicos(i, buscar = true) == null) n++ }
     }
 
+    private val presCache = java.util.concurrent.ConcurrentHashMap<String, List<Pair<String, Int>>>()
+    private fun chavePres(tab: String) = tab + "|" + Catalog.rev + "|" + Store.adultOpen
+    /** Contagem do filtro já pronta (sem calcular nada); null = ainda não calculada. */
+    fun presentesProntos(tab: String) = presCache[chavePres(tab)]
+
     /** Serviços que aparecem nesta aba, com quantos títulos cada um tem, e por fim "Outros" (sem origem identificada). */
-    fun presentes(tab: String): List<Pair<String, Int>> {
+    fun presentes(tab: String): List<Pair<String, Int>> = presentesCalc(tab).also { presCache[chavePres(tab)] = it }
+
+    private fun presentesCalc(tab: String): List<Pair<String, Int>> {
         val c = HashMap<String, Int>(); var outros = 0
         Catalog.rows(tab).forEach { (_, l) -> l.forEach {
             val ss = servicos(it)
@@ -219,20 +229,35 @@ fun BotaoLupa(st: AppState, locked: Boolean) {
  */
 @Composable
 fun BarraCatalogo(st: AppState, tab: String, atual: String, locked: Boolean, itens: List<Item>? = null, onPick: (String) -> Unit) {
-    LaunchedEffect(tab, Catalog.rev, Tmdb.rev / 20) { try { if (itens == null) Catalogos.preparar(tab) else Catalogos.prepararLista(itens) } catch (e: Throwable) {} }
-    val pres = remember(Catalog.rev, Store.adultOpen, tab, itens, Tmdb.rev / 20) { if (itens == null) Catalogos.presentes(tab) else Catalogos.presentesDe(itens) }
+    // contagens e títulos do filtro montados em segundo plano e atualizados só com o controle parado:
+    // antes eram refeitos na linha da tela a cada lote de respostas do TMDB, e a fita e as fileiras "tremiam"
+    val ocioso: suspend () -> Unit = { kotlinx.coroutines.delay(20_000); while (android.os.SystemClock.uptimeMillis() - Thumbs.ultimaTecla < 4000) kotlinx.coroutines.delay(1000) }
+    LaunchedEffect(tab, Catalog.rev) {
+        while (true) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { try { if (itens == null) Catalogos.preparar(tab) else Catalogos.prepararLista(itens) } catch (e: Throwable) {} }; ocioso() }
+    }
+    val pres by androidx.compose.runtime.produceState((if (itens == null) Catalogos.presentesProntos(tab) ?: Catalogos.presentes(tab) else Catalogos.presentesDe(itens)), Catalog.rev, Store.adultOpen, tab, itens) {
+        while (true) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { try { if (itens == null) Catalogos.presentes(tab) else Catalogos.presentesDe(itens) } catch (e: Throwable) { null } }?.let { value = it }
+            ocioso()
+        }
+    }
     // o streaming escolhido sumiu da lista (outra conta, lista trocada): volta para Todos
     LaunchedEffect(pres, atual) { if (atual.isNotEmpty() && pres.isNotEmpty() && pres.none { it.first == atual }) onPick("") }
     Column(Modifier.padding(start = 28.dp, end = 28.dp, top = 8.dp)) {
-        if (pres.isNotEmpty()) Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        // a linha tem sempre a mesma altura (aparecer depois empurrava as fileiras)
+        Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             T("CATÁLOGO", 11, C.a1, FontWeight.Bold)
-            SeletorCatalogo(atual, pres, locked, onPick)
+            if (pres.isNotEmpty()) SeletorCatalogo(atual, pres, locked, onPick) else T("identificando…", 11, C.dim)
         }
         if (atual.isNotEmpty()) {
             val n = pres.firstOrNull { it.first == atual }?.second ?: 0
-            val titulos = remember(atual, tab, itens, Catalog.rev, Tmdb.rev / 20) {
-                if (itens == null) Catalogos.rows(tab, atual).flatMap { it.second }.distinctBy { it.id }.sortedBy { it.nt }
-                else itens.filter { if (atual == Catalogos.OUTROS) Catalogos.servicos(it).isEmpty() else atual in Catalogos.servicos(it) }
+            val titulos by androidx.compose.runtime.produceState(emptyList<Item>(), atual, tab, itens, Catalog.rev) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    try {
+                        if (itens == null) Catalogos.rows(tab, atual).flatMap { it.second }.distinctBy { it.id }.sortedBy { it.nt }
+                        else itens.filter { if (atual == Catalogos.OUTROS) Catalogos.servicos(it).isEmpty() else atual in Catalogos.servicos(it) }
+                    } catch (e: Throwable) { emptyList() }
+                }
             }
             FitaServico(st, tab, atual, n, titulos, locked, onPick)
         }
@@ -316,8 +341,8 @@ private fun FitaServico(st: AppState, tab: String, serv: String, n: Int, titulos
 private fun QuadroFita(st: AppState, q: Quadro, atual: String, locked: Boolean, e: EstiloFita, dist: Int?, aoFocar: (Boolean) -> Unit, onPick: (String) -> Unit) {
     var f by remember { mutableStateOf(false) }
     val meuFoco = remember { FocusRequester() }
-    val mola = spring<Float>(dampingRatio = .6f, stiffness = Spring.StiffnessMediumLow)
-    val escala by animateFloatAsState(if (f) 1.1f else 1f,
+    val mola = spring<Float>(dampingRatio = 1f, stiffness = Spring.StiffnessMedium)   // sem balanço (a fita "tremia")
+    val escala by animateFloatAsState(if (f) 1.06f else 1f,
         if (f) mola else spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow), label = "q")
     val larg = if (q.item == null) 150.dp else 84.dp
     Column(
@@ -402,6 +427,7 @@ fun corDoServico(serv: String): Color? = when (serv) {
     "Netflix" -> Color(0xFFE5303A); "Prime Video" -> Color(0xFF29B6F6); "Disney+" -> Color(0xFF4F7DFF)
     "Max" -> Color(0xFF9E7BFF); "Globoplay" -> Color(0xFFFF6A4D); "Apple TV" -> Color(0xFFD5D9E0)
     "Paramount+" -> Color(0xFF3D8BFF); "Star+" -> Color(0xFFC8F25A); "Crunchyroll" -> Color(0xFFFF8A3D)
+    "+SBT" -> Color(0xFF2E7BFF)
     "Pluto TV" -> Color(0xFFFFE14D); "Discovery+" -> Color(0xFF4DA3FF); "Universal+" -> Color(0xFF7FB2FF)
     else -> null
 }

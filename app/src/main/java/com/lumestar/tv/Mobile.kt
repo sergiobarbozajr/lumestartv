@@ -162,6 +162,7 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
     ThumbHost { st.player != null }
     Box(Modifier.size(100.dp, 58.dp).background(C.bg))
     ThemeBackdrop()
+    FundoCosmo(st)
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         MTop(st) { stack.add("pesquisa") }
         Box(Modifier.weight(1f).fillMaxWidth()) {

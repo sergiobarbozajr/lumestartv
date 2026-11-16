@@ -95,6 +95,25 @@ object Classifier {
     }
 }
 
+/**
+ * Abas conferidas pela identificação do TMDB (guardada no aparelho): o nome da categoria da lista nem sempre diz a verdade
+ * (ex.: um anime numa categoria "Novelas"). Só mexe quando o título já foi identificado; senão vale a categoria da lista.
+ */
+object Verificacao {
+    fun abas(it: Item): Set<String> {
+        if (it.kind == LIVE) return it.tabs
+        val c = Tmdb.classe(it) ?: return it.tabs
+        val s = LinkedHashSet(it.tabs)
+        val principal = if (it.kind == SERIES) "series" else "filmes"
+        if (c == "novela") { s.remove("series"); s.remove("filmes"); s.add("novelas") }
+        else if ("novelas" in s) { s.remove("novelas"); s.add(principal) }
+        if (c == "infantil") s.add("infantil")
+        if (c == "doc") s.add("documentarios")
+        if (s.isEmpty()) s.add(principal)
+        return s
+    }
+}
+
 /** Catálogo em memória, já separado por aba e por categoria. */
 object Catalog {
     var rev by mutableIntStateOf(0)
@@ -120,12 +139,15 @@ object Catalog {
         list.forEach { dedup.putIfAbsent(it.id, it) }
         val all = dedup.values.toList()
         val tabs = HashMap<String, HashMap<String, ArrayList<Item>>>()
-        for (it in all) for (t in it.tabs) tabs.getOrPut(t) { HashMap() }.getOrPut(it.group.ifBlank { "Sem categoria" }) { ArrayList() }.add(it)
+        Tmdb.esperarCache(3000)
+        var movidos = 0
+        for (it in all) for (t in Verificacao.abas(it).also { a -> if (a != it.tabs) movidos++ }) tabs.getOrPut(t) { HashMap() }.getOrPut(it.group.ifBlank { "Sem categoria" }) { ArrayList() }.add(it)
         val out = HashMap<String, List<Pair<String, List<Item>>>>()
         for ((t, groups) in tabs) {
             out[t] = groups.entries.map { Triple(norm(it.key), it.key, it.value) }.sortedBy { it.first }
                 .map { (_, g, l) -> g to l.sortedBy { it.nt } }
         }
+        if (movidos > 0) android.util.Log.i("LumeStar", "classificação: $movidos títulos ajustados pela identificação do TMDB")
         return Built(all, dedup, out, try { Versoes.montar(all) } catch (e: Throwable) { emptyMap() })
     }
 
@@ -135,14 +157,26 @@ object Catalog {
         android.util.Log.i("LumeStar", "versões agrupadas: ${b.versoes.values.distinctBy { it[0].id }.size} títulos em ${b.items.size} itens")
         rowsCache.clear()
         rev++
+        // deixa as fileiras das abas principais (e a contagem do filtro) prontas em segundo plano, antes de o usuário entrar
+        val r = rev
+        Thread {
+            for (t in listOf("filmes", "series", "novelas", "infantil", "documentarios", "lancamentos", "esportes", "noticias", "aovivo")) {
+                if (rev != r) return@Thread
+                try { rows(t); if (t != "aovivo") Catalogos.presentes(t) } catch (e: Throwable) {}
+            }
+        }.apply { priority = Thread.MIN_PRIORITY }.start()
     }
 
     fun publish(list: List<Item>) = apply(build(list))
 
-    private val rowsCache = HashMap<String, List<Pair<String, List<Item>>>>()
+    // pode ser lido e montado fora da linha da tela (as fileiras são preparadas em segundo plano)
+    private val rowsCache = java.util.concurrent.ConcurrentHashMap<String, List<Pair<String, List<Item>>>>()
+    private fun chaveRows(tab: String) = tab + "|" + Store.adultOpen + "|" + PP.offlineMode + PP.offline.size
+    /** Fileiras já prontas (sem montar nada); null = ainda não montadas. */
+    fun rowsProntas(tab: String): List<Pair<String, List<Item>>>? = rowsCache[chaveRows(tab)]
 
     fun rows(tab: String): List<Pair<String, List<Item>>> {
-        val key = tab + "|" + Store.adultOpen + "|" + PP.offlineMode + PP.offline.size
+        val key = chaveRows(tab)
         return rowsCache.getOrPut(key) {
             val brutas = (byTab[tab] ?: emptyList()).map { (g, l) -> g to Versoes.juntar(Versoes.ordenarFila(l.filter { visible(it) }, versoes), versoes) }
             // Um título aparece numa fileira só. As versões dele (dublado, legendado…) podem estar em grupos diferentes

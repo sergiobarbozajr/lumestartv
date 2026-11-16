@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,7 +94,6 @@ fun HomePage(st: AppState, locked: Boolean) {
     val lista = rememberLazyListState(); val scope = rememberCoroutineScope()
     DisposableEffect(Unit) { onDispose { st.fundo = null; st.fundoPedido = null } }
     Box(Modifier.fillMaxSize()) {
-    FundoFoco(st)
     LazyColumn(Modifier.fillMaxSize().semFugirParaOMenu(lista, scope), state = lista, contentPadding = PaddingValues(bottom = 40.dp)) {
         item {
             if (hero.isNotEmpty()) Hero(st, hero, locked) else Column(Modifier.padding(start = 28.dp, top = 56.dp)) {
@@ -159,19 +159,33 @@ fun TabPage(st: AppState, tab: String, title: String, desc: String, locked: Bool
             /** muda o conteúdo sem mudar a identidade das fileiras (o cartão em foco não some) */ refresh: Any? = null) {
     val rev = Catalog.rev
     var recent by remember(tab) { mutableStateOf(false) }
-    val rows = remember(rev, tab, recent, Store.adultOpen, rowsKey, Store.rev, refresh) {
-        (rowsOf?.invoke() ?: Catalog.rows(tab)).map { (g, l) -> g to if (recent) l.sortedByDescending { it.year } else l }
+    // As fileiras são montadas em segundo plano (com 30 mil títulos, montar na linha da tela travava a troca de aba).
+    // Enquanto não ficam prontas, vale a última versão desta mesma aba/filtro; nunca a de outra aba.
+    val chave = listOf(rev, tab, recent, Store.adultOpen, rowsKey, Store.rev)
+    val pronto by produceState<Pair<Any?, List<Pair<String, List<Item>>>>?>(null, chave) {
+        val filtro = rowsKey != null && rowsKey != "" && rowsOf != null
+        while (true) {
+            val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                try { (rowsOf?.invoke() ?: Catalog.rows(tab)).map { (g, l) -> g to if (recent) l.sortedByDescending { it.year } else l } } catch (e: Throwable) { null }
+            }
+            if (r != null) value = chave to r
+            // com filtro de streaming, os títulos identificados aos poucos entram a cada 20 s, só com o controle parado
+            if (!filtro) break
+            kotlinx.coroutines.delay(20_000)
+            while (android.os.SystemClock.uptimeMillis() - Thumbs.ultimaTecla < 4000) kotlinx.coroutines.delay(1000)
+        }
     }
-    val heroL = remember(rev, tab) { if (hero) heroFrom(rows.flatMap { it.second }) else emptyList() }
+    val rows: List<Pair<String, List<Item>>> = pronto?.takeIf { it.first == chave }?.second
+        // sem filtro: as fileiras normalmente já estão prontas (preparadas ao carregar); se não estiverem, monta aqui mesmo
+        ?: (if ((rowsKey == null || rowsKey == "") && !recent) Catalog.rows(tab) else null) ?: pronto?.takeIf { (it.first as List<*>)[1] == tab && (it.first as List<*>)[4] == rowsKey }?.second ?: emptyList()
+    val heroL = remember(rev, tab, rows.isNotEmpty()) { if (hero) heroFrom(rows.flatMap { it.second }) else emptyList() }   // refaz quando as fileiras ficam prontas
     val total = rows.sumOf { it.second.size }
     val lista = rememberLazyListState(); val scope = rememberCoroutineScope()
     DisposableEffect(tab, rowsKey) { onDispose { st.fundo = null; st.fundoPedido = null } }
     Box(Modifier.fillMaxSize()) {
-    FundoFoco(st)
     LazyColumn(Modifier.fillMaxSize().semFugirParaOMenu(lista, scope), state = lista, contentPadding = PaddingValues(bottom = 40.dp)) {
         item { if (heroL.isNotEmpty()) Hero(st, heroL, locked) else Head(title, desc) }
         if (top != null) item { top() }
-        item { Loading() }
         item {
             Row(Modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 T(if (total == 0) "" else "$total títulos · ${rows.size} categorias", 12, C.muted, modifier = Modifier.weight(1f))
@@ -187,6 +201,8 @@ fun TabPage(st: AppState, tab: String, title: String, desc: String, locked: Bool
         }
         items(rows, key = { "$tab|$rowsKey|" + it.first }) { (g, l) -> Box(Modifier.padding(start = 28.dp)) { ItemRow(st, g, l, locked) } }
     }
+    // aviso de carregamento flutuando (não empurra as fileiras)
+    Box(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 120.dp)) { Loading() }
     }
 }
 
@@ -227,7 +243,6 @@ fun ReleasesPage(st: AppState, locked: Boolean) {
     val lista = rememberLazyListState(); val scope = rememberCoroutineScope()
     DisposableEffect(Unit) { onDispose { st.fundo = null; st.fundoPedido = null } }
     Box(Modifier.fillMaxSize()) {
-    FundoFoco(st)
     LazyColumn(Modifier.fillMaxSize().semFugirParaOMenu(lista, scope), state = lista, contentPadding = PaddingValues(bottom = 40.dp)) {
         item { if (heroL.isNotEmpty()) Hero(st, heroL, locked) else Head("Lançamentos", "Tudo da sua lista com lançamento em ${Catalog.year}.") }
         item { Loading() }

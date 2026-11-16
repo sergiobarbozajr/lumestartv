@@ -198,7 +198,9 @@ class AppState(val prefs: Prefs) {
     /** título em foco que vira o fundo da página (biblioteca estilo PS5) */
     var fundoPedido by mutableStateOf<Item?>(null)
     var fundo by mutableStateOf<Item?>(null)
-    fun mostrarFundo(i: Item) { fundoPedido = i }
+    fun mostrarFundo(i: Item) { }   // o fundo não acompanha mais o cartão em foco (pedido do Sérgio; também pesava)
+    /** Streaming escolhido no filtro de Filmes/Séries/Novelas: pinta o fundo do tema Cosmo. */
+    var fundoServico by mutableStateOf("")
     var catalogo: String? by mutableStateOf(null)
     fun say(msg: String) { toast = msg; toastId++ }
 
@@ -266,6 +268,7 @@ fun LumeApp(prefs: Prefs, args: LaunchArgs = LaunchArgs(), finish: () -> Unit) {
             if (phase != "intro") ThumbHost { st.player != null }
             Box(Modifier.size(100.dp, 58.dp).background(C.bg))
             ThemeBackdrop()
+            if (phase != "intro") FundoCosmo(st)
             if (phase != "intro") Shell(st, args, finish)
             if (phase != "intro" && st.openT < 0f) AvisoAssistente()   // só depois da abertura e do menu
             if (phase == "intro") {
@@ -523,8 +526,9 @@ private fun Page(st: AppState, locked: Boolean) {
                 "assistente" -> AssistantPage(st, locked)
                 "filmes", "series", "novelas", "infantil", "documentarios", "esportes", "noticias" -> {
                     var servico by remember(n.id) { mutableStateOf("") }
+                    LaunchedEffect(n.id, servico) { st.fundoServico = servico }
                     // bloquinho do catálogo → cartela do streaming com os títulos dele → gêneros, sem repetir o nome do streaming
-                    TabPage(st, n.id, n.label, n.desc, locked, rowsKey = servico, refresh = if (servico.isEmpty()) 0 else Tmdb.rev / 20,
+                    TabPage(st, n.id, n.label, n.desc, locked, rowsKey = servico,
                         rowsOf = { if (servico.isEmpty()) Catalog.rows(n.id) else Catalogos.generos(n.id, servico) },
                         top = { BarraCatalogo(st, n.id, servico, locked) { servico = it } })
                 }
