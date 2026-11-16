@@ -117,6 +117,7 @@ Como investigar um fechamento:
 | 105 | Rádio sem ambiente e com blocos grandes | — | Três cenários com ambiente próprio na tela: Mundo (as mais ouvidas do mundo), Férias (internacionais por país) e Nacional (cidade e estado); favoritas e busca em blocos pequenos; cartões de rádio menores. | 0.12.6 |
 | 106 | Cartões tremendo na tela de Início (0.12.5) | As fileiras do Início eram refeitas a cada redesenho da página (varrendo todo o catálogo); as capas, agora em duas camadas, surgiam com transição a cada cartão que entrava na tela; o aviso de carregamento empurrava as fileiras | Fileiras do Início montadas uma vez por carga, em segundo plano; capas dos cartões sem transição; aviso flutuando. | 0.12.6 |
 | 107 | Tremores só eram achados pelo Sérgio na TV | O teste automático não olhava se a tela ficava parada | Vigia de fluidez no app + etapa de fluidez no teste (Início, Filmes, Séries); passa a ser regra. | 0.12.6 |
+| 108 | No celular o aviso de atualização obrigatória não apareceu | A consulta usava só a API do GitHub, que recusa quando o endereço de internet (dividido na rede de celular) passa do limite; a falha era silenciosa | Reserva pela página da última versão (sem limite) e registro do resultado no log. | 0.12.7 |
 
 Lições gerais:
 - Regra de navegação em bibliotecas (cartões em fileiras): seta para cima/baixo mantém a coluna e alinha a rolagem das fileiras; esquerda/direita andam na fileira; voltar leva ao item da aba no menu e retornar devolve ao mesmo cartão.
