@@ -95,6 +95,11 @@ Como investigar um fechamento:
 | 83 | Título da aba com animação pesando na troca | Pedido do simulador (gargalo) | Título parado, na faixa do topo; sem buraco negro na troca de aba. |
 | 84 | Destaque com tema sem a imagem do conteúdo | Pedido do simulador | Imagem do conteúdo de volta no destaque com tema, em sépia no tom do tema e sumindo nas bordas (fumaça). |
 | 85 | Zoom do cartão chegando perto da fileira de cima | Pouco espaço entre fileiras | 12 dp a mais entre fileiras (14 dp livres em cima e embaixo do cartão em zoom). Medidas finas ficam no editor de templates do simulador. |
+| 86 | Ao andar pelos cartões, os vizinhos também mexiam (zoom) | "Onda" de escala nos vizinhos + mola com balanço | Só o cartão em foco cresce (1,03×, medida do editor do simulador); vizinhos fixos; animação sem balanço. | 0.12.4 |
+| 87 | Subindo/descendo de fileira, não voltava ao cartão visitado antes | A fileira seguia só a coluna do foco | Cada fileira lembra o último cartão visitado (aba + fileira); fileira nunca visitada usa a coluna. | 0.12.4 |
+| 88 | Tela tremendo depois de andar pelas fileiras | Ao entrar numa fileira, ela rolava para "copiar" a de onde veio; a rolagem tirava o cartão focado da tela e o foco pulava de novo (laço) | Sem rolagem espelhada; pulo único para o cartão guardado, com trava que ignora os focos no caminho e se solta sozinha em 0,4 s. | 0.12.4 |
+| 89 | Abertura com aspecto geométrico e travando na TV | Texturas do disco grandes (512) e com faixas finas; anel de fótons nítido | Texturas 256 desfocadas na geração (zero custo por quadro), faixas mais largas, disco girando quase 3× mais rápido, anel mais suave. | 0.12.4 |
+| 90 | Medidas dos templates | Ajustadas pelo Sérgio no editor do simulador | Cartão 113×118, espaço 15, folga 26, título da fileira 13, destaque 226, faixa do título 44 (objeto Medidas). | 0.12.4 |
 
 Lições gerais:
 - Regra de navegação em bibliotecas (cartões em fileiras): seta para cima/baixo mantém a coluna e alinha a rolagem das fileiras; esquerda/direita andam na fileira; voltar leva ao item da aba no menu e retornar devolve ao mesmo cartão.

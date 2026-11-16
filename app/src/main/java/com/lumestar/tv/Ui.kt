@@ -69,7 +69,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Quanto o cartão em foco cresce. O espaço da fileira já é reservado por este valor, então nada é empurrado. */
-const val ZOOM = 1.12f
+const val ZOOM = 1.03f
+
+/** Medidas dos templates ajustadas no editor do simulador (TV). */
+object Medidas {
+    val cartaoL = 113.dp; val capaA = 118.dp; val espaco = 15.dp; val folga = 26.dp
+    val tituloFileira = 13; val destaque = 226.dp; val faixaTitulo = 44.dp
+}
 
 /** Cor de capa gerada pelo nome, para quando o título não tem imagem. */
 fun coverBrush(seed: String): Brush {
@@ -103,17 +109,18 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
     var f by remember { mutableStateOf(false) }
     // biblioteca estilo PS5: o cartão em foco cresce antes do OK e os vizinhos se afastam; a mola dá o efeito de onda
     val onda = !Perf.lite
-    val mola = spring<Float>(dampingRatio = .72f, stiffness = Spring.StiffnessMediumLow)
+    val mola = spring<Float>(dampingRatio = 1f, stiffness = Spring.StiffnessMedium)   // sem balanço: nada fica tremendo
     // o cartão em foco cresce pouco e os vizinhos encolhem: o conjunto cabe no espaço que já estava reservado
-    val alvoEscala = when { !onda -> if (f) 1.06f else 1f; f -> ZOOM; dist == null -> 1f; else -> 1f - .05f * minOf(kotlin.math.abs(dist), 3) }
+    // só o cartão em foco cresce; os vizinhos ficam fixos (pedido do Sérgio: sem zoom nos outros)
+    val alvoEscala = if (f) ZOOM else 1f
     val alvoY = 0f   // sem subir: o zoom fica centrado no espaço reservado e não encosta no título da fileira
-    val escala by animateFloatAsState(alvoEscala, if (f) mola else spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow), label = "escala")
+    val escala by animateFloatAsState(alvoEscala, if (onda) mola else spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow), label = "escala")
     val subida by animateFloatAsState(alvoY, mola, label = "y")
     val scope = rememberCoroutineScope()
     val fav = remember(Store.rev) { Store.favs.contains(it.id) }
     val prog = remember(Store.rev) { Store.progress[it.id] }
-    val w = if (wide) 168.dp else 106.dp
-    val h = if (wide) 95.dp else 158.dp
+    val w = if (wide) 168.dp else Medidas.cartaoL
+    val h = if (wide) 95.dp else Medidas.capaA
     val meuFoco = remember { androidx.compose.ui.focus.FocusRequester() }
     Column(
         Modifier.width(w).focusRequester(meuFoco)
@@ -173,52 +180,53 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
 fun ItemRow(st: AppState, title: String, items: List<Item>, locked: Boolean, captions: Map<String, String> = emptyMap()) {
     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
         Row(Modifier.fillMaxWidth().padding(end = 28.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            T(title, 14, C.fg, FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
+            T(title, Medidas.tituloFileira, C.fg, FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
             T("${items.size}", 11, C.dim, FontWeight.SemiBold)
         }
-        var focoI by remember(items) { mutableIntStateOf(-1) }
         val largo = items.firstOrNull()?.kind == LIVE
-        val alt = ((if (largo) 95.dp else 158.dp) + 18.dp) * ZOOM + 28.dp   // cartão + legenda já em zoom, com 14 dp livres em cima e embaixo (fileiras separadas)
+        val alt = ((if (largo) 95.dp else Medidas.capaA) + 18.dp) * ZOOM + Medidas.folga
         val estado = rememberLazyListState()
         val scope = rememberCoroutineScope()
         val reqs = remember(items) { HashMap<Int, FocusRequester>() }
+        val chave = st.page + "|" + title
         LazyRow(
             Modifier.height(alt).focusGroup(),
             state = estado,
             contentPadding = PaddingValues(start = 20.dp, end = 60.dp),
-            horizontalArrangement = Arrangement.spacedBy(if (Perf.lite) 14.dp else 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(Medidas.espaco),
             verticalAlignment = Alignment.CenterVertically
         ) {
             itemsIndexed(items, key = { _, x -> x.id }) { i, x ->
                 val r = remember { FocusRequester() }
                 DisposableEffect(i) { reqs[i] = r; onDispose { if (reqs[i] === r) reqs.remove(i) } }
                 Box(Modifier.focusRequester(r)) {
-                Card(st, x, locked, caption = captions[x.id], dist = if (focoI >= 0) i - focoI else null,
-                    aoFocar = { on ->
-                        if (on) {
-                            val veio = st.linhaFocada
-                            when {
-                                // a correção abaixo trouxe o foco para a coluna certa: não mexe na coluna guardada
-                                st.redirecionando -> st.redirecionando = false
-                                // chegou de outra fileira (ou do destaque/barra): o foco entra normal e é levado
-                                // para a mesma coluna, com esta fileira rolada igual à de onde veio
-                                veio != null && veio !== estado -> {
-                                    val alvo = st.colCartao.coerceIn(0, items.lastIndex)
-                                    if (alvo != i) scope.launch {
-                                        estado.scrollToItem(veio.firstVisibleItemIndex.coerceIn(0, items.lastIndex), veio.firstVisibleItemScrollOffset)
-                                        if (estado.layoutInfo.visibleItemsInfo.none { it.index == alvo }) estado.scrollToItem(alvo)
+                Card(st, x, locked, caption = captions[x.id],
+                    aoFocar = { on -> if (on) {
+                        val veio = st.linhaFocada
+                        when {
+                            // indo para o cartão certo: os focos no meio do caminho não mudam nada
+                            st.redirLinha != null -> if (st.redirLinha === estado && i == st.redirIdx) { st.redirLinha = null; st.memLinha[chave] = i }
+                            // chegou de outra fileira: vai para o último cartão visitado nesta fileira
+                            // (ou, se nunca passou por ela, para a mesma coluna)
+                            veio != null && veio !== estado -> {
+                                val alvo = (st.memLinha[chave] ?: st.colCartao).coerceIn(0, items.lastIndex)
+                                if (alvo == i) st.memLinha[chave] = i
+                                else {
+                                    st.redirLinha = estado; st.redirIdx = alvo
+                                    scope.launch {
+                                        if (estado.layoutInfo.visibleItemsInfo.none { it.index == alvo }) estado.scrollToItem(maxOf(0, alvo - 1))
                                         delay(16)
-                                        st.redirecionando = true
-                                        try { reqs[alvo]?.requestFocus() } catch (e: Exception) { st.redirecionando = false }
+                                        val ok = try { reqs[alvo]?.requestFocus() != null } catch (e: Exception) { false }
+                                        if (!ok) st.redirLinha = null
+                                        delay(400); if (st.redirLinha === estado) st.redirLinha = null   // nunca fica preso
                                     }
                                 }
-                                // andando para os lados: a coluna escolhida muda
-                                else -> st.colCartao = i
                             }
-                            st.linhaFocada = estado
+                            // andando para os lados: guarda o lugar desta fileira e a coluna
+                            else -> { st.colCartao = i; st.memLinha[chave] = i }
                         }
-                        if (on) focoI = i else if (focoI == i) focoI = -1
-                    })
+                        st.linhaFocada = estado
+                    } })
                 }
             }
         }
@@ -249,7 +257,7 @@ fun Hero(st: AppState, list: List<HeroEntry>, locked: Boolean) {
     val cor by animateColorAsState(tom, tween(700), label = "tomhero")
     // os títulos do destaque entram na frente da fila do TMDB, para a capa aparecer logo
     LaunchedEffect(list) { list.forEach { x -> x.item?.let { Tmdb.meta(it) } } }
-    Box(Modifier.fillMaxWidth().height(262.dp).padding(end = 0.dp)) {
+    Box(Modifier.fillMaxWidth().height(Medidas.destaque).padding(end = 0.dp)) {
         if (comTema) {
             // com tema de cenário: o destaque divide o topo com o tema. Fica só na metade esquerda e a borda
             // some como fumaça, no tom do tema, deixando a imagem do tema aparecer à direita.

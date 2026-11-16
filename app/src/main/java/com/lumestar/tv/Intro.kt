@@ -213,9 +213,10 @@ object Space {
 
     /** Gera as texturas do disco (chamar fora da thread de desenho; ~0,1–0,3 s no aparelho mais fraco). */
     fun prepararDisco() {
-        if (texDisco == null) texDisco = gerarDisco(512, RIN_DISCO)
-        if (texLente == null) texLente = gerarDisco(512, .5f)
-        if (texDoppler == null) texDoppler = gerarDoppler(256, RIN_DISCO)
+        // texturas menores e desfocadas: o disco fica "modelado" (gás), não geométrico, e pesa menos para desenhar
+        if (texDisco == null) texDisco = gerarDisco(256, RIN_DISCO)
+        if (texLente == null) texLente = gerarDisco(256, .5f)
+        if (texDoppler == null) texDoppler = gerarDoppler(128, RIN_DISCO)
     }
 
     /**
@@ -231,11 +232,30 @@ object Space {
             val f = (r - rin) / (1 - rin)
             val phi = kotlin.math.atan2(y, x) + 2.6f * kotlin.math.ln(r)
             val lr = kotlin.math.ln(r)
-            val tur = .5f + .5f * (.5f * sin(5 * phi + .7f) + .3f * sin(11 * phi + 21 * lr + 1.1f) + .2f * sin(23 * phi - 2.2f))
+            val tur = .5f + .5f * (.65f * sin(5 * phi + .7f) + .35f * sin(9 * phi + 13 * lr + 1.1f))
             val a = (1 - f).pow(1.1f) * (.55f + .45f * tur) * min(1f, (r - rin) / .035f) * min(1f, (1 - r) / .25f).pow(1.5f)
             px[j * n + i] = corDisco(f, a)
         }
+        desfocar(px, n, 3); desfocar(px, n, 3)
         return android.graphics.Bitmap.createBitmap(px, n, n, android.graphics.Bitmap.Config.ARGB_8888)
+    }
+
+    /** Desfoque de caixa (horizontal + vertical) nos 4 canais, feito uma vez ao gerar a textura. */
+    private fun desfocar(px: IntArray, n: Int, r: Int) {
+        val tmp = IntArray(n * n)
+        fun passo(src: IntArray, dst: IntArray, dx: Int, dy: Int) {
+            for (j in 0 until n) for (i in 0 until n) {
+                var a = 0; var rr = 0; var g = 0; var b = 0; var k = 0
+                for (d in -r..r) {
+                    val x = i + d * dx; val y = j + d * dy
+                    if (x < 0 || y < 0 || x >= n || y >= n) continue
+                    val p = src[y * n + x]
+                    a += p ushr 24; rr += (p shr 16) and 255; g += (p shr 8) and 255; b += p and 255; k++
+                }
+                dst[j * n + i] = ((a / k) shl 24) or ((rr / k) shl 16) or ((g / k) shl 8) or (b / k)
+            }
+        }
+        passo(px, tmp, 1, 0); passo(tmp, px, 0, 1)
     }
 
     /** Brilho extra do lado que vem na nossa direção (esquerda). Fica parado na tela enquanto o disco gira. */
@@ -274,8 +294,8 @@ object Space {
         if (R <= 0.5f) return
         val s = min(s, R / 86f)   // linhas finas acompanham o tamanho: no fim, nada de anel sobrando no meio
         val ys = .14f
-        val g = -(t * .9f * spin) * 57.29578f                 // giro do disco (graus); a lente gira mais rápido
-        val gl = g * 1.6f
+        val g = -(t * 2.6f * spin) * 57.29578f                // giro rápido do disco (graus): tira a nitidez das faixas
+        val gl = g * 1.4f
         // luz espalhada pelo gás e halo ofuscado colado na sombra
         radial(c, cx, cy, R * 4.2f, intArrayOf(argb(.32f, .86f, .80f, 1f), argb(.13f, .62f, .48f, .95f), argb(0f, .25f, .15f, .5f)), floatArrayOf(0f, .35f, 1f), true)
         radial(c, cx, cy, R * 1.9f, intArrayOf(0, 0, argb(.55f, .80f, .70f, 1f), argb(.25f, .62f, .50f, 1f), argb(0f, .3f, .2f, .6f)), floatArrayOf(0f, .5f, .545f, .62f, 1f), true)
@@ -287,9 +307,8 @@ object Space {
         camada(c, texLente, cx, cy, R * 1.45f, .93f, gl, false, 1f)
         stroke.xfermode = add
         // anel de fótons: luz que deu voltas no buraco (fino e muito claro) + um segundo anel mais fraco
-        stroke.strokeWidth = 7 * s; stroke.color = argb(.32f, .85f, .76f, 1f); c.drawCircle(cx, cy, R * 1.025f, stroke)
-        stroke.strokeWidth = 1.6f * s; stroke.color = argb(.98f, .98f, .97f, 1f); c.drawCircle(cx, cy, R * 1.025f, stroke)
-        stroke.strokeWidth = 1f * s; stroke.color = argb(.45f, .9f, .85f, 1f); c.drawCircle(cx, cy, R * 1.06f, stroke)
+        stroke.strokeWidth = 10 * s; stroke.color = argb(.22f, .85f, .76f, 1f); c.drawCircle(cx, cy, R * 1.025f, stroke)
+        stroke.strokeWidth = 3.2f * s; stroke.color = argb(.5f, .98f, .97f, 1f); c.drawCircle(cx, cy, R * 1.025f, stroke)
         stroke.xfermode = null
         // sombra: um pouco maior que o horizonte, com a borda suave
         radial(c, cx, cy, R * 1.03f, intArrayOf(0xFF000000.toInt(), 0xFF000000.toInt(), 0x00000000), floatArrayOf(0f, .93f, 1f))
@@ -590,13 +609,13 @@ private fun drawName(c: Canvas, plan: IntroPlan, p: Paint, t: Float, s: Float, c
 fun TituloAba(st: AppState, n: Nav) {
     if (!temTitulo(n.id)) return
     androidx.compose.foundation.layout.Box(
-        Modifier.fillMaxWidth().height(58.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(C.bg.copy(alpha = .92f), C.bg.copy(alpha = .6f)))),
+        Modifier.fillMaxWidth().height(Medidas.faixaTitulo).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(C.bg.copy(alpha = .92f), C.bg.copy(alpha = .6f)))),
         contentAlignment = androidx.compose.ui.Alignment.Center
     ) {
         androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Icon(n.icon, androidx.compose.ui.graphics.Color(0xFFC9B8FF), 22.dp)
             androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
-            GradientText(n.label, androidx.compose.ui.text.TextStyle(fontFamily = F.logo, fontSize = 34.sp),
+            GradientText(n.label, androidx.compose.ui.text.TextStyle(fontFamily = F.logo, fontSize = 30.sp),
                 brush = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color(0xFFF6F2FF), androidx.compose.ui.graphics.Color(0xFFC9B8FF), androidx.compose.ui.graphics.Color(0xFF6B5BE2), androidx.compose.ui.graphics.Color(0xFFD8E6FF), androidx.compose.ui.graphics.Color(0xFF8E7DF0))))
         }
     }

@@ -213,7 +213,9 @@ class AppState(val prefs: Prefs) {
     /** Biblioteca: coluna do cartão em foco e a rolagem da fileira dele (subir/descer mantém a coluna, como numa planilha). */
     /** Muda a cada OK numa opção do menu: o título da aba nasce de um buraco negro. */
     var tituloTick by mutableIntStateOf(0)
-    var colCartao = 0; var linhaFocada: androidx.compose.foundation.lazy.LazyListState? = null; var redirecionando = false
+    var colCartao = 0; var linhaFocada: androidx.compose.foundation.lazy.LazyListState? = null
+    /** último cartão visitado em cada fileira ("aba|fileira" → posição) e o pulo em andamento para ele */
+    val memLinha = HashMap<String, Int>(); var redirLinha: androidx.compose.foundation.lazy.LazyListState? = null; var redirIdx = -1
     var cfgSel by mutableStateOf("contas")
     // OK duas vezes = favoritar
     var lastTapId: String? = null

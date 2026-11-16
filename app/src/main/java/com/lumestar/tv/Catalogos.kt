@@ -317,7 +317,7 @@ private fun QuadroFita(st: AppState, q: Quadro, atual: String, locked: Boolean, 
     var f by remember { mutableStateOf(false) }
     val meuFoco = remember { FocusRequester() }
     val mola = spring<Float>(dampingRatio = .6f, stiffness = Spring.StiffnessMediumLow)
-    val escala by animateFloatAsState(if (f) 1.1f else if (dist != null && !Perf.lite) 1f - .03f * minOf(abs(dist), 3) else 1f,
+    val escala by animateFloatAsState(if (f) 1.1f else 1f,
         if (f) mola else spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow), label = "q")
     val larg = if (q.item == null) 150.dp else 84.dp
     Column(
