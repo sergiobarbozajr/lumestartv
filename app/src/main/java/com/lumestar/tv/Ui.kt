@@ -60,6 +60,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -127,7 +129,8 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
             .graphicsLayer { scaleX = escala; scaleY = escala; translationY = subida * density; transformOrigin = TransformOrigin(.5f, .5f) }
             .focusProperties { canFocus = !locked }
             .then(lembrarLugar(null, meuFoco))
-            .onFocusChanged { x -> val n = x.isFocused; if (n && !f) { Sfx.tick(); st.mostrarFundo(it); android.util.Log.i("LumeStar", "foco: cartão") }; if (n != f) aoFocar(n); f = n }
+            .then(if (f) Modifier.onGloballyPositioned { c -> Fluidez.posicao(c.positionInRoot(), st.page) } else Modifier)
+            .onFocusChanged { x -> val n = x.isFocused; if (n && !f) { Fluidez.novoFoco(); Sfx.tick(); st.mostrarFundo(it); android.util.Log.i("LumeStar", "foco: cartão") }; if (n != f) aoFocar(n); f = n }
             .clickable(remember { MutableInteractionSource() }, null) {
                 val now = SystemClock.uptimeMillis()
                 if (st.lastTapId == it.id && now - st.lastTapAt < 450) {

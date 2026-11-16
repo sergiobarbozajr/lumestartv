@@ -1,0 +1,32 @@
+package com.lumestar.tv
+
+import androidx.compose.ui.geometry.Offset
+
+/**
+ * Vigia de fluidez (regra de aprendizagem): o cartão em foco não pode se mexer na tela sem o usuário apertar nada.
+ * Quando mexe (fileira refeita, bloco que aparece e empurra, animação que vai e volta), fica registrado no log
+ * como "fluidez: …". O teste automático navega por Início, Filmes e Séries e falha se houver tremor.
+ * Também conta quantas vezes o foco pula sozinho depois de uma tecla.
+ */
+object Fluidez {
+    private var pos: Offset? = null
+    private var desde = 0L
+    @Volatile var tremores = 0; private set
+
+    /** Novo cartão em foco: começa a vigiar do zero. */
+    fun novoFoco() { pos = null }
+
+    /** Posição (na tela) do cartão em foco, a cada vez que ele é posicionado. */
+    fun posicao(p: Offset, pagina: String) {
+        val agora = android.os.SystemClock.uptimeMillis()
+        val antes = pos
+        pos = p
+        if (antes == null) { desde = agora; return }
+        val dx = p.x - antes.x; val dy = p.y - antes.y
+        if (kotlin.math.abs(dx) < 3f && kotlin.math.abs(dy) < 3f) return
+        // logo depois de uma tecla (ou de ganhar o foco) a tela ainda está rolando até o cartão: isso é esperado
+        if (agora - Thumbs.ultimaTecla < 900 || agora - desde < 900) return
+        tremores++
+        android.util.Log.w("LumeStar", "fluidez: cartão em foco mexeu sem tecla (${dx.toInt()}, ${dy.toInt()}) em $pagina")
+    }
+}
