@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -113,9 +114,23 @@ object Radio {
             if (url.isBlank() || o.optInt("lastcheckok", 1) != 1) continue
             val id = o.optString("stationuuid")
             if (todas.containsKey(id)) continue
-            todas[id] = Estacao(id, o.optString("name").trim(), url, o.optString("favicon"), "", o.optString("state"),
+            todas[id] = Estacao(id, o.optString("name").trim(), url, o.optString("favicon"), "", o.optString("state").ifBlank { o.optString("country") },
                 o.optDouble("geo_lat", Double.NaN), o.optDouble("geo_long", Double.NaN), o.optString("tags"), o.optInt("votes"), o.optInt("bitrate"))
         }
+    }
+
+    /** Países das rádios internacionais (código ISO → nome). "" = as mais ouvidas do mundo. */
+    val PAISES = listOf("" to "Mundo", "PT" to "Portugal", "US" to "EUA", "GB" to "Reino Unido", "FR" to "França", "ES" to "Espanha",
+        "IT" to "Itália", "DE" to "Alemanha", "AR" to "Argentina", "MX" to "México", "CA" to "Canadá", "JP" to "Japão")
+
+    /** Rádios internacionais públicas (Radio Browser, sem chave): as mais ouvidas do país, só as que estavam no ar. */
+    fun buscarPais(cc: String, cb: (List<Estacao>, String) -> Unit) {
+        Thread {
+            val todas = LinkedHashMap<String, Estacao>(); var erro = ""
+            try { ler(API + "?" + (if (cc.isBlank()) "" else "countrycode=$cc&") + "hidebroken=true&order=clickcount&reverse=true&limit=60", todas) }
+            catch (e: Throwable) { erro = "Não consegui buscar: " + Net.why(e) }
+            android.os.Handler(android.os.Looper.getMainLooper()).post { cb(todas.values.toList(), if (todas.isEmpty() && erro.isBlank()) "Nenhuma rádio no ar neste país agora." else erro) }
+        }.start()
     }
 
     /** Busca pelo nome da rádio no Brasil inteiro (ex.: "Jovem Pan", "CBN"), as mais ouvidas primeiro. */
@@ -126,6 +141,9 @@ object Radio {
             catch (e: Throwable) { erro = "Não consegui buscar: " + Net.why(e) }
             if (todas.size < 5 && erro.isBlank()) try { // sem acento também ("Sao Paulo")
                 ler("$API?countrycode=BR&name=" + URLEncoder.encode(semAcento(q.trim()), "UTF-8") + "&hidebroken=true&order=clickcount&reverse=true&limit=80", todas)
+            } catch (e: Throwable) {}
+            if (todas.size < 5 && erro.isBlank()) try { // rádios de fora também (ex.: "BBC", "Radio France")
+                ler("$API?name=" + URLEncoder.encode(q.trim(), "UTF-8") + "&hidebroken=true&order=clickcount&reverse=true&limit=60", todas)
             } catch (e: Throwable) {}
             android.os.Handler(android.os.Looper.getMainLooper()).post { cb(todas.values.toList(), if (todas.isEmpty() && erro.isBlank()) "Nenhuma rádio no ar com esse nome." else erro) }
         }.start()
@@ -177,6 +195,10 @@ fun RadioPage(st: AppState, locked: Boolean) {
     var nomeBusca by remember { mutableStateOf("") }
     var nomeMsg by remember { mutableStateOf("") }
     var achadas by remember { mutableStateOf<List<Estacao>?>(null) }
+    var pais by remember { mutableStateOf("PT") }
+    var doPais by remember { mutableStateOf<List<Estacao>?>(null) }
+    var paisMsg by remember { mutableStateOf("") }
+    LaunchedEffect(pais) { doPais = null; paisMsg = ""; Radio.buscarPais(pais) { l, m -> doPais = l; paisMsg = m } }
     // cidade padrão: a do clima; se não houver, Rio de Janeiro
     if (PP.radioEstado.isBlank()) { PP.radioCidade = "Rio de Janeiro, Rio de Janeiro"; PP.radioEstado = "Rio de Janeiro"; PP.radioPos = "-22.9068,-43.1729" }
     val pos = PP.radioPos.split(',').mapNotNull { it.toDoubleOrNull() }
@@ -186,7 +208,7 @@ fun RadioPage(st: AppState, locked: Boolean) {
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 28.dp, end = 28.dp, top = 56.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         T("Rádio", 30, C.fg, FontWeight.ExtraBold)
-        T("Rádios online da cidade que você escolher, ou busque pelo nome. A rádio continua tocando quando você sai do app; os controles ficam na notificação e no controle remoto.", 13, C.muted, lineHeight = 19)
+        T("Rádios online da cidade que você escolher, de outros países, ou busque pelo nome. A rádio continua tocando quando você sai do app; os controles ficam na notificação e no controle remoto.", 13, C.muted, lineHeight = 19)
         Radio.tocando?.let { e ->
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.panel).border(1.dp, C.a1, RoundedCornerShape(14.dp)).padding(12.dp).focusGroup(),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -243,6 +265,17 @@ fun RadioPage(st: AppState, locked: Boolean) {
                     GradeRadios(ctx, doEstado, locked)
                 }
             }
+        }
+        // rádios internacionais públicas
+        T("RÁDIOS INTERNACIONAIS", 11, C.a1, FontWeight.Bold)
+        Row(Modifier.horizontalScroll(rememberScrollState()).focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Radio.PAISES.forEach { (cc, nome) -> Chip(nome, pais == cc, locked) { pais = cc } }
+        }
+        val lp = doPais
+        when {
+            lp == null -> T("Buscando rádios no ar…", 13, C.muted)
+            lp.isEmpty() -> T(paisMsg, 13, if (paisMsg.startsWith("Não consegui")) C.bad else C.dim)
+            else -> GradeRadios(ctx, lp, locked)
         }
         T("Fonte: Radio Browser (radio-browser.info), banco aberto de rádios com transmissão pública na internet.", 10, C.dim)
     }
