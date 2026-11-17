@@ -209,7 +209,17 @@ object Conta {
 
     private fun lembrar(u: String, s: String) { sp().edit().putString("u", u.trim()).putString("s", Secret.enc(s)).apply() }
 
-    private fun erroRede(e: Throwable) = e.message?.takeIf { it.startsWith("Sem servidor") } ?: "Não consegui falar com o servidor. Confira a internet e tente de novo."
+    /** Mensagem de falha de rede que diz o que aconteceu (antes era sempre a mesma, e não dava para saber a causa). */
+    private fun erroRede(e: Throwable): String {
+        e.message?.takeIf { it.startsWith("Sem servidor") }?.let { return it }
+        android.util.Log.w("LumeStar", "conta: servidor não respondeu (${e.javaClass.simpleName}: ${e.message})")
+        return when (e) {
+            is java.net.ConnectException -> "O servidor de contas está desligado ou fora desta rede. Confira se ele está ligado e se este aparelho está na mesma rede (ou fale com o suporte)."
+            is java.net.SocketTimeoutException -> "O servidor de contas não respondeu a tempo. Se você está fora de casa ou nos dados móveis, ele pode não estar acessível daí."
+            is java.net.UnknownHostException -> "Não encontrei o endereço do servidor de contas. Confira a internet ou fale com o suporte."
+            else -> "Não consegui falar com o servidor. Confira a internet e tente de novo."
+        }
+    }
 
     /** Entrar com código (usuário) e senha. cb(mensagem, deu certo). */
     fun entrar(u: String, s: String, cb: (String, Boolean) -> Unit) {
