@@ -1,0 +1,12 @@
+name = "lumestar-painel"
+main = "painel.js"
+compatibility_date = "2024-09-23"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "lumestar-painel"
+database_id = "7fa21524-89f3-4ad8-b024-19e7490bf60e"
+
+[triggers]
+crons = ["17 7 * * *"]

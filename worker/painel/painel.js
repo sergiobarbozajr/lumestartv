@@ -1,0 +1,383 @@
+/**
+ * Painel de contas do LumeStarTV na Cloudflare (Workers + D1): mesma API e mesmas telas do painel.py,
+ * mas sempre no ar, com HTTPS, sem depender do computador de casa.
+ *
+ * API do app: POST /api/entrar, /api/cadastrar, /api/estado, /api/sair (JSON)
+ * Painel:     /admin
+ *
+ * Senhas: PBKDF2-SHA256 com sal (o plano grátis limita o tempo de processador, por isso 10 mil rodadas, com
+ * limite de tentativas por endereço). A senha do cliente também fica cifrada (chave em config.chave_cifra,
+ * a mesma do painel.chave antigo) para o administrador poder ver.
+ */
+const MAX_APARELHOS = 3;
+const ITER = 10000;
+const enc = new TextEncoder();
+
+// ---------------- utilidades ----------------
+const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
+const unhex = h => new Uint8Array((h.match(/../g) || []).map(x => parseInt(x, 16)));
+const aleatorio = n => crypto.getRandomValues(new Uint8Array(n));
+const token = () => btoa(String.fromCharCode(...aleatorio(32))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+function igual(a, b) { if (a.length !== b.length) return false; let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i); return r === 0; }
+const soNumeros = s => String(s ?? "").replace(/\D/g, "");
+const e = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+// datas no horário de Brasília (o painel antigo usava a data do computador de casa)
+const hoje = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+const agora = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date()).replace(" ", "T");
+function data(t) { t = String(t ?? "").trim(); return /^\d{4}-\d{2}-\d{2}$/.test(t) && !isNaN(Date.parse(t + "T12:00:00Z")) ? t : null; }
+function somaDias(iso, n) { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+const br = d => { const x = data(d); return x ? x.split("-").reverse().join("/") : "sem data"; };
+
+async function hashSenha(s, sal) {
+  sal = sal || hex(aleatorio(16));
+  const k = await crypto.subtle.importKey("raw", enc.encode(s), "PBKDF2", false, ["deriveBits"]);
+  const b = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: unhex(sal), iterations: ITER }, k, 256);
+  return ["w1$" + hex(b), sal];
+}
+async function confere(s, h, sal) { if (!h || !h.startsWith("w1$") || !sal) return false; const [x] = await hashSenha(s, sal); return igual(x, h); }
+
+// cifra igual à do painel.py (HMAC-SHA256 em modo fluxo + selo de 8 bytes), para as senhas migradas continuarem legíveis
+async function hmac(chave, dados) { const k = await crypto.subtle.importKey("raw", chave, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]); return new Uint8Array(await crypto.subtle.sign("HMAC", k, dados)); }
+const junta = (...l) => { const o = new Uint8Array(l.reduce((a, x) => a + x.length, 0)); let p = 0; for (const x of l) { o.set(x, p); p += x.length; } return o; };
+async function fluxo(k, nonce, n) { let out = new Uint8Array(0), i = 0; while (out.length < n) { const c = new Uint8Array(4); new DataView(c.buffer).setUint32(0, i++); out = junta(out, await hmac(k, junta(nonce, c))); } return out.slice(0, n); }
+async function chaveCifra(db) {
+  let k = await config(db, "chave_cifra", "");
+  if (!k) { k = hex(aleatorio(32)); await db.prepare("insert or ignore into config values('chave_cifra',?)").bind(k).run(); k = await config(db, "chave_cifra", k); }
+  return unhex(k);
+}
+async function cifra(db, texto) {
+  const k = await chaveCifra(db), nonce = aleatorio(16), b = enc.encode(texto), f = await fluxo(k, nonce, b.length);
+  const ct = b.map((x, i) => x ^ f[i]); const tag = (await hmac(k, junta(nonce, ct))).slice(0, 8);
+  return hex(junta(nonce, tag, ct));
+}
+async function decifra(db, h) {
+  try {
+    const k = await chaveCifra(db), raw = unhex(h), nonce = raw.slice(0, 16), tag = raw.slice(16, 24), ct = raw.slice(24);
+    if (!igual(hex(tag), hex((await hmac(k, junta(nonce, ct))).slice(0, 8)))) return null;
+    const f = await fluxo(k, nonce, ct.length); return new TextDecoder().decode(ct.map((x, i) => x ^ f[i]));
+  } catch { return null; }
+}
+
+// ---------------- banco ----------------
+const um = (db, sql, ...p) => db.prepare(sql).bind(...p).first();
+const todos = async (db, sql, ...p) => (await db.prepare(sql).bind(...p).all()).results || [];
+const roda = (db, sql, ...p) => db.prepare(sql).bind(...p).run();
+async function config(db, chave, padrao = "") { const r = await um(db, "select valor from config where chave=?", chave); return r ? r.valor : padrao; }
+const registrar = (db, acao, usuario = "", detalhe = "") => roda(db, "insert into historico(quando,acao,usuario,detalhe) values(?,?,?,?)", agora(), acao, usuario, String(detalhe).slice(0, 300));
+
+async function criarConta(db, usuario, senha, nome, vence, sobrenome = "", whatsapp = "", teste = 0, origem = "painel", aparelhoCad = null, pago = true) {
+  const [h, sal] = await hashSenha(senha);
+  await roda(db, "insert into conta(usuario,hash,sal,nome,vence,pago_em,criado,senha_cifrada,sobrenome,whatsapp,teste,origem,aparelho_cad) values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    usuario.trim().toLowerCase(), h, sal, nome, vence, pago ? hoje() : null, agora(), await cifra(db, senha), sobrenome, whatsapp, teste, origem, aparelhoCad);
+  await registrar(db, "Conta criada" + (origem === "app" ? " pelo app (teste grátis)" : ""), usuario.trim().toLowerCase(),
+    `${(nome + " " + (sobrenome || "")).trim() || "—"}${whatsapp ? " · WhatsApp " + whatsapp : ""} · vence ${vence}`);
+}
+async function novoCodigo(db) { for (;;) { const c = String(1000000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 9000000)); if (!await um(db, "select 1 as x from conta where usuario=?", c)) return c; } }
+function novaSenha() { const a = "abcdefghjkmnpqrstuvwxyz23456789"; return [...aleatorio(8)].map(x => a[x % a.length]).join(""); }
+
+function estado(k) {
+  if (!k.ativo) return "bloqueada";
+  const v = data(k.vence); if (!v) return "sem data";
+  const h = hoje();
+  if (h <= v) return "ativa";
+  if (h <= somaDias(v, k.reativar_dias || 0)) return "vencida";
+  return "expirada";
+}
+function resumo(k, tok) {
+  const v = data(k.vence), st = estado(k);
+  const r = { ok: true, usuario: k.usuario, nome: k.nome || "", sobrenome: k.sobrenome || "", estado: st, premium: st === "ativa",
+    teste: !!k.teste, servidor: (k.servidor || "").trim(), hoje: hoje(), vence: v || "", reativar_ate: v ? somaDias(v, k.reativar_dias || 0) : "" };
+  if (tok) r.token = tok;
+  return r;
+}
+
+// limite de tentativas por endereço (o painel.py guardava em memória; aqui fica no banco)
+async function contar(db, ip, tipo, janelaS) { const r = await um(db, "select count(*) as n from tentativa where ip=? and tipo=? and quando>?", ip, tipo, Math.floor(Date.now() / 1000) - janelaS); return r ? r.n : 0; }
+const anotar = (db, ip, tipo) => roda(db, "insert into tentativa values(?,?,?)", ip, tipo, Math.floor(Date.now() / 1000));
+const bloqueado = async (db, ip) => (await contar(db, ip, "falha", 900)) >= 10;
+
+// ---------------- respostas ----------------
+const SEG = { "Cache-Control": "no-store", "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" };
+const json = (cod, o) => new Response(JSON.stringify(o), { status: cod, headers: { "Content-Type": "application/json; charset=utf-8", ...SEG } });
+const html = (cod, corpo) => new Response(corpo, { status: cod, headers: { "Content-Type": "text/html; charset=utf-8", ...SEG } });
+function ir(para, cookie) { const h = new Headers({ Location: para, ...SEG }); if (cookie) h.append("Set-Cookie", cookie); return new Response(null, { status: 303, headers: h }); }
+
+const CSS = `<meta name=viewport content="width=device-width,initial-scale=1"><style>
+body{margin:0;font-family:system-ui,sans-serif;background:#050816;color:#eef2ff;padding:20px}main{max-width:1150px}
+h1{margin:0 0 14px}h2{font-size:17px;margin:22px 0 8px}a{color:#5aa8ff}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:8px;border-bottom:1px solid #243069;text-align:left;vertical-align:top}
+form.box{background:#0e1538;border:1px solid #243069;border-radius:14px;padding:14px;display:flex;gap:8px;flex-wrap:wrap;align-items:end}
+label{display:flex;flex-direction:column;font-size:12px;color:#9aa6d6;gap:4px}
+input,select{font-size:15px;padding:8px;border-radius:8px;border:1px solid #243069;background:#050816;color:#eef2ff}
+button{font-size:14px;font-weight:700;padding:9px 12px;border:0;border-radius:8px;background:linear-gradient(90deg,#5aa8ff,#b48cff);color:#050816;cursor:pointer}
+button.sec{background:#243069;color:#eef2ff}
+.msg{padding:10px;border-radius:10px;background:#0e1538;margin-bottom:12px}
+.senha{font-family:monospace;font-size:15px;letter-spacing:1px}.olho{padding:4px 8px;font-size:12px;margin-left:6px}
+.destaque{outline:2px solid #52d6a8;border-radius:6px;padding:2px 4px}
+.barra{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap}form.mini{display:flex;gap:8px;align-items:end}
+.cod{font-family:'Segoe UI Light','Helvetica Neue',system-ui,sans-serif;font-weight:300;letter-spacing:3px;font-size:18px;color:#eef2ff}
+.cod.g{font-size:38px;letter-spacing:6px;margin:4px 0 6px}.senha.g{font-size:20px}
+.tag{background:#243069;border-radius:6px;padding:1px 6px;font-size:11px;color:#9aa6d6}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;vertical-align:middle}
+.dot.verde{background:#52d6a8;box-shadow:0 0 8px #52d6a8}.dot.amarelo{background:#ffd166;box-shadow:0 0 8px #ffd166}
+td.acoes{white-space:nowrap}td.acoes form{display:inline}a.btn{display:inline-block;padding:9px 12px;border-radius:8px;background:#243069;color:#eef2ff;text-decoration:none;font-weight:700;font-size:14px;margin-right:6px}
+tr.sel td{background:#0e1538}.com-painel main{margin-right:400px}
+aside{position:fixed;top:0;right:0;bottom:0;width:380px;overflow:auto;background:#0b1130;border-left:1px solid #243069;padding:18px;box-sizing:border-box;box-shadow:-12px 0 40px #0008}
+aside .topo{display:flex;justify-content:space-between;align-items:center}aside h2{margin:0}aside h3{font-size:15px;margin:16px 0 6px}
+aside .fechar{font-size:20px;text-decoration:none;color:#9aa6d6}aside form{margin-top:10px}aside .status{margin:8px 0}
+form.col{display:flex;flex-direction:column;gap:8px}form.col input,form.col select{width:100%;box-sizing:border-box}
+.ap{padding:6px 0;border-bottom:1px solid #243069;font-size:13px}.info{color:#9aa6d6;font-size:12px}
+button.perigo{background:#5a1f33;color:#ffd6df}
+@media(max-width:900px){.com-painel main{margin-right:0}aside{position:static;width:auto;margin-top:16px}}</style>
+<script>
+function olho(b){var s=b.previousElementSibling,v=s.dataset.v==="1";s.textContent=v?"••••••":s.dataset.s;s.dataset.v=v?"0":"1";b.textContent=v?"👁 mostrar":"🙈 ocultar";}
+function todas(m){document.querySelectorAll(".olho").forEach(function(b){var s=b.previousElementSibling;if((s.dataset.v==="1")!==m)olho(b);});}
+</script>`;
+const pagina = (corpo, titulo = "Painel LumeStarTV") => `<!doctype html><html lang=pt-BR><head><meta charset=utf-8><title>${titulo}</title>${CSS}</head><body>${corpo}</body></html>`;
+
+async function adminOk(db, req) {
+  const ck = req.headers.get("Cookie") || "";
+  const tok = (ck.split(/;\s*/).find(p => p.startsWith("painel=")) || "").slice(7);
+  if (!tok) return false;
+  const r = await um(db, "select criado from sessao where token=?", tok);
+  return !!(r && Date.now() / 1000 - r.criado < 12 * 3600);
+}
+
+async function lista(db, msg, mostrar, abrir) {
+  const hist = await todos(db, "select * from historico order by id desc limit 300");
+  const contas = await todos(db, "select * from conta order by criado desc");
+  const diasTeste = await config(db, "dias_teste", "1");
+  const aps = {};
+  for (const a of await todos(db, "select * from aparelho order by visto desc")) (aps[a.conta_id] ||= []).push(a);
+  const senhaHtml = async (k, grande = false) => {
+    const sv = k.senha_cifrada ? await decifra(db, k.senha_cifrada) : null;
+    if (sv == null) return "<span class=senha style=color:#9aa6d6>não guardada · defina uma nova</span>";
+    const ver = mostrar === k.usuario;
+    return `<span class='senha${ver ? " destaque" : ""}${grande ? " g" : ""}' data-s='${e(sv)}' data-v=${ver ? "1" : "0"}>${ver ? e(sv) : "••••••"}</span>` +
+      `<button type=button class='sec olho' onclick=olho(this)>${ver ? "🙈 ocultar" : "👁 mostrar"}</button>`;
+  };
+  const bolinha = k => {
+    const st = estado(k), ok = st === "ativa";
+    const rot = ok ? (k.teste ? "teste grátis" : "ativo · com acesso") : (st === "vencida" || st === "sem data" ? "aguardando acesso" : st);
+    return `<span class='dot ${ok ? "verde" : "amarelo"}'></span>${rot}`;
+  };
+  let linhas = "", painel = "";
+  for (const k of contas) {
+    const nome = `${k.nome || ""} ${k.sobrenome || ""}`.trim() || "—";
+    const zap = k.whatsapp || "";
+    const zapHtml = zap ? `<a href='https://wa.me/55${e(zap)}' target=_blank rel=noopener>${e(zap)}</a>` : "—";
+    const lap = aps[k.id] || [];
+    linhas += `<tr${String(k.id) === String(abrir) ? " class=sel" : ""}><td><span class=cod>${e(k.usuario)}</span><br>${e(nome)}${k.origem === "app" ? " <small class=tag>app</small>" : ""}</td>
+      <td>${zapHtml}</td><td>${await senhaHtml(k)}</td><td>${bolinha(k)}</td><td>${br(k.vence)}</td><td>${lap.length}/${MAX_APARELHOS}</td>
+      <td class=acoes><a class=btn href='/admin?abrir=${k.id}'>Detalhes ›</a>
+        <form method=post action=/admin/pagar><input type=hidden name=id value=${k.id}><button>+30 dias</button></form></td></tr>`;
+    if (String(k.id) === String(abrir)) {
+      const apHtml = lap.map(a => `<div class=ap>${e(a.nome || "Aparelho")} · ${e((a.visto || "").slice(0, 16).replace("T", " "))} <form style=display:inline method=post action=/admin/aparelho><input type=hidden name=id value=${a.id}><input type=hidden name=volta value=${k.id}><button class=sec>remover</button></form></div>`).join("") || "<div class=ap>Nenhum aparelho</div>";
+      painel = `<aside><div class=topo><h2>${e(nome)}</h2><a class=fechar href=/admin>✕</a></div>
+        <div class='cod g'>${e(k.usuario)}</div><div>${await senhaHtml(k, true)}</div>
+        <p class=status>Status serv: ${bolinha(k)}</p>
+        <form method=post action=/admin/editar class=col><input type=hidden name=id value=${k.id}>
+          <label>Código (usuário)<input name=usuario value="${e(k.usuario)}" required></label>
+          <label>Nome<input name=nome value="${e(k.nome)}"></label>
+          <label>Sobrenome<input name=sobrenome value="${e(k.sobrenome)}"></label>
+          <label>WhatsApp (DDD + número)<input name=whatsapp value="${e(k.whatsapp)}" inputmode=numeric></label>
+          <label>Servidor deste usuário (oculto no app; vazio = padrão do app)<input name=servidor value="${e((k.servidor || "").trim())}" placeholder="vazio = este painel"></label>
+          <label>Vence<input type=date name=vence value=${e(k.vence)} required></label>
+          <label>Pago em<input type=date name=pago_em value=${e(k.pago_em)}></label>
+          <label>Dias p/ reativar<input type=number name=reativar_dias min=0 max=90 value=${k.reativar_dias ?? 0}></label>
+          <label>Tipo<select name=teste><option value=1 ${k.teste ? "selected" : ""}>teste grátis</option><option value=0 ${k.teste ? "" : "selected"}>assinatura</option></select></label>
+          <label>Situação<select name=ativo><option value=1 ${k.ativo ? "selected" : ""}>liberada</option><option value=0 ${k.ativo ? "" : "selected"}>bloqueada</option></select></label>
+          <label>Nova senha<input name=senha placeholder="(manter a atual)"></label>
+          <button>Salvar alterações</button></form>
+        <form method=post action=/admin/pagar><input type=hidden name=id value=${k.id}><input type=hidden name=volta value=${k.id}><button>Pagamento recebido: +30 dias</button></form>
+        <h3>Aparelhos (${lap.length}/${MAX_APARELHOS})</h3>${apHtml}
+        <p class=info>Criado em ${e((k.criado || "").slice(0, 16).replace("T", " "))}${k.origem === "app" ? " pelo app" : ""}</p>
+        <form method=post action=/admin/excluir onsubmit="return confirm('Excluir a conta ${e(k.usuario)}? Os aparelhos dela também saem. Isso não tem como desfazer.')"><input type=hidden name=id value=${k.id}><button class=perigo>Excluir conta</button></form>
+      </aside>`;
+    }
+  }
+  return pagina(`<div class='${painel ? "com-painel" : ""}'><main>
+    <div class=barra><h1>Painel LumeStarTV</h1>
+      <form method=post action=/admin/config class=mini><label>Dias de teste grátis (novo cadastro pelo app)<input type=number name=dias_teste min=0 max=30 value=${e(diasTeste)} style=width:70px></label><button class=sec>Salvar</button></form></div>
+    ${msg ? `<div class=msg>${e(msg)}</div>` : ""}
+    <h2>Nova conta pelo painel</h2><form class=box method=post action=/admin/nova>
+    <label>Código (vazio = automático)<input name=usuario></label><label>Senha (vazio = automática)<input name=senha></label>
+    <label>Nome<input name=nome></label><label>Sobrenome<input name=sobrenome></label><label>WhatsApp<input name=whatsapp inputmode=numeric></label>
+    <label>Vence<input type=date name=vence value=${somaDias(hoje(), 30)} required></label>
+    <button>Criar conta</button></form>
+    <h2>Contas (${contas.length}) <button type=button class=sec onclick=todas(true)>👁 mostrar todas as senhas</button> <button type=button class=sec onclick=todas(false)>🙈 ocultar todas</button></h2>
+    <table><tr><th>Código / nome</th><th>WhatsApp</th><th>Senha</th><th>Status serv</th><th>Vence</th><th>Aparelhos</th><th></th></tr>${linhas || "<tr><td colspan=7>Nenhuma conta ainda.</td></tr>"}</table>
+    <h2>Histórico de cadastro (${hist.length}${hist.length === 300 ? "+" : ""})</h2>
+    <form method=post action=/admin/limpar-historico onsubmit="return confirm('Apagar todo o histórico? As contas não são apagadas.')"><button class=sec>Limpar histórico</button></form>
+    <table><tr><th>Quando</th><th>O que</th><th>Conta</th><th>Detalhe</th></tr>${hist.map(h => `<tr><td>${e((h.quando || "").replace("T", " "))}</td><td>${e(h.acao)}</td><td>${e(h.usuario)}</td><td>${e(h.detalhe)}</td></tr>`).join("") || "<tr><td colspan=4>Nada registrado ainda.</td></tr>"}</table>
+    <p><form method=post action=/admin/sair style=display:inline><button class=sec>Sair do painel</button></form></p>
+    </main>${painel}</div>`);
+}
+
+// ---------------- POST do painel ----------------
+async function postAdmin(db, req, p, ip) {
+  const f = Object.fromEntries(await req.formData());
+  if (p === "/admin/criar") {
+    // primeiro acesso: só cria o administrador com o código de instalação (impede que um estranho chegue antes)
+    const n = (await um(db, "select count(*) as n from admin")).n;
+    const cod = await config(db, "codigo_instalacao", "");
+    if (n > 0 || (f.s || "").length < 8 || !cod || !igual(String(f.codigo || "").trim(), cod)) return ir("/admin?erro=1");
+    const [h, sal] = await hashSenha(f.s);
+    await roda(db, "insert into admin values(?,?,?)", (f.u || "admin").trim(), h, sal);
+    await roda(db, "delete from config where chave='codigo_instalacao'");
+    await registrar(db, "Administrador criado", "", "primeiro acesso ao painel na Cloudflare");
+    return ir("/admin");
+  }
+  if (p === "/admin/entrar") {
+    if (await bloqueado(db, ip)) return ir("/admin?erro=1");
+    const r = await um(db, "select * from admin where usuario=?", (f.u || "").trim());
+    if (!r || !await confere(f.s || "", r.hash, r.sal)) { await anotar(db, ip, "falha"); return ir("/admin?erro=1"); }
+    const tok = token(); await roda(db, "insert into sessao values(?,?)", tok, Date.now() / 1000);
+    return ir("/admin", `painel=${tok}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=43200`);
+  }
+  if (!await adminOk(db, req)) return ir("/admin");
+  let msg = "Salvo.", ver = "", abrir = f.volta || "";
+  if (p === "/admin/sair") { await roda(db, "delete from sessao"); return ir("/admin", "painel=; Max-Age=0; Path=/; Secure"); }
+  else if (p === "/admin/config") {
+    const d = Math.max(0, Math.min(30, parseInt(soNumeros(f.dias_teste) || "0")));
+    await roda(db, "insert or replace into config values('dias_teste',?)", String(d));
+    await registrar(db, "Configuração", "", `dias de teste grátis para novo cadastro: ${d}`); msg = `Novo cadastro pelo app ganha ${d} dia(s) de teste.`;
+  } else if (p === "/admin/nova") {
+    const u = (f.usuario || "").trim().toLowerCase() || await novoCodigo(db), s = (f.senha || "").trim() || novaSenha();
+    if (!data(f.vence)) msg = "Informe a data de vencimento.";
+    else if (await um(db, "select 1 as x from conta where usuario=?", u)) msg = "Esse código já existe.";
+    else {
+      await criarConta(db, u, s, (f.nome || "").trim(), f.vence, (f.sobrenome || "").trim(), soNumeros(f.whatsapp));
+      msg = `Conta criada: código ${u}.`; ver = u; abrir = (await um(db, "select id from conta where usuario=?", u)).id;
+    }
+  } else if (p === "/admin/editar") {
+    const antes = await um(db, "select * from conta where id=?", parseInt(f.id)); if (!antes) return ir("/admin");
+    abrir = antes.id;
+    const novoU = (f.usuario || antes.usuario).trim().toLowerCase();
+    if (!data(f.vence)) msg = "Informe a data de vencimento. Nada foi salvo.";
+    else if (novoU !== antes.usuario && await um(db, "select 1 as x from conta where usuario=? and id<>?", novoU, antes.id)) msg = `O código ${novoU} já existe. Nada foi salvo.`;
+    else {
+      const novo = { usuario: novoU, nome: (f.nome || "").trim(), sobrenome: (f.sobrenome || "").trim(), whatsapp: soNumeros(f.whatsapp),
+        servidor: (f.servidor || "").trim().replace(/\/+$/, ""), vence: f.vence, pago_em: f.pago_em || null, reativar_dias: parseInt(f.reativar_dias || "0") || 0,
+        teste: parseInt(f.teste || "0"), ativo: parseInt(f.ativo ?? "1") };
+      const nomes = { usuario: "código", nome: "nome", sobrenome: "sobrenome", whatsapp: "WhatsApp", servidor: "servidor", vence: "vencimento", pago_em: "pagamento", reativar_dias: "prazo de reativação", teste: "tipo", ativo: "situação" };
+      const mud = Object.entries(novo).filter(([k, v]) => String(antes[k] ?? "") !== String(v ?? "")).map(([k, v]) => `${nomes[k]} ${antes[k] ?? "—"} → ${v ?? "—"}`);
+      await roda(db, "update conta set " + Object.keys(novo).map(k => k + "=?").join(", ") + " where id=?", ...Object.values(novo), antes.id);
+      if (f.senha) {
+        const [h, sal] = await hashSenha(f.senha);
+        await roda(db, "update conta set hash=?, sal=?, senha_cifrada=? where id=?", h, sal, await cifra(db, f.senha), antes.id);
+        await roda(db, "delete from aparelho where conta_id=?", antes.id); msg = "Salvo. Senha trocada: os aparelhos precisam entrar de novo.";
+        mud.push("senha trocada"); ver = novoU;
+      }
+      if (mud.length) await registrar(db, "Conta alterada", novoU, mud.join("; "));
+    }
+  } else if (p === "/admin/pagar") {
+    const k = await um(db, "select * from conta where id=?", parseInt(f.id)); if (!k) return ir("/admin");
+    abrir = abrir || (f.volta ? k.id : "");
+    const base = [data(k.vence) || hoje(), hoje()].sort().pop(); const v = somaDias(base, 30);
+    await roda(db, "update conta set vence=?, pago_em=?, ativo=1, teste=0 where id=?", v, hoje(), k.id);
+    msg = `Pagamento registrado: ${k.usuario} vence em ${br(v)}.`;
+    await registrar(db, "Pagamento recebido", k.usuario, `+30 dias · vence ${v}`);
+  } else if (p === "/admin/aparelho") {
+    const a = await um(db, "select aparelho.nome as nome, conta.usuario as usuario from aparelho join conta on conta.id=aparelho.conta_id where aparelho.id=?", parseInt(f.id));
+    await roda(db, "delete from aparelho where id=?", parseInt(f.id)); msg = "Aparelho removido.";
+    if (a) await registrar(db, "Aparelho removido pelo painel", a.usuario, a.nome || "");
+  } else if (p === "/admin/limpar-historico") {
+    await roda(db, "delete from historico"); msg = "Histórico apagado. As contas continuam como estavam.";
+  } else if (p === "/admin/excluir") {
+    const k = await um(db, "select usuario from conta where id=?", parseInt(f.id));
+    if (k) { await roda(db, "delete from aparelho where conta_id=?", parseInt(f.id)); await roda(db, "delete from conta where id=?", parseInt(f.id));
+      await registrar(db, "Conta excluída", k.usuario, "removida pelo painel"); msg = `Conta ${k.usuario} excluída.`; abrir = ""; }
+  }
+  return ir("/admin?msg=" + encodeURIComponent(msg) + (ver ? "&ver=" + encodeURIComponent(ver) : "") + (abrir ? `&abrir=${abrir}` : ""));
+}
+
+// ---------------- API do app ----------------
+async function api(db, req, p, ip) {
+  let d; try { d = JSON.parse(await req.text() || "{}"); } catch { return json(400, { ok: false, erro: "Pedido inválido." }); }
+  if (p === "/api/entrar") {
+    if (await bloqueado(db, ip)) return json(429, { ok: false, erro: "Muitas tentativas. Espere 15 minutos." });
+    const u = String(d.usuario || "").trim().toLowerCase();
+    const k = await um(db, "select * from conta where usuario=?", u);
+    if (!k || !await confere(String(d.senha || ""), k.hash, k.sal)) {
+      await anotar(db, ip, "falha");
+      await registrar(db, "Senha errada no app", u.slice(0, 40), `${String(d.nome || "").slice(0, 60)} · ${ip}`);
+      return json(401, { ok: false, erro: "Usuário ou senha errados." });
+    }
+    const ap = String(d.aparelho || "").slice(0, 64) || hex(aleatorio(8));
+    const ja = await um(db, "select id from aparelho where conta_id=? and aparelho=?", k.id, ap);
+    const n = (await um(db, "select count(*) as n from aparelho where conta_id=?", k.id)).n;
+    if (!ja && n >= MAX_APARELHOS) {
+      await registrar(db, "Aparelho recusado (limite)", k.usuario, String(d.nome || "").slice(0, 60));
+      return json(403, { ok: false, erro: `Esta conta já está em ${MAX_APARELHOS} aparelhos. Saia da conta em um deles ou peça para liberar.` });
+    }
+    const tok = token();
+    if (ja) await roda(db, "update aparelho set token=?, nome=?, visto=? where id=?", tok, String(d.nome || "").slice(0, 60), agora(), ja.id);
+    else await roda(db, "insert into aparelho(conta_id,aparelho,nome,token,visto) values(?,?,?,?,?)", k.id, ap, String(d.nome || "").slice(0, 60), tok, agora());
+    await registrar(db, "Entrou no app", k.usuario, `${String(d.nome || "").slice(0, 60)}${ja ? "" : " (novo aparelho)"} · ${estado(k)}`);
+    return json(200, resumo(k, tok));
+  }
+  if (p === "/api/cadastrar") {
+    if ((await contar(db, ip, "cadastro", 86400)) >= 5) return json(429, { ok: false, erro: "Muitos cadastros por esta rede hoje. Tente amanhã ou fale com o suporte." });
+    const nome = String(d.nome_pessoa || "").trim().slice(0, 40), sobrenome = String(d.sobrenome || "").trim().slice(0, 60);
+    const zap = soNumeros(d.whatsapp).slice(0, 13), ap = String(d.aparelho || "").slice(0, 64);
+    if (nome.length < 2 || sobrenome.length < 2) return json(400, { ok: false, erro: "Preencha nome e sobrenome." });
+    if (zap.length < 10) return json(400, { ok: false, erro: "WhatsApp com DDD, só números (ex.: 22999998888)." });
+    if (ap && await um(db, "select 1 as x from conta where aparelho_cad=?", ap)) return json(409, { ok: false, erro: "Este aparelho já fez um cadastro. Entre com o seu código e senha; se perdeu, fale com o suporte." });
+    const cod = await novoCodigo(db), senha = novaSenha(), dias = parseInt(await config(db, "dias_teste", "1") || "0") || 0;
+    await criarConta(db, cod, senha, nome, somaDias(hoje(), dias), sobrenome, zap, 1, "app", ap || null, false);
+    const k = await um(db, "select * from conta where usuario=?", cod);
+    const tok = token();
+    await roda(db, "insert into aparelho(conta_id,aparelho,nome,token,visto) values(?,?,?,?,?)", k.id, ap || hex(aleatorio(8)), String(d.nome || "").slice(0, 60), tok, agora());
+    await anotar(db, ip, "cadastro");
+    const r = resumo(k, tok); r.senha = senha;
+    return json(200, r);
+  }
+  const a = await um(db, "select * from aparelho where token=?", String(d.token || ""));
+  if (!a) return json(401, { ok: false, erro: "Sessão encerrada. Entre de novo." });
+  if (p === "/api/sair") {
+    const k = await um(db, "select usuario from conta where id=?", a.conta_id);
+    await roda(db, "delete from aparelho where id=?", a.id); await registrar(db, "Saiu da conta no app", k ? k.usuario : "", a.nome || "");
+    return json(200, { ok: true });
+  }
+  if (p === "/api/estado") {
+    await roda(db, "update aparelho set visto=? where id=?", agora(), a.id);
+    return json(200, resumo(await um(db, "select * from conta where id=?", a.conta_id)));
+  }
+  return json(404, { ok: false });
+}
+
+export default {
+  async fetch(req, env, ctx) {
+    const db = env.DB, url = new URL(req.url), p = url.pathname, ip = req.headers.get("CF-Connecting-IP") || "?";
+    try {
+      if (req.method === "POST") {
+        if (p.startsWith("/api/")) return await api(db, req, p, ip);
+        if (p.startsWith("/admin/")) return await postAdmin(db, req, p, ip);
+        return json(404, { ok: false });
+      }
+      if (p === "/saude") return json(200, { ok: true });
+      if (p === "/" || p === "/admin") {
+        const q = Object.fromEntries(url.searchParams);
+        const temAdmin = (await um(db, "select count(*) as n from admin")).n > 0;
+        if (!temAdmin) return html(200, pagina(`<h1>Painel LumeStarTV</h1><p>Primeiro acesso: crie o administrador.</p>${q.erro ? "<div class=msg>Código de instalação errado (ou senha com menos de 8 caracteres).</div>" : ""}
+          <form class=box method=post action=/admin/criar><label>Código de instalação<input name=codigo required autocomplete=off></label><label>Usuário<input name=u required></label>
+          <label>Senha (mín. 8)<input name=s type=password minlength=8 required></label><button>Criar</button></form>`));
+        if (!await adminOk(db, req)) return html(200, pagina(`<h1>Painel LumeStarTV</h1>${q.erro ? "<div class=msg>Usuário ou senha errados.</div>" : ""}
+          <form class=box method=post action=/admin/entrar><label>Usuário<input name=u required></label>
+          <label>Senha<input name=s type=password required></label><button>Entrar</button></form>`));
+        return html(200, await lista(db, q.msg || "", q.ver, q.abrir));
+      }
+      return html(404, pagina("<h1>Não encontrado</h1>"));
+    } catch (err) {
+      return json(500, { ok: false, erro: "Erro no servidor. Tente de novo em instantes." });
+    }
+  },
+  // limpeza diária: tentativas antigas e sessões vencidas
+  async scheduled(ev, env) {
+    const s = Math.floor(Date.now() / 1000);
+    await env.DB.prepare("delete from tentativa where quando<?").bind(s - 86400 * 2).run();
+    await env.DB.prepare("delete from sessao where criado<?").bind(s - 12 * 3600).run();
+  },
+};
