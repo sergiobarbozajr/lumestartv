@@ -13,3 +13,7 @@ Conta de teste criada na primeira execução: usuário `sbj1994`, senha `1994`, 
 ## Online
 Para clientes em outros lugares, o painel precisa ficar num servidor na internet **com HTTPS** (senha nunca deve trafegar sem criptografia).
 Rode o mesmo `painel.py` atrás de um proxy com certificado (ex.: Caddy) e use o endereço `https://...` no campo Servidor do app.
+
+## Na Cloudflare (desde 17/11/2026)
+O painel agora roda na Cloudflare (pasta `worker/painel`, banco D1 `lumestar-painel`), sempre no ar e com HTTPS, sem depender deste computador.
+Este `painel.py` fica só como cópia de segurança: **não use os dois ao mesmo tempo** (os bancos não se sincronizam).
