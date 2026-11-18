@@ -12,6 +12,7 @@ object Fluidez {
     private var pos: Offset? = null
     private var desde = 0L
     @Volatile var tremores = 0; private set
+    @Volatile var app: android.content.Context? = null
 
     /** Novo cartão em foco: começa a vigiar do zero. */
     fun novoFoco() { pos = null }
@@ -28,5 +29,7 @@ object Fluidez {
         if (agora - Thumbs.ultimaTecla < 900 || agora - desde < 900) return
         tremores++
         android.util.Log.w("LumeStar", "fluidez: cartão em foco mexeu sem tecla (${dx.toInt()}, ${dy.toInt()}) em $pagina")
+        // aparelho real (TV do Sérgio): manda o tremor para análise, no máximo 3 por abertura
+        if (tremores <= 3) try { Reporter.evento(app ?: return, "fluidez", "cartão em foco mexeu sem tecla (${dx.toInt()}, ${dy.toInt()}) em $pagina · ${android.os.Build.MODEL}", null) } catch (e: Throwable) {}
     }
 }

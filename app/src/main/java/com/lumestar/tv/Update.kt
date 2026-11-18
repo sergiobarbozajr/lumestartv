@@ -72,6 +72,23 @@ object Updater {
                 }
             } catch (e: Exception) {
             }
+            // A API do GitHub tem limite de consultas por endereço de internet; em rede de celular (endereço dividido
+            // com muita gente) ela recusa e o aviso de atualização não aparecia. Reserva: a página da última versão,
+            // que não tem limite — o endereço final traz a versão, e o APK tem endereço fixo.
+            if (res.status == "error") try {
+                val conn = (URL("https://github.com/$REPO/releases/latest").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15000; readTimeout = 15000; instanceFollowRedirects = false
+                    requestMethod = "HEAD"; setRequestProperty("User-Agent", "LumeStarTV")
+                }
+                val tag = (conn.getHeaderField("Location") ?: "").substringAfter("/releases/tag/", "").trim()
+                conn.disconnect()
+                if (tag.isNotBlank()) {
+                    val apk = "https://github.com/$REPO/releases/download/$tag/LumeStarTV.apk"
+                    res = if (newer(tag, local)) Check("new", tag.removePrefix("v"), apk) else Check("same", tag.removePrefix("v"), apk)
+                }
+            } catch (e: Exception) {
+            }
+            android.util.Log.i("LumeStar", "atualização: ${res.status} ${res.remote}")
             main.post { cb(res) }
         }
     }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -107,21 +108,23 @@ fun HomePage(st: AppState, locked: Boolean) {
     }
     Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize().semFugirParaOMenu(lista, scope), state = lista, contentPadding = PaddingValues(bottom = 40.dp)) {
-        item {
-            if (hero.isNotEmpty()) Hero(st, hero, locked) else Column(Modifier.padding(start = 28.dp, top = 56.dp)) {
+        // cada bloco tem chave fixa: o que aparece depois (novidades, notícias, destaques) não empurra o que está na tela
+        item(key = "destaque") {
+            if (hero.isNotEmpty()) Hero(st, hero, locked) else Column(Modifier.height(Medidas.destaque).padding(start = 28.dp, top = 56.dp)) {
                 T("Bem-vindo ao", 15, C.muted, FontWeight.SemiBold)
                 GradientText("LumeStarTV", androidx.compose.ui.text.TextStyle(fontFamily = F.logo, fontSize = 76.sp))
             }
         }
         // "Comece por aqui" (quando ainda não há lista) e, ao lado direito, o balão de sugestões
-        item {
+        item(key = "sugestoes") {
             Row(Modifier.padding(start = 28.dp, top = 12.dp, end = 28.dp).focusGroup(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
                 if (Catalog.items.isEmpty() && !Catalog.loading) EmptySources(st, locked)
                 SuggestBox(st, locked)
             }
         }
-        item {
-            Column(Modifier.padding(start = 28.dp, top = 10.dp)) {
+        item(key = "noticias") {
+            // altura reservada: "Carregando notícias…" e a fileira de notícias ocupam o mesmo espaço
+            Column(Modifier.padding(start = 28.dp, top = 10.dp).heightIn(min = 196.dp)) {
                 Row(Modifier.fillMaxWidth().padding(end = 28.dp), verticalAlignment = Alignment.CenterVertically) {
                     T("Notícias", 14, C.fg, FontWeight.Bold, modifier = Modifier.weight(1f))
                 }
@@ -137,7 +140,7 @@ fun HomePage(st: AppState, locked: Boolean) {
         }
         val novas = fileiras.first
         if (novas.isNotEmpty()) item(key = "novidades") { Box(Modifier.padding(start = 28.dp)) { ItemRow(st, "Novidades da semana", novas, locked) } }
-        item {
+        item(key = "continuar") {
             Column(Modifier.padding(start = 28.dp)) {
                 if (cont.isNotEmpty()) ItemRow(st, "Continuar assistindo", cont.map { it.first }, locked,
                     cont.associate { (i, p) -> i.id to "Faltam ${((p.dur - p.pos) / 60000).coerceAtLeast(1)} min" })

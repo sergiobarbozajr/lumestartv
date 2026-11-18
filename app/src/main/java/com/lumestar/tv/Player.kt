@@ -642,7 +642,10 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
             val atual = medida
             if (r != null && (atual == null || (anterior != null && Faixas.perto(r, anterior!!) && !Faixas.perto(r, atual)))) aplicarFaixas(r, false)
             anterior = r
-            delay(if (medida == null) 3000L else 27000L)
+            // cada medição copia 6 quadros da tela (na TV isso dá um engasgo): depois de achar a faixa, mede bem menos.
+            // Filme/série: a faixa não muda, então para de medir quando duas medições seguidas concordam.
+            if (!req.live && medida != null && r != null && Faixas.perto(r, medida!!)) break
+            delay(if (medida == null) 3000L else 120_000L)
         }
     }
     LaunchedEffect(wait) { if (wait > 0) { delay(1000); wait--; if (wait == 0) { err = null; startAt = player.currentPosition; attempt++ } } }
@@ -663,7 +666,7 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
                 falhaSom("som travado", true, det)
             }
             SceneAi.step()
-            if (SceneAi.on && n % 4 == 0 && player.isPlaying) VideoOut.foto(vview(), 64, 36) { b -> try { SceneAi.analyze(b); if (!aiLabel.contains(SceneAi.scene)) applyAiLabel() } catch (e: Throwable) {} }
+            if (SceneAi.on && n % 12 == 0 && player.isPlaying) VideoOut.foto(vview(), 64, 36) { b -> try { SceneAi.analyze(b); if (!aiLabel.contains(SceneAi.scene)) applyAiLabel() } catch (e: Throwable) {} }
         }
     }
     // Teste de desempenho: o mesmo vídeo no clássico e no direto com IA; mede quadros perdidos e escolhe o modo.

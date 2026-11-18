@@ -81,8 +81,13 @@ object Conta {
         set(v) { sp().edit().putString("servidor", v.trim().trimEnd('/')).apply() }
     /** Servidor que o painel definiu para esta conta (vazio = o de cima). */
     private val servidorConta get() = sp().getString("srv_conta", "").orEmpty()
-    private fun candidatos() = listOf(servidorConta, servidor).map { it.trim().trimEnd('/') }.filter { it.isNotBlank() }.distinct()
-    val semServidor get() = candidatos().isEmpty()
+    // ordem: o servidor que o painel deu para a conta, o painel na Cloudflare (sempre no ar, HTTPS) e, por último,
+    // o endereço do campo oculto/nativo (ex.: painel antigo no computador de casa)
+    private fun candidatos(): List<String> {
+        val nuvem = try { if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) Reporter.painel else Reporter.painelAgora(app) } catch (e: Throwable) { "" }
+        return listOf(servidorConta, nuvem, servidor).map { it.trim().trimEnd('/') }.filter { it.isNotBlank() }.distinct()
+    }
+    val semServidor get() = listOf(servidorConta, Reporter.painel, servidor).all { it.isBlank() }
 
     /** Código (usuário) e senha guardados no aparelho para mostrar e entrar de novo sozinho. */
     val usuarioSalvo get() = sp().getString("u", "").orEmpty()
@@ -209,7 +214,17 @@ object Conta {
 
     private fun lembrar(u: String, s: String) { sp().edit().putString("u", u.trim()).putString("s", Secret.enc(s)).apply() }
 
-    private fun erroRede(e: Throwable) = e.message?.takeIf { it.startsWith("Sem servidor") } ?: "Não consegui falar com o servidor. Confira a internet e tente de novo."
+    /** Mensagem de falha de rede que diz o que aconteceu (antes era sempre a mesma, e não dava para saber a causa). */
+    private fun erroRede(e: Throwable): String {
+        e.message?.takeIf { it.startsWith("Sem servidor") }?.let { return it }
+        android.util.Log.w("LumeStar", "conta: servidor não respondeu (${e.javaClass.simpleName}: ${e.message})")
+        return when (e) {
+            is java.net.ConnectException -> "O servidor de contas está desligado ou fora desta rede. Confira se ele está ligado e se este aparelho está na mesma rede (ou fale com o suporte)."
+            is java.net.SocketTimeoutException -> "O servidor de contas não respondeu a tempo. Se você está fora de casa ou nos dados móveis, ele pode não estar acessível daí."
+            is java.net.UnknownHostException -> "Não encontrei o endereço do servidor de contas. Confira a internet ou fale com o suporte."
+            else -> "Não consegui falar com o servidor. Confira a internet e tente de novo."
+        }
+    }
 
     /** Entrar com código (usuário) e senha. cb(mensagem, deu certo). */
     fun entrar(u: String, s: String, cb: (String, Boolean) -> Unit) {
@@ -355,7 +370,6 @@ private fun Bloco(icone: String, titulo: String, texto: String, destaque: Boolea
     Column(
         mod.width(214.dp).height(196.dp)
             .graphicsLayer { scaleX = if (f) 1.06f else 1f; scaleY = scaleX }
-            .shadow(if (f) 24.dp else 0.dp, RoundedCornerShape(20.dp), ambientColor = C.a1, spotColor = C.a1)
             .clip(RoundedCornerShape(20.dp))
             .background(Brush.verticalGradient(if (f) listOf(C.panel2, C.panel) else listOf(C.panel, C.bg.copy(alpha = .85f))))
             .border(if (f) 2.dp else 1.dp, borda, RoundedCornerShape(20.dp))
@@ -386,13 +400,14 @@ fun LoginDialog(st: AppState) {
     LaunchedEffect(Conta.usuario) { if (usuarioAoAbrir.isEmpty() && Conta.logado && r.etapa == "inicio") fechar() }
 
     Box(
-        Modifier.fillMaxSize().background(Brush.radialGradient(listOf(C.a1.copy(alpha = .22f), Color(0xF202040C), Color(0xFA02040C)))),
+        // fundo escuro e liso (sem a luz colorida no meio) e protegido: toque fora dos blocos não cai nas abas de baixo
+        Modifier.fillMaxSize().seguraToques().background(Color(0xFA02040C)),
         contentAlignment = Alignment.Center
     ) {
         Column(Modifier.focusGroup(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             // logo de identificação do app (toque longo no nome: campo oculto do servidor, só para suporte)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Image(painterResource(R.mipmap.ic_launcher), null, Modifier.size(58.dp).shadow(18.dp, CircleShape, ambientColor = C.a1, spotColor = C.a2).clip(CircleShape), contentScale = ContentScale.Crop)
+                Image(painterResource(R.mipmap.ic_launcher), null, Modifier.size(58.dp).clip(CircleShape), contentScale = ContentScale.Crop)
                 Box(Modifier.combinedClickable(remember { MutableInteractionSource() }, null, onClick = {}, onLongClick = { r.verServidor = true })) {
                     GradientText("LumeStarTV", TextStyle(fontFamily = F.logo, fontSize = 40.sp))
                 }

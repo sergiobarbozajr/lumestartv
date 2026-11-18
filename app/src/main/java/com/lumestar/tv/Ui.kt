@@ -60,6 +60,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
@@ -636,4 +637,10 @@ fun Modifier.rolarComSetas(scroll: androidx.compose.foundation.ScrollState, scop
             else -> FocusRequester.Default
         }
     }
+}
+
+/** Camada de proteção atrás de uma tela por cima (cadastro, atualização): segura todo toque fora dos blocos,
+ *  para não cair nas abas de baixo (Início, Notícias…). Não pega o foco do controle. Para sair: voltar. */
+fun Modifier.seguraToques(): Modifier = this.pointerInput(Unit) {
+    awaitPointerEventScope { while (true) { awaitPointerEvent().changes.forEach { it.consume() } } }
 }
