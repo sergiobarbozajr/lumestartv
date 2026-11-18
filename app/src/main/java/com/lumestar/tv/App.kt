@@ -865,7 +865,7 @@ fun UpdateDialog(st: AppState) {
     var prog by remember { mutableIntStateOf(-2) }
     var status by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { delay(80); try { agora.requestFocus() } catch (e: Exception) {} }
-    Box(Modifier.fillMaxSize().background(Color(0xBF02040C)), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().seguraToques().background(Color(0xBF02040C)), contentAlignment = Alignment.Center) {
         Column(
             Modifier.width(440.dp).clip(RoundedCornerShape(20.dp)).background(C.panel).border(1.dp, C.a1, RoundedCornerShape(20.dp)).padding(26.dp).focusGroup(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
