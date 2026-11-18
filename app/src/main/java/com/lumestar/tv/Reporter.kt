@@ -15,19 +15,30 @@ import java.security.MessageDigest
 object Reporter {
     private const val CONFIG = "https://raw.githubusercontent.com/sergiobarbozajr/lumestartv/main/config/servicos.json"
     @Volatile private var url = ""
+    /** Endereço do painel de contas na Cloudflare (config/servicos.json → "painel"). */
+    @Volatile var painel = ""; private set
     private var enviadosHoje = 0
     private var dia = 0L
 
     fun init(c: Context) {
         val cache = File(c.filesDir, "servicos.json")
         Thread {
-            try { if (cache.exists()) url = JSONObject(cache.readText()).optString("erros") } catch (e: Throwable) {}
+            try { if (cache.exists()) JSONObject(cache.readText()).let { url = it.optString("erros"); painel = it.optString("painel") } } catch (e: Throwable) {}
             try {
                 val txt = Net.read(Net.open(CONFIG, 15000))
-                url = JSONObject(txt).optString("erros"); cache.writeText(txt)
+                JSONObject(txt).let { url = it.optString("erros"); painel = it.optString("painel") }; cache.writeText(txt)
             } catch (e: Throwable) {}
             enviarFechamento(c)
         }.apply { priority = Thread.MIN_PRIORITY }.start()
+    }
+
+    /** Endereço do painel, esperando a configuração se ainda não chegou (chamar fora da linha da tela). */
+    fun painelAgora(c: Context): String {
+        if (painel.isNotBlank()) return painel
+        val cache = File(c.filesDir, "servicos.json")
+        try { if (cache.exists()) painel = JSONObject(cache.readText()).optString("painel") } catch (e: Throwable) {}
+        if (painel.isBlank()) try { val txt = Net.read(Net.open(CONFIG, 8000)); painel = JSONObject(txt).optString("painel"); cache.writeText(txt) } catch (e: Throwable) {}
+        return painel
     }
 
     /** O fechamento da última vez (gravado pelo CrashLog), uma vez só. */

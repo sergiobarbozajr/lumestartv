@@ -81,8 +81,13 @@ object Conta {
         set(v) { sp().edit().putString("servidor", v.trim().trimEnd('/')).apply() }
     /** Servidor que o painel definiu para esta conta (vazio = o de cima). */
     private val servidorConta get() = sp().getString("srv_conta", "").orEmpty()
-    private fun candidatos() = listOf(servidorConta, servidor).map { it.trim().trimEnd('/') }.filter { it.isNotBlank() }.distinct()
-    val semServidor get() = candidatos().isEmpty()
+    // ordem: o servidor que o painel deu para a conta, o painel na Cloudflare (sempre no ar, HTTPS) e, por último,
+    // o endereço do campo oculto/nativo (ex.: painel antigo no computador de casa)
+    private fun candidatos(): List<String> {
+        val nuvem = try { if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) Reporter.painel else Reporter.painelAgora(app) } catch (e: Throwable) { "" }
+        return listOf(servidorConta, nuvem, servidor).map { it.trim().trimEnd('/') }.filter { it.isNotBlank() }.distinct()
+    }
+    val semServidor get() = listOf(servidorConta, Reporter.painel, servidor).all { it.isBlank() }
 
     /** Código (usuário) e senha guardados no aparelho para mostrar e entrar de novo sozinho. */
     val usuarioSalvo get() = sp().getString("u", "").orEmpty()
