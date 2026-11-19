@@ -117,6 +117,15 @@ private val IC = mapOf(
     "bot" to "M12 3v3M7 7h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3zM9 12h.01M15 12h.01M9.5 15.5h5",
     "gear" to "M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1",
     "power" to "M12 3v8M6.3 6.3a8 8 0 1 0 11.4 0",
+    // rádio: controles da barra (anterior, tocar, pausar, próxima, filtro, sino, volume, local)
+    "prev" to "M6 5v14M19 5L9 12l10 7z",
+    "next" to "M18 5v14M5 5l10 7-10 7z",
+    "play" to "M7 4.5v15l12-7.5z",
+    "pause" to "M8 5v14M16 5v14",
+    "filtro" to "M4 6h16M7 12h10M10 18h4",
+    "bell" to "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0",
+    "volume" to "M4 9.5h3.5L12 6v12l-4.5-3.5H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11",
+    "pin" to "M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11zM12 7.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z",
 )
 
 val MENU = listOf(
@@ -355,7 +364,7 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
             st.exitAsk -> st.closeExit()
             st.versoes != null -> { st.versoes = null; st.voltarParaCartao() }
             st.streamApp != null -> { st.streamApp = null; st.voltarParaCartao() }
-            st.loginAsk -> if (LoginRascunho.etapa == "entrar" || LoginRascunho.etapa == "cadastro") { LoginRascunho.msg = ""; LoginRascunho.etapa = "inicio" } else { if (!Conta.convidado && !Conta.logado) Conta.escolherConvidado(); LoginRascunho.etapa = "inicio"; st.loginAsk = false; st.refocus++ }
+            st.loginAsk -> if (LoginRascunho.etapa == "recuperar") { LoginRascunho.msg = ""; LoginRascunho.etapa = "entrar" } else if (LoginRascunho.etapa == "entrar" || LoginRascunho.etapa == "cadastro") { LoginRascunho.msg = ""; LoginRascunho.etapa = "inicio" } else { if (!Conta.convidado && !Conta.logado) Conta.escolherConvidado(); LoginRascunho.etapa = "inicio"; st.loginAsk = false; st.refocus++ }
             st.updAsk -> st.exitAsk = true   // atualização obrigatória: voltar só oferece sair do app
             !st.navHasFocus -> try { st.navReq[st.page]?.requestFocus() } catch (e: Exception) {}
             st.page != "inicio" -> { st.page = "inicio"; try { st.navReq["inicio"]?.requestFocus() } catch (e: Exception) {} }

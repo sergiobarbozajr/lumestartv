@@ -292,29 +292,31 @@ object Space {
      */
     fun blackHole(c: Canvas, cx: Float, cy: Float, R: Float, t: Float, spin: Float, s: Float) {
         if (R <= 0.5f) return
+        // sem as texturas prontas sobrariam só os anéis e o halo (o "desenho geométrico"): nesse caso não desenha nada
+        if (texDisco == null || texLente == null) return
         val s = min(s, R / 86f)   // linhas finas acompanham o tamanho: no fim, nada de anel sobrando no meio
         val ys = .14f
         val g = -(t * 2.6f * spin) * 57.29578f                // giro rápido do disco (graus): tira a nitidez das faixas
         val gl = g * 1.4f
         // luz espalhada pelo gás e halo ofuscado colado na sombra
-        radial(c, cx, cy, R * 4.2f, intArrayOf(argb(.32f, .86f, .80f, 1f), argb(.13f, .62f, .48f, .95f), argb(0f, .25f, .15f, .5f)), floatArrayOf(0f, .35f, 1f), true)
-        radial(c, cx, cy, R * 1.9f, intArrayOf(0, 0, argb(.55f, .80f, .70f, 1f), argb(.25f, .62f, .50f, 1f), argb(0f, .3f, .2f, .6f)), floatArrayOf(0f, .5f, .545f, .62f, 1f), true)
+        // (luz mais contida: as camadas somam luz umas sobre as outras e estouravam em branco no fundo do disco)
+        radial(c, cx, cy, R * 4.2f, intArrayOf(argb(.15f, .86f, .80f, 1f), argb(.06f, .62f, .48f, .95f), argb(0f, .25f, .15f, .5f)), floatArrayOf(0f, .35f, 1f), true)
+        radial(c, cx, cy, R * 1.9f, intArrayOf(0, 0, argb(.26f, .80f, .70f, 1f), argb(.11f, .62f, .50f, 1f), argb(0f, .3f, .2f, .6f)), floatArrayOf(0f, .5f, .545f, .62f, 1f), true)
         // disco de trás e as imagens dobradas pela gravidade
-        camada(c, texDisco, cx, cy, R * 4.6f, ys, g, true, .72f)
-        camada(c, texDoppler, cx, cy, R * 4.6f, ys, 0f, true, .6f)
-        camada(c, texLente, cx, cy, R * 2.05f, .88f, gl, true, 1f)
-        camada(c, texLente, cx, cy, R * 2.05f, .88f, gl, true, .6f)
-        camada(c, texLente, cx, cy, R * 1.45f, .93f, gl, false, 1f)
+        camada(c, texDisco, cx, cy, R * 4.6f, ys, g, true, .55f)
+        camada(c, texDoppler, cx, cy, R * 4.6f, ys, 0f, true, .32f)
+        camada(c, texLente, cx, cy, R * 2.05f, .88f, gl, true, .62f)
+        camada(c, texLente, cx, cy, R * 1.45f, .93f, gl, false, .62f)
         stroke.xfermode = add
         // anel de fótons: luz que deu voltas no buraco (fino e muito claro) + um segundo anel mais fraco
-        stroke.strokeWidth = 10 * s; stroke.color = argb(.22f, .85f, .76f, 1f); c.drawCircle(cx, cy, R * 1.025f, stroke)
-        stroke.strokeWidth = 3.2f * s; stroke.color = argb(.5f, .98f, .97f, 1f); c.drawCircle(cx, cy, R * 1.025f, stroke)
+        stroke.strokeWidth = 10 * s; stroke.color = argb(.12f, .85f, .76f, 1f); c.drawCircle(cx, cy, R * 1.025f, stroke)
+        stroke.strokeWidth = 3.2f * s; stroke.color = argb(.28f, .98f, .97f, 1f); c.drawCircle(cx, cy, R * 1.025f, stroke)
         stroke.xfermode = null
         // sombra: um pouco maior que o horizonte, com a borda suave
         radial(c, cx, cy, R * 1.03f, intArrayOf(0xFF000000.toInt(), 0xFF000000.toInt(), 0x00000000), floatArrayOf(0f, .93f, 1f))
         // disco da frente passando na frente da sombra
-        camada(c, texDisco, cx, cy, R * 4.6f, ys, g, false, .72f)
-        camada(c, texDoppler, cx, cy, R * 4.6f, ys, 0f, false, .6f)
+        camada(c, texDisco, cx, cy, R * 4.6f, ys, g, false, .55f)
+        camada(c, texDoppler, cx, cy, R * 4.6f, ys, 0f, false, .32f)
     }
 
     /** Filamento de plasma ondulado entre dois pontos (vem do próprio objeto, não do céu). */
