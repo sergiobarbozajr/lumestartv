@@ -8,6 +8,14 @@ Como investigar um fechamento:
 2. Pelo ADB: `adb logcat -d -v time > crash.txt` logo depois do fechamento.
 3. No CI: o job **compatibilidade** grava no ramo `lint` a lista de chamadas acima do minSdk (`lint NewApi`). Meta: **0 erros**.
 
+## Regras do Rádio (desde a 0.12.10)
+1. **Origem da transmissão com certeza.** Pino no mapa só quando a posição informada pela rádio cai dentro do estado informado (ou ela não informa estado). Posição que contradiz o estado, ou ausência de posição → acende só o estado, sem pino, e a legenda diz "estado informado pela rádio (sem posição exata)". Sem estado nem posição → só o país. Nunca mostrar um lugar que não foi confirmado. Estado pelo código oficial (ISO 3166-2) antes do nome.
+2. **Lista completa da região.** País buscado → todas as rádios no ar do país (agrupadas por estado); estado → todas do estado; cidade → todas até 35 km ou que citam a cidade. Favoritos → a playlist das favoritas.
+3. **Ordem padrão.** Numérica pela frequência no nome (FM, depois AM); sem frequência, alfabética. Lista de país agrupada por estado; Mundo agrupado por país.
+4. **Rolagem fluida e sem barra**; listas grandes guardadas (não refeitas a cada movimento do foco).
+5. **Texto sempre cabe** no bloco (a fonte diminui), nada cortado em botões, abas e legendas.
+6. **Toque** no celular/tablet: alvos de pelo menos 40 dp, volume por toque/arrasto, listas e chips com rolagem pelo dedo.
+
 | # | Sintoma | Causa | Correção | Versão |
 |---|---|---|---|---|
 | 1 | APK não instala (`INSTALL_FAILED_OLDER_SDK`) | `minSdk = 24` (Android 7) | `minSdk = 21` | 0.8.1 |
@@ -128,7 +136,8 @@ Como investigar um fechamento:
 | 116 | Usuário sem a senha não tinha como recuperar a conta | Não existia recuperação | "Esqueci minha senha": confere nome, sobrenome e WhatsApp no painel (até 5 pedidos por dia por aparelho); o pedido aparece no painel e, ao enviar, a nova senha vale, os aparelhos antigos saem e o código + senha vão pelo WhatsApp. | 0.12.8 |
 | 117 | Rádio com layout antigo (cenas em chips e grade) | Novo tema pedido (vidro sobre a paisagem) | Painel "Estações" com busca e lista à esquerda, cartão "no ar" com selo, local e ondas de som no centro, barra flutuante (Favoritos, anterior, tocar/pausar, próxima, Filtro Nacional/Internacional/Mundo), volume e sino em cima; no celular tudo empilhado. Ondas só se mexem tocando. | 0.12.8 |
 | 118 | Rádio sem tela inicial e sem noção de onde a rádio fica | Pedido de painel HUD com mapa | Tela inicial com abas, mapa do país com o estado aceso e pino nítido (Natural Earth, domínio público, simplificado e guardado no app: funciona sem internet), globo girando devagar no Mundo (30 quadros/s, só o desenho é refeito), lista enxuta e mini player com a música no ar (metadado ICY). A tela de reprodução (cenário da Temática) abre pelo botão. Celular/tablet: em pé empilha, deitado igual à TV. | 0.12.9 |
-| 119 | realme RMX5107 (Android 16): "Vídeo direto falhou" e o direto desligado para sempre no aparelho por um vídeo H.264 High 4:4:4 (`avc1.F4…`, `NO_EXCEEDS_CAPABILITIES`, `c2.mtk.avc.decoder`) | O formato estava acima do que o decodificador do aparelho aguenta; o erro caía na regra do vídeo direto e gravava `diretoFalhou`, mas o clássico usa o mesmo decodificador | Erro de renderizador com formato que o aparelho já dizia não suportar (`formatoAlemDaTv`) não desliga o vídeo direto: segue para a oferta de converter; no teste de desempenho, passa para o vídeo de reserva | próxima |
+| 119 | Rádio: textos cortados ("Temática: Fé…", "Abrir Tela de"), uma busca só, listas parciais (top 60) e pino que podia cair em lugar errado | Fonte fixa; busca misturava região e rádio; listas limitadas; mapa usava posição sem conferir com o estado | Busca "Região" (país/estado/cidade → lista completa) e "Estação" (nome); regras de origem com certeza, ordem padrão e texto que cabe (TextoCabe); lista guardada fora da recomposição do foco; tela de reprodução com busca de rádio ou região e ícone de filtro; volume por toque; teste com capturas do Rádio no celular em pé. | 0.12.10 |
+| 120 | realme RMX5107 (Android 16): "Vídeo direto falhou" e o direto desligado para sempre no aparelho por um vídeo H.264 High 4:4:4 (`avc1.F4…`, `NO_EXCEEDS_CAPABILITIES`, `c2.mtk.avc.decoder`) | O formato estava acima do que o decodificador do aparelho aguenta; o erro caía na regra do vídeo direto e gravava `diretoFalhou`, mas o clássico usa o mesmo decodificador | Erro de renderizador com formato que o aparelho já dizia não suportar (`formatoAlemDaTv`) não desliga o vídeo direto: segue para a oferta de converter; no teste de desempenho, passa para o vídeo de reserva | próxima |
 
 Lições gerais:
 - Regra de navegação em bibliotecas (cartões em fileiras): seta para cima/baixo mantém a coluna e alinha a rolagem das fileiras; esquerda/direita andam na fileira; voltar leva ao item da aba no menu e retornar devolve ao mesmo cartão.

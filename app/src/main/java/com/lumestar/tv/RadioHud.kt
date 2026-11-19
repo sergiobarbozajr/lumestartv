@@ -13,11 +13,13 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -119,13 +121,35 @@ object Mapas {
         return c
     }
 
-    /** Estado/região da rádio: pela localização dela; se não tiver, pelo nome do estado. */
-    fun regiao(m: Mapa, lat: Double, lon: Double, estado: String): Regiao? {
-        if (!lat.isNaN() && !lon.isNaN() && !(lat == 0.0 && lon == 0.0))
-            m.regioes.firstOrNull { r -> r.aneis.any { dentro(it, lon.toFloat(), lat.toFloat()) } }?.let { return it }
+    fun porPonto(m: Mapa, lat: Double, lon: Double): Regiao? {
+        if (lat.isNaN() || lon.isNaN() || (lat == 0.0 && lon == 0.0)) return null
+        return m.regioes.firstOrNull { r -> r.aneis.any { dentro(it, lon.toFloat(), lat.toFloat()) } }
+    }
+    fun porNome(m: Mapa, uf: String, estado: String): Regiao? {
+        if (uf.isNotBlank()) m.regioes.firstOrNull { it.uf.equals(uf, true) }?.let { return it }
         val n = norm(estado); if (n.isBlank()) return null
         return m.regioes.firstOrNull { norm(it.nome) == n || norm(it.uf) == n }
-            ?: m.regioes.firstOrNull { it.grupo.isNotBlank() && norm(it.grupo) == n }
+    }
+    /** Estado/região pela posição; se não houver, pelo nome. */
+    fun regiao(m: Mapa, lat: Double, lon: Double, estado: String): Regiao? = porPonto(m, lat, lon) ?: porNome(m, "", estado) ?: m.regioes.firstOrNull { it.grupo.isNotBlank() && norm(it.grupo) == norm(estado) }
+
+    /**
+     * De onde a rádio transmite, com certeza:
+     *  - posição informada E dentro do estado informado (ou sem estado informado) → pino no lugar exato + estado aceso;
+     *  - posição que contradiz o estado, ou sem posição → só o estado informado aceso, sem pino (nada de pino em lugar errado);
+     *  - sem estado nem posição válidos → só o país.
+     */
+    class Origem(val acesa: Set<Regiao>, val lat: Double, val lon: Double, val exato: Boolean)
+    fun origem(m: Mapa, e: Estacao): Origem {
+        val ponto = porPonto(m, e.lat, e.lon)
+        val nome = porNome(m, e.uf, if (e.estado == e.paisNome) "" else e.estado)
+        val grupo = if (nome == null && e.estado != e.paisNome) grupo(m, e.estado) else emptyList()
+        return when {
+            ponto != null && (nome == null && grupo.isEmpty() || ponto == nome || ponto in grupo) -> Origem(setOf(ponto), e.lat, e.lon, true)
+            nome != null -> Origem(setOf(nome), Double.NaN, Double.NaN, false)
+            grupo.isNotEmpty() -> Origem(grupo.toSet(), Double.NaN, Double.NaN, false)
+            else -> Origem(emptySet(), Double.NaN, Double.NaN, false)
+        }
     }
     /** Todas as partes do mesmo grupo (ex.: condados da Inglaterra) quando a rádio só diz a região. */
     fun grupo(m: Mapa, estado: String): List<Regiao> { val n = norm(estado); return if (n.isBlank()) emptyList() else m.regioes.filter { it.grupo.isNotBlank() && norm(it.grupo) == n } }
@@ -312,7 +336,7 @@ private fun CartaoEstacao(ctx: Context, i: Int, e: Estacao, ativo: Boolean, estr
         if (estrela) {
             var fs by remember { mutableStateOf(false) }
             val fav = Radio.favorita(e)
-            Box(Modifier.padding(start = 8.dp).size(34.dp).clip(RoundedCornerShape(17.dp)).then(Foco(fs)).focusProperties { canFocus = !locked }
+            Box(Modifier.padding(start = 6.dp).size(42.dp).clip(RoundedCornerShape(21.dp)).then(Foco(fs)).focusProperties { canFocus = !locked }
                 .onFocusChanged { val n = it.isFocused; if (n && !fs) Sfx.tick(); fs = n }
                 .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); Radio.alternarFavorita(e) }, contentAlignment = Alignment.Center) {
                 T(if (fav) "★" else "☆", txt + 6, if (fav) LILAS else Color(0xFF8C7BDA))
@@ -331,7 +355,7 @@ private fun BotaoHud(modifier: Modifier, solido: Boolean, locked: Boolean, onCli
             .focusProperties { canFocus = !locked }
             .onFocusChanged { val n = it.isFocused; if (n && !f) Sfx.tick(); f = n }
             .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); onClick() }
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center, content = content
     )
 }
@@ -388,86 +412,172 @@ private fun OndaMini(vivo: Boolean, modifier: Modifier) {
     }
 }
 
+// ---------- texto que sempre cabe ----------
+/** Uma linha que diminui a fonte até caber no bloco (nada cortado nos botões e abas). */
+@Composable
+fun TextoCabe(t: String, sp: Int, cor: Color, peso: FontWeight = FontWeight.Medium, modifier: Modifier = Modifier, brush: Brush? = null, minimo: Int = 9) {
+    var tam by remember(t, sp) { mutableFloatStateOf(sp.toFloat()) }
+    var pronto by remember(t, sp) { mutableStateOf(false) }
+    val estilo = if (brush != null) androidx.compose.ui.text.TextStyle(brush = brush, fontSize = androidx.compose.ui.unit.TextUnit(tam, androidx.compose.ui.unit.TextUnitType.Sp), fontFamily = F.body, fontWeight = peso)
+        else androidx.compose.ui.text.TextStyle(color = cor, fontSize = androidx.compose.ui.unit.TextUnit(tam, androidx.compose.ui.unit.TextUnitType.Sp), fontFamily = F.body, fontWeight = peso)
+    androidx.compose.foundation.text.BasicText(t, modifier.drawWithContent { if (pronto) drawContent() }, style = estilo, maxLines = 1, softWrap = false,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
+        onTextLayout = { r -> if (r.hasVisualOverflow && tam > minimo) tam = (tam * .9f).coerceAtLeast(minimo.toFloat()) else pronto = true })
+}
+
 // ---------- a tela ----------
 private enum class Aba(val titulo: String) { NACIONAL("NACIONAL"), INTERNACIONAL("INTERNACIONAL"), MUNDO("MUNDO"), FAVORITOS("FAVORITOS") }
+
+/** Item da lista: uma rádio ou um título de grupo (ex.: o estado, dentro da lista de um país). */
+private class ItemRadio(val e: Estacao?, val titulo: String = "")
+
+/** Lista com títulos de grupo quando muda o estado/país (só nas listas grandes). */
+private fun comGrupos(l: List<Estacao>, grupo: ((Estacao) -> String)?): List<ItemRadio> {
+    if (grupo == null) return l.map { ItemRadio(it) }
+    val out = ArrayList<ItemRadio>(l.size + 40); var ult: String? = null
+    for (e in l) { val g = grupo(e); if (g != ult) { out.add(ItemRadio(null, g)); ult = g }; out.add(ItemRadio(e)) }
+    return out
+}
+
+@Composable
+private fun CampoBusca(rotulo: String, valor: String, alto: androidx.compose.ui.unit.Dp, txt: Int, locked: Boolean, req: FocusRequester, modifier: Modifier, onClick: () -> Unit) {
+    var f by remember { mutableStateOf(false) }
+    Row(modifier.height(alto).clip(RoundedCornerShape(6.dp)).background(Color(0xCC0B1124))
+        .border(if (f) 2.dp else 1.dp, if (f) Brush.linearGradient(listOf(Color.White, Color.White)) else Brush.linearGradient(listOf(ROXO, AZUL)), RoundedCornerShape(6.dp))
+        .focusRequester(req).focusProperties { canFocus = !locked }
+        .onFocusChanged { val n = it.isFocused; if (n && !f) Sfx.tick(); f = n }
+        .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); onClick() }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon("search", LILAS, 17.dp)
+        TextoCabe(valor.ifBlank { rotulo }, txt - 1, if (valor.isBlank()) Color(0xFFA9A0E8) else TEXTO, modifier = Modifier.padding(start = 8.dp))
+    }
+}
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun RadioPage(st: AppState, locked: Boolean) {
     val ctx = LocalContext.current
-    var reproducao by remember { mutableStateOf(false) }
+    // atalho de teste (adb): --es radio reproducao | NACIONAL | INTERNACIONAL | MUNDO | FAVORITOS
+    val pedido = remember { (ctx as? android.app.Activity)?.intent?.getStringExtra("radio") ?: "" }
+    var reproducao by remember { mutableStateOf(pedido == "reproducao") }
     var tema by remember { mutableStateOf(TEMAS.firstOrNull { it.first == (try { PP.sp.getString("radioTema", "") } catch (e: Throwable) { "" }) } ?: TEMAS[0]) }
     if (reproducao) {
         BackHandler { reproducao = false }
         TelaReproducao(st, locked, tema.third) { reproducao = false }
         return
     }
-    var aba by remember { mutableStateOf(Aba.values().firstOrNull { it.name == (try { PP.sp.getString("radioAba", "") } catch (e: Throwable) { "" }) } ?: Aba.NACIONAL) }
+    var aba by remember { mutableStateOf(Aba.values().firstOrNull { it.name == pedido } ?: Aba.values().firstOrNull { it.name == (try { PP.sp.getString("radioAba", "") } catch (e: Throwable) { "" }) } ?: Aba.NACIONAL) }
     var pais by remember { mutableStateOf(try { PP.sp.getString("radioPais", "US") ?: "US" } catch (e: Throwable) { "US" }) }
-    var perto by remember { mutableStateOf<List<Estacao>?>(null) }
+    var daCidade by remember { mutableStateOf<List<Estacao>?>(null) }
     var doEstado by remember { mutableStateOf<List<Estacao>>(emptyList()) }
     var doPais by remember { mutableStateOf<List<Estacao>?>(null) }
     var doMundo by remember { mutableStateOf<List<Estacao>?>(null) }
+    // busca: por região (lista completa da região) ou por estação (nome da rádio)
+    var regiao by remember { mutableStateOf<Radio.Regiao?>(null) }
     var achadas by remember { mutableStateOf<List<Estacao>?>(null) }
+    var buscaTxt by remember { mutableStateOf("") }
+    var buscaTipo by remember { mutableStateOf("") }
     var msg by remember { mutableStateOf("") }
     var focada by remember { mutableStateOf<Estacao?>(null) }
-    val buscaReq = remember { FocusRequester() }
-    Mapas.rev.let { }
+    val reqRegiao = remember { FocusRequester() }
+    val reqEstacao = remember { FocusRequester() }
+    Mapas.rev.let { }; Radio.cidadeRev.let { }
     Radio.carregarFavoritas()
     if (PP.radioEstado.isBlank()) { PP.radioCidade = "Rio de Janeiro, Rio de Janeiro"; PP.radioEstado = "Rio de Janeiro"; PP.radioPos = "-22.9068,-43.1729" }
     val pos = PP.radioPos.split(',').mapNotNull { it.toDoubleOrNull() }
     LaunchedEffect(PP.radioCidade) {
-        perto = null; Radio.buscar(PP.radioCidade, PP.radioEstado, pos.getOrNull(0), pos.getOrNull(1)) { p, e, m -> perto = p; doEstado = e; if (aba == Aba.NACIONAL) msg = m }
+        daCidade = null
+        Radio.listaCidade("BR", PP.radioCidade.substringBefore(','), PP.radioEstado, pos.getOrNull(0) ?: Double.NaN, pos.getOrNull(1) ?: Double.NaN) { l, m -> daCidade = l; if (aba == Aba.NACIONAL && l.isEmpty()) msg = m }
+        Radio.listaEstado("BR", PP.radioEstado) { l, _ -> doEstado = l }
     }
     LaunchedEffect(aba, pais) {
-        achadas = null; focada = null
         when (aba) {
-            Aba.INTERNACIONAL -> { doPais = null; Radio.buscarPais(pais) { l, m -> doPais = l; msg = m } }
-            Aba.MUNDO -> if (doMundo == null) Radio.buscarPais("") { l, m -> doMundo = l; msg = m }
+            Aba.INTERNACIONAL -> { doPais = null; val alvo = pais; Radio.listaPais(alvo) { l, m -> if (pais == alvo && aba == Aba.INTERNACIONAL) { doPais = l; msg = m } } }
+            Aba.MUNDO -> if (doMundo == null) Radio.buscarPais("") { l, m -> doMundo = Radio.ordenar(l, porPais = true); msg = m }
             else -> {}
         }
     }
-    fun mudarAba(a: Aba) { aba = a; msg = ""; try { PP.sp.edit().putString("radioAba", a.name).apply() } catch (e: Throwable) {} }
-    val lista: List<Estacao>? = achadas ?: when (aba) {
-        Aba.NACIONAL -> perto?.let { (it + doEstado).distinctBy { e -> e.id } }
-        Aba.INTERNACIONAL -> doPais
-        Aba.MUNDO -> doMundo
-        Aba.FAVORITOS -> Radio.favoritas
-    }
-    // a rádio que o mapa mostra: a que está com o foco na lista; senão a que está tocando
-    val ref = focada ?: Radio.tocando?.takeIf { t -> lista?.any { it.id == t.id } == true } ?: if (aba == Aba.FAVORITOS) lista?.firstOrNull() else null
-    val ccMapa = when (aba) { Aba.NACIONAL -> "BR"; Aba.INTERNACIONAL -> pais; Aba.MUNDO -> ""; Aba.FAVORITOS -> ref?.pais ?: "BR" }
-    if (aba == Aba.MUNDO || (ccMapa.isNotBlank() && !Mapas.temMapa(ccMapa))) Mapas.carregarMundo(ctx)
+    fun limparBusca() { regiao = null; achadas = null; buscaTxt = ""; buscaTipo = ""; msg = ""; focada = null }
+    fun mudarAba(a: Aba) { aba = a; limparBusca(); try { PP.sp.edit().putString("radioAba", a.name).apply() } catch (e: Throwable) {} }
+    fun mudarPais(cc: String) { pais = cc; try { PP.sp.edit().putString("radioPais", cc).apply() } catch (e: Throwable) {} }
 
-    fun buscar(q: String) {
-        if (q.isBlank()) { achadas = null; return }
-        val qn = Normalizer.normalize(q, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase().trim()
-        Radio.PAISES.firstOrNull { it.first.isNotBlank() && Normalizer.normalize(it.second, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase() == qn }?.let { (cc, nome) ->
-            pais = cc; try { PP.sp.edit().putString("radioPais", cc).apply() } catch (e: Throwable) {}; mudarAba(Aba.INTERNACIONAL); st.say("Rádios de $nome"); return
-        }
-        if (aba == Aba.NACIONAL) {
-            msg = "Procurando $q…"
-            Weather.search(q) { l, m ->
-                val p = l.firstOrNull { it.country.contains("Bras", true) || it.country.contains("Braz", true) }
-                if (p == null) { msg = m.ifBlank { "Não achei essa cidade no Brasil." }; return@search }
-                msg = ""; PP.radioCidade = p.name + ", " + p.region; PP.radioEstado = p.region; PP.radioPos = "${p.lat},${p.lon}"; st.say("Rádios de ${p.name}")
+    fun buscarRegiao(q: String) {
+        limparBusca(); if (q.isBlank()) return
+        buscaTxt = q; buscaTipo = "regiao"; msg = "Procurando a região $q…"
+        Radio.resolverRegiao(q) { rg ->
+            if (rg == null) { msg = "Não achei a região \"$q\". Tente cidade, estado ou país."; return@resolverRegiao }
+            if (rg.cc == "BR" && rg.tipo == "cidade") {
+                // cidade do Brasil: vira a cidade do Nacional
+                PP.radioCidade = rg.cidade + ", " + rg.estado; PP.radioEstado = rg.estado; PP.radioPos = "${rg.lat},${rg.lon}"
+                aba = Aba.NACIONAL; limparBusca(); st.say("Rádios de ${rg.cidade}"); return@resolverRegiao
             }
-        } else { msg = "Procurando $q…"; Radio.buscarNome(q) { l, m -> achadas = l; msg = m } }
+            if (rg.cc == "BR") aba = Aba.NACIONAL else if (rg.cc.isNotBlank()) { aba = Aba.INTERNACIONAL; mudarPais(rg.cc) }
+            regiao = rg; buscaTxt = q; buscaTipo = "regiao"; msg = "Carregando todas as rádios de ${rg.titulo}…"
+            Radio.listaRegiao(rg) { l, m -> if (regiao === rg) { achadas = l; msg = m } }
+        }
     }
+    fun buscarEstacao(q: String) {
+        limparBusca(); if (q.isBlank()) return
+        buscaTxt = q; buscaTipo = "estacao"; msg = "Procurando a rádio $q…"
+        Radio.buscarEstacao(q, when (aba) { Aba.NACIONAL -> "BR"; Aba.INTERNACIONAL -> pais; else -> "" }) { l, m -> if (buscaTxt == q && buscaTipo == "estacao") { achadas = l; msg = m } }
+    }
+
+    // ---- a lista (playlist) da tela ----
+    // (guardada: só é refeita quando os dados mudam, não a cada movimento do foco — listas de milhares de rádios)
+    val favs = Radio.favoritas
+    // grupos de um país inteiro: o estado conferido no mapa (código oficial ou posição), não o texto livre da rádio
+    fun porRegiao(l: List<Estacao>, cc: String): List<ItemRadio> {
+        val m = if (Mapas.temMapa(cc)) Mapas.pais(ctx, cc) else null
+        val sem = "Região não informada"
+        val g: (Estacao) -> String = if (m != null) { e ->
+            // só pelo código oficial/nome (rápido); a posição fica para o mapa da rádio escolhida
+            (Mapas.porNome(m, e.uf, if (e.estado == e.paisNome) "" else e.estado) ?: Mapas.grupo(m, e.estado).firstOrNull())?.let { r -> if (r.grupo.isNotBlank() && cc in setOf("GB", "FR", "IT", "ES")) r.grupo else r.nome } ?: sem
+        } else { e -> e.estado.takeIf { it.isNotBlank() && it != e.paisNome } ?: sem }
+        val cache = HashMap<String, String>(); val gc: (Estacao) -> String = { e -> cache.getOrPut(e.id) { g(e) } }
+        return comGrupos(Radio.ordenarPor(l, gc, sem), gc)
+    }
+    val itens: List<ItemRadio>? = remember(achadas, regiao, aba, pais, daCidade, doEstado, doPais, doMundo, favs, PP.radioCidade, Mapas.rev) { when {
+        achadas != null -> if (regiao?.tipo == "pais") porRegiao(achadas!!, regiao!!.cc) else comGrupos(achadas!!, null)
+        aba == Aba.NACIONAL -> daCidade?.let { c ->
+            val cid = PP.radioCidade.substringBefore(','); val ids = c.map { it.id }.toHashSet()
+            val resto = doEstado.filter { it.id !in ids }
+            (if (c.isNotEmpty()) listOf(ItemRadio(null, cid)) + c.map { ItemRadio(it) } else emptyList()) +
+                (if (resto.isNotEmpty()) listOf(ItemRadio(null, "Todo o estado · " + PP.radioEstado)) + resto.map { ItemRadio(it) } else emptyList())
+        }
+        aba == Aba.INTERNACIONAL -> doPais?.let { l -> porRegiao(l, pais) }
+        aba == Aba.MUNDO -> doMundo?.let { l -> comGrupos(l) { e -> e.paisNome.ifBlank { e.pais } } }
+        else -> Radio.ordenar(favs).map { ItemRadio(it) }
+    } }
+    val estacoes = remember(itens) { itens?.mapNotNull { it.e } ?: emptyList() }
+    val ids = remember(estacoes) { estacoes.map { it.id }.toHashSet() }
+    val numeros = remember(itens) { var n = 0; IntArray(itens?.size ?: 0) { i -> if (itens!![i].e != null) ++n else 0 } }
+    val ref = focada ?: Radio.tocando?.takeIf { t -> t.id in ids } ?: if (aba == Aba.FAVORITOS) estacoes.firstOrNull() else null
+    val ccMapa = when {
+        ref != null -> ref.pais
+        regiao != null -> regiao!!.cc
+        aba == Aba.NACIONAL -> "BR"
+        aba == Aba.INTERNACIONAL -> pais
+        aba == Aba.FAVORITOS -> "BR"
+        else -> ""
+    }.let { if (aba == Aba.MUNDO && ref == null && regiao == null) "" else it }
+    val globo = aba == Aba.MUNDO && regiao == null || ccMapa.isBlank() || !Mapas.temMapa(ccMapa)
+    if (globo) Mapas.carregarMundo(ctx)
 
     BoxWithConstraints(Modifier.fillMaxSize().background(FUNDO)) {
         val retrato = maxHeight > maxWidth
+        val mapaAlt = minOf(maxWidth / 1.5f, maxHeight * .28f)
         val pequeno = minOf(maxWidth, maxHeight) < 480.dp
         val txt = if (pequeno) 13 else 15
-        // fundo: grade técnica bem sutil
         Canvas(Modifier.fillMaxSize()) {
             val g = 48.dp.toPx(); var x = 0f; while (x < size.width) { drawLine(Color(0x0D6F8CFF), Offset(x, 0f), Offset(x, size.height)); x += g }
             var y = 0f; while (y < size.height) { drawLine(Color(0x0D6F8CFF), Offset(0f, y), Offset(size.width, y)); y += g }
             drawCircle(Brush.radialGradient(listOf(Color(0x226B3CFF), Color.Transparent), Offset(size.width, size.height), size.maxDimension * .5f), size.maxDimension * .5f, Offset(size.width, size.height))
         }
         val pad = if (pequeno) 10.dp else 28.dp
-        Column(Modifier.fillMaxSize().padding(horizontal = pad, vertical = if (pequeno) 8.dp else 18.dp), verticalArrangement = Arrangement.spacedBy(if (pequeno) 8.dp else 14.dp)) {
-            // ---- topo: abas + busca ----
+        val alto = if (pequeno) 44.dp else 46.dp
+        // celular em pé: a página inteira rola quando a tela é baixa, e a lista nunca fica menor que 300 dp
+        val listaAlt = maxOf(300.dp, maxHeight - mapaAlt - 300.dp)
+        Column(Modifier.fillMaxSize().then(if (retrato) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(horizontal = pad, vertical = if (pequeno) 8.dp else 18.dp), verticalArrangement = Arrangement.spacedBy(if (pequeno) 8.dp else 14.dp)) {
+            // ---- topo: abas + busca por região (menor) + busca por estação ----
             val abas: @Composable (Modifier) -> Unit = { m ->
                 Column(m) {
                     Row(Modifier.horizontalScroll(rememberScrollState()).focusGroup(), verticalAlignment = Alignment.Bottom) {
@@ -476,85 +586,105 @@ fun RadioPage(st: AppState, locked: Boolean) {
                     Box(Modifier.fillMaxWidth().height(1.dp).background(Brush.horizontalGradient(listOf(Color(0x664FA3FF), Color(0x669B5CFF)))))
                 }
             }
-            val busca: @Composable (Modifier) -> Unit = { m ->
-                var f by remember { mutableStateOf(false) }
-                Row(m.height(if (pequeno) 40.dp else 46.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xCC0B1124))
-                    .border(if (f) 2.dp else 1.dp, if (f) Brush.linearGradient(listOf(Color.White, Color.White)) else Brush.linearGradient(listOf(ROXO, AZUL)), RoundedCornerShape(6.dp))
-                    .focusRequester(buscaReq).focusProperties { canFocus = !locked }
-                    .onFocusChanged { val n = it.isFocused; if (n && !f) Sfx.tick(); f = n }
-                    .clickable(remember { MutableInteractionSource() }, null) {
-                        Sfx.ok(); st.kb = KbTarget("Pesquisar", "", hint = if (aba == Aba.NACIONAL) "Cidade ou estado (ou o nome de um país)" else "Nome da rádio ou de um país", search = true, ret = buscaReq) { buscar(it) }
-                    }.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon("search", LILAS, 18.dp)
-                    T(if (achadas != null) "Resultado da busca · OK para buscar de novo" else "Pesquisar Cidade / Estado", txt - 1, Color(0xFFA9A0E8), modifier = Modifier.padding(start = 10.dp), maxLines = 1)
+            val buscas: @Composable (Modifier, Modifier) -> Unit = { mr, me ->
+                CampoBusca("Região", if (buscaTipo == "regiao") buscaTxt else "", alto, txt, locked, reqRegiao, mr) {
+                    st.kb = KbTarget("Região", "", hint = "Cidade, estado ou país (ex.: Macaé, Minas Gerais, Japão)", search = true, ret = reqRegiao) { buscarRegiao(it) }
+                }
+                CampoBusca("Estação", if (buscaTipo == "estacao") buscaTxt else "", alto, txt, locked, reqEstacao, me) {
+                    st.kb = KbTarget("Estação", "", hint = "Nome da rádio (ex.: Jovem Pan, CBN, BBC)", search = true, ret = reqEstacao) { buscarEstacao(it) }
                 }
             }
-            if (retrato) { abas(Modifier.fillMaxWidth()); busca(Modifier.fillMaxWidth()) }
-            else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) { abas(Modifier.weight(.7f)); busca(Modifier.weight(.3f)) }
+            if (retrato) {
+                abas(Modifier.fillMaxWidth())
+                Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { buscas(Modifier.weight(.4f), Modifier.weight(.6f)) }
+            } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                abas(Modifier.weight(.6f))
+                Row(Modifier.weight(.4f).focusGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) { buscas(Modifier.weight(.38f), Modifier.weight(.62f)) }
+            }
 
             // ---- mapa + lista ----
             val mapa: @Composable (Modifier) -> Unit = { m ->
                 Moldura(m) {
-                    // céu estrelado discreto
                     val estrelas = remember { List(70) { Triple(Math.random().toFloat(), Math.random().toFloat(), (Math.random() * 1.6 + .4).toFloat()) } }
                     Canvas(Modifier.fillMaxSize()) { estrelas.forEach { (x, y, r) -> drawCircle(Color(0x88C9D4FF), r, Offset(x * size.width, y * size.height)) } }
-                    val mp = if (ccMapa.isNotBlank() && Mapas.temMapa(ccMapa)) Mapas.pais(ctx, ccMapa) else null
+                    val mp = if (!globo) Mapas.pais(ctx, ccMapa) else null
+                    var legenda = ""
                     when {
                         mp != null -> {
-                            val pinLat: Double; val pinLon: Double; val acesa: Set<Regiao>
-                            if (ref != null) {
-                                val r = Mapas.regiao(mp, ref.lat, ref.lon, ref.estado)
-                                acesa = (listOfNotNull(r) + (if (r == null) Mapas.grupo(mp, ref.estado) else emptyList())).toSet()
-                                if (!ref.lat.isNaN() && !(ref.lat == 0.0 && ref.lon == 0.0)) { pinLat = ref.lat; pinLon = ref.lon }
-                                else { val c = r ?: acesa.firstOrNull(); pinLat = c?.cy?.toDouble() ?: Double.NaN; pinLon = c?.cx?.toDouble() ?: Double.NaN }
-                            } else if (aba == Aba.NACIONAL) {
-                                acesa = setOfNotNull(Mapas.regiao(mp, pos.getOrNull(0) ?: Double.NaN, pos.getOrNull(1) ?: Double.NaN, PP.radioEstado))
-                                pinLat = pos.getOrNull(0) ?: Double.NaN; pinLon = pos.getOrNull(1) ?: Double.NaN
-                            } else { acesa = emptySet(); pinLat = Double.NaN; pinLon = Double.NaN }
-                            MapaPais(mp, acesa, pinLat, pinLon, Modifier.fillMaxSize())
+                            val o: Mapas.Origem = when {
+                                ref != null -> Mapas.origem(mp, ref)
+                                regiao != null && regiao!!.tipo == "cidade" -> Mapas.Origem(setOfNotNull(Mapas.porPonto(mp, regiao!!.lat, regiao!!.lon)), regiao!!.lat, regiao!!.lon, true)
+                                regiao != null && regiao!!.tipo == "estado" -> Mapas.Origem(setOfNotNull(Mapas.porNome(mp, Radio.ufBR(regiao!!.estado), regiao!!.estado)) + Mapas.grupo(mp, regiao!!.estado), Double.NaN, Double.NaN, false)
+                                regiao != null -> Mapas.Origem(emptySet(), Double.NaN, Double.NaN, false)
+                                aba == Aba.NACIONAL -> Mapas.Origem(setOfNotNull(Mapas.porPonto(mp, pos.getOrNull(0) ?: Double.NaN, pos.getOrNull(1) ?: Double.NaN) ?: Mapas.porNome(mp, Radio.ufBR(PP.radioEstado), PP.radioEstado)), pos.getOrNull(0) ?: Double.NaN, pos.getOrNull(1) ?: Double.NaN, true)
+                                else -> Mapas.Origem(emptySet(), Double.NaN, Double.NaN, false)
+                            }
+                            MapaPais(mp, o.acesa, o.lat, o.lon, Modifier.fillMaxSize())
+                            val paisNome = java.util.Locale("", ccMapa).getDisplayCountry(java.util.Locale("pt", "BR"))
+                            val estadoTxt = o.acesa.firstOrNull()?.let { r -> (if (o.acesa.size > 1 && r.grupo.isNotBlank()) r.grupo else r.nome) } ?: ""
+                            legenda = when {
+                                ref != null && o.exato -> listOf(Radio.cidadeDe(ref) ?: "", estadoTxt, paisNome).filter { it.isNotBlank() }.distinct().joinToString(", ") + " · local exato"
+                                ref != null && estadoTxt.isNotBlank() -> "$estadoTxt, $paisNome · estado informado pela rádio (sem posição exata)"
+                                ref != null -> "$paisNome · a rádio não informa o estado"
+                                regiao != null -> regiao!!.titulo
+                                aba == Aba.NACIONAL -> PP.radioCidade.substringBefore(',') + ", " + PP.radioEstado + " – Brasil"
+                                else -> paisNome
+                            }
                         }
-                        aba == Aba.MUNDO || ccMapa.isNotBlank() && !Mapas.temMapa(ccMapa) -> Globo(Mapas.mundo, (ref ?: Radio.tocando)?.pais ?: "", Modifier.fillMaxSize())
+                        globo -> {
+                            Globo(Mapas.mundo, (ref ?: Radio.tocando)?.pais ?: regiao?.cc ?: "", Modifier.fillMaxSize())
+                            legenda = ref?.let { e -> listOf(e.estado.takeIf { it != e.paisNome } ?: "", e.paisNome).filter { it.isNotBlank() }.joinToString(", ") } ?: regiao?.titulo ?: "Rádios mais ouvidas do mundo"
+                        }
                         else -> T("Carregando o mapa…", txt, APAGADO, modifier = Modifier.align(Alignment.Center))
                     }
-                    // países do Internacional (no canto do mapa)
-                    if (aba == Aba.INTERNACIONAL && achadas == null) Row(Modifier.align(Alignment.TopStart).padding(10.dp).horizontalScroll(rememberScrollState()).focusGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Radio.PAISES.filter { it.first.isNotEmpty() }.forEach { (cc, nome) -> Chip(nome, pais == cc, locked) { pais = cc; try { PP.sp.edit().putString("radioPais", cc).apply() } catch (e: Throwable) {} } }
+                    if (aba == Aba.INTERNACIONAL && regiao == null && achadas == null) Row(Modifier.align(Alignment.TopStart).padding(10.dp).horizontalScroll(rememberScrollState()).focusGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Radio.PAISES.filter { it.first.isNotEmpty() }.forEach { (cc, nome) -> Chip(nome, pais == cc, locked) { mudarPais(cc); focada = null } }
                     }
-                    // legenda do local
-                    val local = when {
-                        ref != null -> listOf(ref.cidade, ref.estado).filter { it.isNotBlank() }.distinct().joinToString(", ").ifBlank { ref.nome }
-                        aba == Aba.NACIONAL -> PP.radioCidade.substringBefore(',') + " · " + PP.radioEstado
-                        aba == Aba.INTERNACIONAL -> Radio.PAISES.firstOrNull { it.first == pais }?.second ?: ""
-                        else -> ""
-                    }
-                    if (local.isNotBlank()) Row(Modifier.align(Alignment.BottomStart).padding(12.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xE6080C14)).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon("pin", LILAS, 15.dp); T(local, txt - 2, TEXTO, modifier = Modifier.padding(start = 6.dp), maxLines = 1)
+                    if (legenda.isNotBlank()) Row(Modifier.align(Alignment.BottomStart).padding(12.dp).fillMaxWidth(.92f).wrapContentWidth(Alignment.Start).clip(RoundedCornerShape(6.dp)).background(Color(0xE6080C14)).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon("pin", LILAS, 15.dp); TextoCabe(legenda, txt - 2, TEXTO, modifier = Modifier.padding(start = 6.dp))
                     }
                 }
             }
             val listaUi: @Composable (Modifier) -> Unit = { m ->
                 Moldura(m) {
                     Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (achadas != null) Btn("✕ Limpar busca", locked = locked) { achadas = null; msg = "" }
+                        val n = estacoes.size
+                        val cab = when {
+                            regiao != null -> regiao!!.titulo
+                            buscaTipo == "estacao" -> "Estação: $buscaTxt"
+                            aba == Aba.FAVORITOS -> "Favoritas"
+                            aba == Aba.NACIONAL -> PP.radioCidade.substringBefore(',').let { c -> if (c.equals(PP.radioEstado, true)) "$c (cidade e estado)" else "$c e ${PP.radioEstado}" }
+                            aba == Aba.INTERNACIONAL -> Radio.PAISES.firstOrNull { it.first == pais }?.second ?: pais
+                            else -> "Mundo"
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextoCabe(cab + if (n > 0) " · $n rádios" else "", txt - 2, Color(0xFF9FB0F0), modifier = Modifier.weight(1f))
+                            if (achadas != null) Box(Modifier.padding(start = 6.dp)) { Btn("✕", locked = locked) { limparBusca() } }
+                        }
                         val vazio = when {
-                            lista == null -> "Buscando rádios no ar…"
-                            lista.isEmpty() && aba == Aba.FAVORITOS && achadas == null -> "Nenhuma favorita ainda. Na lista, toque na estrela (aba Favoritos) ou use \"Favoritar\" na tela de reprodução."
-                            lista.isEmpty() -> msg.ifBlank { "Nenhuma rádio no ar agora." }
+                            itens == null || (achadas == null && buscaTipo.isNotBlank()) -> msg.ifBlank { if (aba == Aba.INTERNACIONAL) "Carregando todas as rádios no ar do país (pode levar alguns segundos)…" else "Buscando rádios no ar…" }
+                            itens.isEmpty() && aba == Aba.FAVORITOS && achadas == null -> "Nenhuma favorita ainda. Use a estrela ao lado da rádio (resultado de busca ou Favoritos) ou \"Favoritar\" na tela de reprodução."
+                            itens.isEmpty() -> msg.ifBlank { "Nenhuma rádio no ar agora." }
                             else -> ""
                         }
                         if (vazio.isNotBlank()) T(vazio, txt - 1, APAGADO, lineHeight = txt + 6)
-                        LazyColumn(Modifier.weight(1f).focusGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val l = lista ?: emptyList()
-                            items(l.size, key = { l[it].id }) { i ->
-                                CartaoEstacao(ctx, i, l[i], ativo = Radio.tocando?.id == l[i].id || (Radio.tocando == null && i == 0), estrela = aba == Aba.FAVORITOS || achadas != null, txt = txt, locked = locked) { focada = it }
+                        else if (msg.startsWith("Carregando mais")) TextoCabe(msg, txt - 3, APAGADO)
+                        val l = itens ?: emptyList()
+                        val estado = androidx.compose.foundation.lazy.rememberLazyListState()
+                        LaunchedEffect(aba, pais, regiao, buscaTxt) { if (estado.firstVisibleItemIndex > 0) estado.scrollToItem(0) }
+                        LazyColumn(Modifier.weight(1f).focusGroup(), state = estado, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(l.size, key = { i -> l[i].e?.id ?: ("g$i" + l[i].titulo) }, contentType = { i -> if (l[i].e == null) 0 else 1 }) { i ->
+                                val it = l[i]
+                                if (it.e == null) TextoCabe(it.titulo.uppercase(), txt - 3, Color(0xFF8C7BDA), FontWeight.SemiBold, Modifier.padding(top = 6.dp, start = 4.dp))
+                                else CartaoEstacao(ctx, numeros[i] - 1, it.e, ativo = Radio.tocando?.id == it.e.id, estrela = aba == Aba.FAVORITOS || achadas != null, txt = txt, locked = locked) { focada = it }
                             }
                         }
                     }
                 }
             }
             if (retrato) {
-                mapa(Modifier.fillMaxWidth().aspectRatio(1.5f))
-                listaUi(Modifier.fillMaxWidth().weight(1f))
+                mapa(Modifier.fillMaxWidth().height(mapaAlt))
+                listaUi(Modifier.fillMaxWidth().height(listaAlt))
             } else Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(if (pequeno) 10.dp else 22.dp)) {
                 mapa(Modifier.weight(.7f).fillMaxHeight()); listaUi(Modifier.weight(.3f).fillMaxHeight())
             }
@@ -566,19 +696,20 @@ fun RadioPage(st: AppState, locked: Boolean) {
                     tema = TEMAS[(TEMAS.indexOf(tema) + 1) % TEMAS.size]; try { PP.sp.edit().putString("radioTema", tema.first).apply() } catch (e: Throwable) {}
                     st.say("Temática: ${tema.second}")
                 }) {
-                    T("Temática: ${tema.second}", txt + 2, Color(0xFF7FC4FF), maxLines = 1, modifier = Modifier.weight(1f, fill = false))
-                    IconeTema(tema.first, Modifier.padding(start = 10.dp).size(if (pequeno) 26.dp else 34.dp))
+                    if (retrato) Column(Modifier.weight(1f, fill = false)) {
+                        TextoCabe("Temática", txt - 2, Color(0xFF7FC4FF), minimo = 7); TextoCabe(tema.second, txt + 1, Color(0xFF7FC4FF), FontWeight.SemiBold, minimo = 7)
+                    } else TextoCabe("Temática: ${tema.second}", txt + 2, Color(0xFF7FC4FF), minimo = 7, modifier = Modifier.weight(1f, fill = false))
+                    IconeTema(tema.first, Modifier.padding(start = 8.dp).size(if (pequeno) 24.dp else 32.dp))
                 }
             }
             val abrir: @Composable (Modifier) -> Unit = { m ->
                 BotaoHud(m.height(h), true, locked, onClick = { reproducao = true }) {
-                    androidx.compose.foundation.text.BasicText("Abrir Tela de Reprodução", maxLines = 1,
-                        style = androidx.compose.ui.text.TextStyle(brush = Brush.horizontalGradient(listOf(Color(0xFF2F6BFF), Color(0xFF8B4DFF), Color(0xFFB04DFF))), fontSize = androidx.compose.ui.unit.TextUnit((txt + 3).toFloat(), androidx.compose.ui.unit.TextUnitType.Sp), fontFamily = F.body, fontWeight = FontWeight.Medium))
+                    TextoCabe("Abrir Tela de Reprodução", txt + 3, Color.Unspecified, minimo = 7, brush = Brush.horizontalGradient(listOf(Color(0xFF2F6BFF), Color(0xFF8B4DFF), Color(0xFFB04DFF))))
                 }
             }
             if (retrato) {
                 MiniPlayer(Modifier.fillMaxWidth().height(h), txt)
-                Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { temaBtn(Modifier.weight(1f)); abrir(Modifier.weight(1.3f)) }
+                Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { temaBtn(Modifier.weight(1f)); abrir(Modifier.weight(1.6f)) }
             } else Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(if (pequeno) 8.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 temaBtn(Modifier.weight(.22f)); abrir(Modifier.weight(.26f)); MiniPlayer(Modifier.weight(.52f).height(h), txt)
             }
