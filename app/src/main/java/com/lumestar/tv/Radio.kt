@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,7 +74,7 @@ object Radio {
             val meta = MediaMetadata.Builder().setTitle(e.nome).setArtist(listOf(e.cidade, e.estado).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Rádio online" })
                 .apply { if (e.logo.isNotBlank()) setArtworkUri(Uri.parse(e.logo)) }.build()
             m.setMediaItem(MediaItem.Builder().setUri(e.url).setMediaId(e.id).setMediaMetadata(meta).build())
-            m.prepare(); m.play()
+            m.volume = volume; m.prepare(); m.play()
         }
     }
 
@@ -102,6 +103,13 @@ object Radio {
     }
 
     fun alternar() { controller?.let { if (it.isPlaying) it.pause() else it.play() } }
+
+    /** Volume só do rádio (0..1), guardado no aparelho. */
+    var volume by mutableStateOf(try { PP.sp.getFloat("radioVolume", 1f) } catch (e: Throwable) { 1f }); private set
+    fun mudarVolume(v: Float) {
+        volume = v.coerceIn(0f, 1f); try { PP.sp.edit().putFloat("radioVolume", volume).apply() } catch (e: Throwable) {}
+        controller?.volume = volume
+    }
 
     /** Para a rádio (ex.: ao abrir um vídeo). */
     fun parar() { controller?.let { it.stop(); it.clearMediaItems() }; tocando = null; pausado = false; estado = "" }
@@ -183,147 +191,267 @@ object Radio {
 
 /** Página Rádio: cidade escolhida, rádios por perto e do estado, e a barra "tocando agora". */
 @androidx.annotation.OptIn(UnstableApi::class)
-/** Os três cenários do Rádio: cada um tem o seu ambiente na tela e as rádios que combinam com ele. */
+/** Os três filtros do Rádio: cada um tem o seu ambiente na tela e as rádios que combinam com ele. */
 private enum class Cena(val id: String, val titulo: String, val img: Int) {
-    MUNDO("mundo", "Mundo", R.drawable.radio_mundo),
-    FERIAS("ferias", "Férias · Internacional", R.drawable.radio_ferias),
-    NACIONAL("nacional", "Nacional", R.drawable.radio_nacional)
+    NACIONAL("nacional", "Nacional", R.drawable.radio_nacional),
+    INTERNACIONAL("ferias", "Internacional", R.drawable.radio_ferias),
+    MUNDO("mundo", "Mundo", R.drawable.radio_mundo)
+}
+
+private val VIDRO = Color(0x2EFFFFFF)
+private val VIDRO_BORDA = Color(0x40FFFFFF)
+private val VIDRO_ESCURO = Color(0x99101420)
+
+/** Painel de vidro (glassmorphism): fundo claro translúcido sobre um véu escuro, borda fina e cantos redondos. */
+private fun Modifier.vidro(r: androidx.compose.ui.unit.Dp = 18.dp) = this.clip(RoundedCornerShape(r)).background(VIDRO_ESCURO).background(VIDRO).border(1.dp, VIDRO_BORDA, RoundedCornerShape(r))
+
+/** Botão redondo da barra (ícone + rótulo opcional), com foco para o controle remoto. */
+@Composable
+private fun BotaoBarra(icone: String, rotulo: String?, ativo: Boolean = false, grande: Boolean = false, locked: Boolean, onClick: () -> Unit) {
+    var f by remember { mutableStateOf(false) }
+    Column(
+        Modifier.clip(RoundedCornerShape(16.dp)).background(if (f) Color(0x38FFFFFF) else Color.Transparent)
+            .border(if (f) 2.dp else 0.dp, if (f) Color.White else Color.Transparent, RoundedCornerShape(16.dp))
+            .focusProperties { canFocus = !locked }
+            .onFocusChanged { val n = it.isFocused; if (n && !f) Sfx.tick(); f = n }
+            .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); onClick() }
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        if (grande) Box(Modifier.size(54.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0xFFD8ECFF)), contentAlignment = Alignment.Center) { Icon(icone, Color(0xFF0B1020), 26.dp) }
+        else Icon(icone, if (ativo) Color(0xFFFF8FB8) else Color.White, 26.dp)
+        if (rotulo != null) T(rotulo, 12, Color.White, FontWeight.SemiBold, modifier = Modifier.padding(top = 3.dp))
+    }
+}
+
+/** Ondas de som (equalizador desenhado): mexem só enquanto a rádio toca; parada, fica uma linha calma. */
+@Composable
+private fun OndasDeSom(tocando: Boolean, modifier: Modifier) {
+    val t = if (tocando) androidx.compose.animation.core.rememberInfiniteTransition(label = "ondas").animateFloat(0f, 6.2832f,
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1600, easing = androidx.compose.animation.core.LinearEasing)), label = "t").value else 0f
+    androidx.compose.foundation.Canvas(modifier) {
+        val n = 56; val w = size.width / n; val meio = size.height / 2
+        for (i in 0 until n) {
+            val u = i / (n - 1f)
+            val env = kotlin.math.sin(u * 3.1416f).let { it * it }
+            val a = if (!tocando) .06f else env * (.35f + .65f * kotlin.math.abs(kotlin.math.sin(t * 2 + i * .55f) * kotlin.math.cos(t + i * .23f)))
+            val h = (size.height * .92f * a).coerceAtLeast(2f)
+            val cor = androidx.compose.ui.graphics.lerp(Color(0xFFF2C14E), Color(0xFF5AA8FF), u)
+            drawRoundRect(cor.copy(alpha = .9f), androidx.compose.ui.geometry.Offset(i * w + w * .2f, meio - h / 2), androidx.compose.ui.geometry.Size(w * .6f, h), androidx.compose.ui.geometry.CornerRadius(w * .3f))
+        }
+    }
+}
+
+/** Linha de uma rádio na lista de Estações. */
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun LinhaEstacao(ctx: Context, e: Estacao, locked: Boolean) {
+    var f by remember { mutableStateOf(false) }
+    val ativo = Radio.tocando?.id == e.id
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (f) Color(0x38FFFFFF) else if (ativo) Color(0x1FFFFFFF) else Color.Transparent)
+            .border(if (f) 2.dp else 0.dp, if (f) Color.White else Color.Transparent, RoundedCornerShape(10.dp))
+            .focusProperties { canFocus = !locked }
+            .onFocusChanged { val n = it.isFocused; if (n && !f) Sfx.tick(); f = n }
+            .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); Radio.tocar(ctx, e) }
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        LogoArte(e.nome, e.logo, Modifier.size(30.dp).clip(RoundedCornerShape(7.dp)), pad = 2.dp, tamanhoNome = 7) { ModeloCard(Modelo.RADIO, e.nome, Modifier.fillMaxSize(), aoVivo = false) }
+        Column(Modifier.weight(1f)) {
+            T(e.nome, 13, if (ativo) Color.White else Color(0xE6FFFFFF), if (ativo) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+            val sub = listOf(e.cidade, e.estado).filter { it.isNotBlank() }.joinToString(" · ")
+            if (sub.isNotBlank()) T(sub, 10, Color(0xA6FFFFFF), maxLines = 1)
+        }
+        if (Radio.favorita(e)) T("♥", 11, Color(0xFFFF8FB8), FontWeight.Bold)
+        if (ativo) T("NO AR", 9, Color(0xFFF2C14E), FontWeight.Bold)
+    }
 }
 
 @Composable
 fun RadioPage(st: AppState, locked: Boolean) {
     val ctx = LocalContext.current
-    PP.rev.let { }
     var cena by remember { mutableStateOf(Cena.values().firstOrNull { it.id == (try { PP.sp.getString("radioCena", "") } catch (e: Throwable) { "" }) } ?: Cena.NACIONAL) }
     var perto by remember { mutableStateOf<List<Estacao>?>(null) }
     var doEstado by remember { mutableStateOf<List<Estacao>>(emptyList()) }
     var erro by remember { mutableStateOf("") }
     var opcoes by remember { mutableStateOf<List<Weather.Place>>(emptyList()) }
+    var busca by remember { mutableStateOf("") }
     var buscaMsg by remember { mutableStateOf("") }
-    var nomeBusca by remember { mutableStateOf("") }
-    var nomeMsg by remember { mutableStateOf("") }
     var achadas by remember { mutableStateOf<List<Estacao>?>(null) }
     var pais by remember { mutableStateOf("PT") }
     var doPais by remember { mutableStateOf<List<Estacao>?>(null) }
     var paisMsg by remember { mutableStateOf("") }
     var doMundo by remember { mutableStateOf<List<Estacao>?>(null) }
     var mundoMsg by remember { mutableStateOf("") }
+    var soFavoritas by remember { mutableStateOf(false) }
+    var filtroAberto by remember { mutableStateOf(false) }
+    var avisos by remember { mutableStateOf(try { PP.sp.getBoolean("radioAvisos", true) } catch (e: Throwable) { true }) }
     LaunchedEffect(cena, pais) {
         when (cena) {
-            Cena.FERIAS -> { doPais = null; paisMsg = ""; Radio.buscarPais(pais) { l, m -> doPais = l; paisMsg = m } }
+            Cena.INTERNACIONAL -> { doPais = null; paisMsg = ""; Radio.buscarPais(pais) { l, m -> doPais = l; paisMsg = m } }
             Cena.MUNDO -> if (doMundo == null) Radio.buscarPais("") { l, m -> doMundo = l; mundoMsg = m }
             Cena.NACIONAL -> {}
         }
     }
-    // cidade padrão: a do clima; se não houver, Rio de Janeiro
+    // sino ligado: avisa quando a rádio cai ou volta
+    LaunchedEffect(Radio.estado) { if (avisos && Radio.estado.startsWith("Esta rádio")) st.say(Radio.estado) }
     if (PP.radioEstado.isBlank()) { PP.radioCidade = "Rio de Janeiro, Rio de Janeiro"; PP.radioEstado = "Rio de Janeiro"; PP.radioPos = "-22.9068,-43.1729" }
     val pos = PP.radioPos.split(',').mapNotNull { it.toDoubleOrNull() }
     LaunchedEffect(PP.radioCidade) {
         perto = null; erro = ""
         Radio.buscar(PP.radioCidade, PP.radioEstado, pos.getOrNull(0), pos.getOrNull(1)) { p, e, m -> perto = p; doEstado = e; erro = m }
     }
-    Box(Modifier.fillMaxSize()) {
-        // o ambiente do cenário escolhido, atrás de tudo (fixo; só as rádios rolam por cima)
+    Radio.carregarFavoritas()
+    // a lista de Estações: favoritas, resultado da busca ou as rádios do filtro
+    val lista: List<Estacao>? = when {
+        soFavoritas -> Radio.favoritas
+        achadas != null -> achadas
+        cena == Cena.NACIONAL -> perto?.let { (it + doEstado).distinctBy { e -> e.id } }
+        cena == Cena.INTERNACIONAL -> doPais
+        else -> doMundo
+    }
+    val msgLista = when {
+        soFavoritas && Radio.favoritas.isEmpty() -> "Nenhuma favorita ainda. Toque no coração com uma rádio tocando."
+        lista == null -> "Buscando rádios no ar…"
+        lista.isEmpty() -> (if (achadas != null) buscaMsg else if (cena == Cena.NACIONAL) erro else if (cena == Cena.INTERNACIONAL) paisMsg else mundoMsg).ifBlank { "Nenhuma rádio no ar agora." }
+        else -> ""
+    }
+    fun pular(d: Int) {
+        val l = lista ?: return; if (l.isEmpty()) return
+        val i = l.indexOfFirst { it.id == Radio.tocando?.id }
+        Radio.tocar(ctx, l[((if (i < 0) 0 else i + d) % l.size + l.size) % l.size])
+    }
+    val local = when (cena) {
+        Cena.NACIONAL -> PP.radioCidade.substringBefore(',') + ", " + uf(PP.radioEstado) + " - Brasil"
+        Cena.INTERNACIONAL -> Radio.PAISES.firstOrNull { it.first == pais }?.second ?: "Internacional"
+        Cena.MUNDO -> "Mais ouvidas do mundo"
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // celular em pé: tudo empilhado (no ar em cima, Estações no meio, barra embaixo)
+        val estreito = maxWidth < 760.dp
+        // o ambiente do filtro escolhido, atrás de tudo
         androidx.compose.animation.Crossfade(cena, animationSpec = androidx.compose.animation.core.tween(500), label = "cena") { c ->
             androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(c.img), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         }
-        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.horizontalGradient(0f to C.bg.copy(alpha = .86f), .5f to C.bg.copy(alpha = .45f), 1f to C.bg.copy(alpha = .05f))))
-        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, .6f to Color.Transparent, 1f to C.bg.copy(alpha = .75f))))
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 28.dp, end = 28.dp, top = 40.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        T("Rádio", 28, C.fg, FontWeight.ExtraBold)
-        // os três cenários
-        Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Cena.values().forEach { c -> Chip(c.titulo, cena == c, locked) { cena = c; try { PP.sp.edit().putString("radioCena", c.id).apply() } catch (e: Throwable) {} } }
-        }
-        Radio.tocando?.let { e ->
-            Row(Modifier.clip(RoundedCornerShape(12.dp)).background(C.panel.copy(alpha = .9f)).border(1.dp, C.a1, RoundedCornerShape(12.dp)).padding(8.dp).focusGroup(),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                LogoArte(e.nome, e.logo, Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)), pad = 4.dp, tamanhoNome = 9) { ModeloCard(Modelo.RADIO, e.nome, Modifier.fillMaxSize(), aoVivo = false) }
-                Column(Modifier.widthIn(max = 260.dp)) {
-                    T("TOCANDO AGORA", 9, C.a1, FontWeight.Bold)
-                    T(e.nome, 13, C.fg, FontWeight.Bold, maxLines = 1)
-                    T(Radio.estado.ifBlank { if (Radio.pausado) "Pausada" else "No ar · continua tocando fora do app" }, 10, C.muted, maxLines = 1)
-                }
-                Btn(if (Radio.pausado) "▶ Tocar" else "⏸ Pausar", locked = locked, primary = true) { Radio.alternar() }
-                Btn(if (Radio.favorita(e)) "♥ Favorita" else "♡ Favoritar", locked = locked) { st.say(if (Radio.alternarFavorita(e)) "♥ ${e.nome} nas rádios favoritas" else "${e.nome} saiu das favoritas") }
-                Btn("■ Parar", locked = locked) { Radio.parar() }
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color(0x33000000), .7f to Color.Transparent, 1f to Color(0x80000000))))
+
+        // ---- Estações (esquerda) ----
+        Column((if (estreito) Modifier.padding(start = 12.dp, end = 12.dp, top = 150.dp, bottom = 104.dp).fillMaxWidth()
+                else Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 28.dp, bottom = 110.dp).width(300.dp)).fillMaxHeight().vidro().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            T(if (soFavoritas) "Favoritas" else "Estações", 22, Color.White, FontWeight.Bold)
+            FieldRow(st, "Buscar", busca, locked, hint = if (cena == Cena.NACIONAL) "Buscar cidade ou estado..." else "Buscar rádio pelo nome...") { q ->
+                busca = q; opcoes = emptyList(); achadas = null; soFavoritas = false
+                if (q.isBlank()) { buscaMsg = ""; return@FieldRow }
+                buscaMsg = "Procurando…"
+                if (cena == Cena.NACIONAL) Weather.search(q) { l, m -> opcoes = l.filter { it.country.contains("Brasil", true) || it.country.contains("Brazil", true) }.ifEmpty { l }; buscaMsg = if (l.isEmpty()) m.ifBlank { "Não achei essa cidade." } else "" }
+                else Radio.buscarNome(q) { l, m -> achadas = l; buscaMsg = m }
+            }
+            if (buscaMsg.isNotBlank() && achadas == null) T(buscaMsg, 11, Color(0xBFFFFFFF))
+            if (opcoes.isNotEmpty()) Column(Modifier.focusGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                opcoes.take(4).forEach { p -> Btn(p.label, locked = locked) { PP.radioCidade = p.name + ", " + p.region; PP.radioEstado = p.region; PP.radioPos = "${p.lat},${p.lon}"; opcoes = emptyList(); busca = ""; st.say("Rádios de ${p.name}") } }
+            }
+            if (achadas != null) Btn("✕ Limpar busca", locked = locked) { achadas = null; busca = ""; buscaMsg = "" }
+            if (cena == Cena.INTERNACIONAL && !soFavoritas && achadas == null) Row(Modifier.horizontalScroll(rememberScrollState()).focusGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Radio.PAISES.filter { it.first.isNotEmpty() }.forEach { (cc, nome) -> Chip(nome, pais == cc, locked) { pais = cc } }
+            }
+            if (msgLista.isNotBlank()) T(msgLista, 12, Color(0xBFFFFFFF), lineHeight = 17)
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f).focusGroup(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                items((lista ?: emptyList()).size, key = { i -> (lista ?: emptyList())[i].id }) { i -> LinhaEstacao(ctx, (lista ?: emptyList())[i], locked) }
             }
         }
-        // favoritas e busca: blocos pequenos
-        Radio.carregarFavoritas()
-        if (Radio.favoritas.isNotEmpty()) {
-            T("♥ FAVORITAS (${Radio.favoritas.size})", 10, C.a1, FontWeight.Bold)
-            GradeRadios(ctx, Radio.favoritas, locked, mini = true)
-        }
-        Box(Modifier.widthIn(max = 560.dp)) {
-            FieldRow(st, "Buscar rádio", nomeBusca, locked, hint = "Nome da rádio (ex.: Jovem Pan, CBN, BBC)") { q ->
-                nomeBusca = q; achadas = null
-                if (q.isNotBlank()) { nomeMsg = "Procurando…"; Radio.buscarNome(q) { l, m -> achadas = l; nomeMsg = m } } else nomeMsg = ""
-            }
-        }
-        if (nomeMsg.isNotBlank()) T(nomeMsg, 11, C.muted)
-        achadas?.takeIf { it.isNotEmpty() }?.let { l ->
+
+        // ---- no ar (centro) ----
+        Column((if (estreito) Modifier.align(Alignment.TopCenter).padding(start = 12.dp, end = 12.dp, top = 12.dp).fillMaxWidth()
+                else Modifier.align(Alignment.Center).padding(start = 200.dp, bottom = 40.dp).width(440.dp)).vidro().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                T("RESULTADO PARA \"${nomeBusca.uppercase()}\" (${l.size})", 10, C.muted, FontWeight.Bold)
-                Btn("Limpar busca", locked = locked) { achadas = null; nomeBusca = ""; nomeMsg = "" }
+                Box(Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFFD8ECFF)).padding(horizontal = 9.dp, vertical = 4.dp)) {
+                    T(cena.titulo.uppercase() + " • " + if (Radio.tocando != null && !Radio.pausado) "AO VIVO" else "PARADA", 11, Color(0xFF0B1020), FontWeight.Bold)
+                }
+                Icon("pin", Color.White, 16.dp)
+                T(local, 13, Color.White, FontWeight.SemiBold, maxLines = 1)
             }
-            GradeRadios(ctx, l, locked, mini = true)
+            Radio.tocando?.let { e -> T(e.nome + (Radio.estado.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""), 14, Color.White, FontWeight.Bold, maxLines = 1) }
+                ?: T("Escolha uma rádio na lista de Estações", 13, Color(0xBFFFFFFF))
+            Radio.tocando?.let { e ->
+                Btn(if (Radio.favorita(e)) "♥ Nas favoritas" else "♡ Favoritar esta rádio", on = Radio.favorita(e), locked = locked) {
+                    st.say(if (Radio.alternarFavorita(e)) "♥ ${e.nome} nas favoritas" else "${e.nome} saiu das favoritas")
+                }
+            }
+            OndasDeSom(Radio.tocando != null && !Radio.pausado && Radio.estado.isBlank(), Modifier.fillMaxWidth().height(48.dp))
         }
-        when (cena) {
-            Cena.NACIONAL -> {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { T("Cidade: " + PP.radioCidade, 13, C.fg, FontWeight.SemiBold) }
-                Box(Modifier.widthIn(max = 560.dp)) {
-                    FieldRow(st, "Trocar cidade", "", locked, hint = "Digite a cidade (ex.: São Paulo, Macaé)") { q ->
-                        if (q.isNotBlank()) { buscaMsg = "Procurando…"; Weather.search(q) { l, m -> opcoes = l.filter { it.country.contains("Brasil", true) || it.country.contains("Brazil", true) }.ifEmpty { l }; buscaMsg = if (l.isEmpty()) m.ifBlank { "Não achei essa cidade." } else "" } }
-                    }
+
+        // ---- volume e sino (canto de cima, à direita) ----
+        if (!estreito) Row(Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = 24.dp).focusGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.vidro(14.dp).padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                BotaoBarra("volume", null, locked = locked) { Radio.mudarVolume(Radio.volume - .1f) }
+                Box(Modifier.width(120.dp).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x40FFFFFF))) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(Radio.volume).clip(RoundedCornerShape(3.dp)).background(Color.White))
                 }
-                if (buscaMsg.isNotBlank()) T(buscaMsg, 11, C.muted)
-                if (opcoes.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.focusGroup()) {
-                    opcoes.take(5).forEach { p ->
-                        Btn(p.label, locked = locked) { PP.radioCidade = p.name + ", " + p.region; PP.radioEstado = p.region; PP.radioPos = "${p.lat},${p.lon}"; opcoes = emptyList(); st.say("Rádios de ${p.name}") }
-                    }
-                }
-                val l = perto
-                when {
-                    l == null -> T("Buscando rádios no ar…", 12, C.muted)
-                    erro.isNotBlank() && l.isEmpty() && doEstado.isEmpty() -> T(erro, 12, C.bad)
-                    else -> {
-                        T("PERTO DE ${PP.radioCidade.substringBefore(',').uppercase()} (${l.size})", 10, C.muted, FontWeight.Bold)
-                        if (l.isEmpty()) T("Nenhuma rádio desta cidade informa a localização. Veja as do estado abaixo.", 11, C.dim)
-                        else GradeRadios(ctx, l, locked)
-                        if (doEstado.isNotEmpty()) {
-                            T("MAIS OUVIDAS EM ${PP.radioEstado.uppercase()} (${doEstado.size})", 10, C.muted, FontWeight.Bold)
-                            GradeRadios(ctx, doEstado, locked)
-                        }
-                    }
-                }
+                BotaoBarra("volume", null, locked = locked) { Radio.mudarVolume(Radio.volume + .1f) }
             }
-            Cena.FERIAS -> {
-                T("RÁDIOS INTERNACIONAIS", 10, C.a1, FontWeight.Bold)
-                Row(Modifier.horizontalScroll(rememberScrollState()).focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Radio.PAISES.filter { it.first.isNotEmpty() }.forEach { (cc, nome) -> Chip(nome, pais == cc, locked) { pais = cc } }
-                }
-                val lp = doPais
-                when {
-                    lp == null -> T("Buscando rádios no ar…", 12, C.muted)
-                    lp.isEmpty() -> T(paisMsg, 12, if (paisMsg.startsWith("Não consegui")) C.bad else C.dim)
-                    else -> GradeRadios(ctx, lp, locked)
-                }
-            }
-            Cena.MUNDO -> {
-                T("AS MAIS OUVIDAS DO MUNDO", 10, C.a1, FontWeight.Bold)
-                val lm = doMundo
-                when {
-                    lm == null -> T("Buscando rádios no ar…", 12, C.muted)
-                    lm.isEmpty() -> T(mundoMsg, 12, if (mundoMsg.startsWith("Não consegui")) C.bad else C.dim)
-                    else -> GradeRadios(ctx, lm, locked)
+            Box(Modifier.vidro(14.dp)) {
+                BotaoBarra("bell", null, ativo = !avisos, locked = locked) {
+                    avisos = !avisos; try { PP.sp.edit().putBoolean("radioAvisos", avisos).apply() } catch (e: Throwable) {}
+                    st.say(if (avisos) "Avisos da rádio ligados" else "Avisos da rádio desligados")
                 }
             }
         }
-        T("Fonte: Radio Browser (radio-browser.info), banco aberto de rádios com transmissão pública na internet. A rádio continua tocando quando você sai do app.", 9, C.dim)
-    }
+
+        // ---- barra de controles (embaixo, no centro) + menu do filtro ----
+        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp), horizontalAlignment = Alignment.End) {
+            if (filtroAberto) Column(Modifier.padding(end = 10.dp, bottom = 8.dp).width(190.dp).vidro(14.dp).padding(6.dp).focusGroup(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Cena.values().forEach { c ->
+                    BotaoFiltro(c.titulo, cena == c, locked) {
+                        cena = c; filtroAberto = false; soFavoritas = false; achadas = null; busca = ""
+                        try { PP.sp.edit().putString("radioCena", c.id).apply() } catch (e: Throwable) {}
+                    }
+                }
+            }
+            Row((if (estreito) Modifier.padding(horizontal = 12.dp).fillMaxWidth() else Modifier.width(620.dp)).vidro(20.dp).padding(horizontal = 16.dp, vertical = 6.dp).focusGroup(),
+                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                BotaoBarra("heart", "Favoritos", ativo = soFavoritas, locked = locked) {
+                    soFavoritas = !soFavoritas; achadas = null
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BotaoBarra("prev", null, locked = locked) { pular(-1) }
+                    BotaoBarra(if (Radio.tocando != null && !Radio.pausado) "pause" else "play", null, grande = true, locked = locked) {
+                        if (Radio.tocando == null) pular(0) else Radio.alternar()
+                    }
+                    BotaoBarra("next", null, locked = locked) { pular(1) }
+                }
+                BotaoBarra("filtro", "Filtro", ativo = false, locked = locked) { filtroAberto = !filtroAberto }
+            }
+        }
+        if (!estreito) T("Fonte: Radio Browser (radio-browser.info), rádios com transmissão pública. Continua tocando fora do app.", 9, Color(0x99FFFFFF),
+            modifier = Modifier.align(Alignment.BottomStart).padding(start = 26.dp, bottom = 8.dp))
     }
 }
+
+/** Opção do menu do filtro (Nacional, Internacional, Mundo). */
+@Composable
+private fun BotaoFiltro(nome: String, on: Boolean, locked: Boolean, onClick: () -> Unit) {
+    var f by remember { mutableStateOf(false) }
+    Box(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (on) Color(0xD9F2F2F2) else if (f) Color(0x38FFFFFF) else Color.Transparent)
+            .border(if (f) 2.dp else 0.dp, if (f) Color.White else Color.Transparent, RoundedCornerShape(10.dp))
+            .focusProperties { canFocus = !locked }
+            .onFocusChanged { val n = it.isFocused; if (n && !f) Sfx.tick(); f = n }
+            .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); onClick() }
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+    ) { T(nome, 15, if (on) Color(0xFF0B1020) else Color.White, FontWeight.Medium) }
+}
+
+/** Sigla do estado (Rio de Janeiro → RJ) para o selo de local. */
+private fun uf(estado: String): String = mapOf(
+    "acre" to "AC", "alagoas" to "AL", "amapá" to "AP", "amazonas" to "AM", "bahia" to "BA", "ceará" to "CE", "distrito federal" to "DF",
+    "espírito santo" to "ES", "goiás" to "GO", "maranhão" to "MA", "mato grosso" to "MT", "mato grosso do sul" to "MS", "minas gerais" to "MG",
+    "pará" to "PA", "paraíba" to "PB", "paraná" to "PR", "pernambuco" to "PE", "piauí" to "PI", "rio de janeiro" to "RJ",
+    "rio grande do norte" to "RN", "rio grande do sul" to "RS", "rondônia" to "RO", "roraima" to "RR", "santa catarina" to "SC",
+    "são paulo" to "SP", "sergipe" to "SE", "tocantins" to "TO"
+)[estado.trim().lowercase()] ?: estado
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
