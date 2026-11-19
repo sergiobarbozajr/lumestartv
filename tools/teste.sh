@@ -124,15 +124,16 @@ abre --es pagina radio
 sleep 6; shot "radio"
 # Rádio: abas, tela de reprodução e o layout do celular em pé (toque)
 abre --es pagina radio --es radio INTERNACIONAL
-sleep 12; shot "radio_internacional"
+sleep 20; shot "radio_internacional"
 abre --es pagina radio --es radio MUNDO
 sleep 8; shot "radio_mundo_1"; sleep 2; shot "radio_mundo_2"
 abre --es pagina radio --es radio reproducao
 sleep 6; shot "radio_reproducao"
-adb shell wm size 1080x2280; adb shell wm density 420
+# celular comum (360 dp de largura): o emulador limita a 640x1280, então a densidade acompanha
+adb shell wm size 640x1280; adb shell wm density 284
 adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity --ez sem_abertura true --es modo celular --es pagina radio > /dev/null
 sleep 10; shot "radio_celular"
-adb shell input swipe 540 1900 540 1300 300; sleep 1.5; shot "radio_celular_rolagem"
+adb shell input swipe 320 1050 320 650 300; sleep 1.5; shot "radio_celular_rolagem"
 adb shell wm size reset; adb shell wm density reset; sleep 2
 abre --es pagina modelos
 sleep 4; shot "modelos_galeria"

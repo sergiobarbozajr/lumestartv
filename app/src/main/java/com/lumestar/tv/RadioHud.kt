@@ -13,6 +13,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -528,7 +529,8 @@ fun RadioPage(st: AppState, locked: Boolean) {
         val m = if (Mapas.temMapa(cc)) Mapas.pais(ctx, cc) else null
         val sem = "Região não informada"
         val g: (Estacao) -> String = if (m != null) { e ->
-            (Mapas.porNome(m, e.uf, if (e.estado == e.paisNome) "" else e.estado) ?: Mapas.porPonto(m, e.lat, e.lon))?.let { r -> if (r.grupo.isNotBlank() && cc in setOf("GB", "FR", "IT", "ES")) r.grupo else r.nome } ?: sem
+            // só pelo código oficial/nome (rápido); a posição fica para o mapa da rádio escolhida
+            (Mapas.porNome(m, e.uf, if (e.estado == e.paisNome) "" else e.estado) ?: Mapas.grupo(m, e.estado).firstOrNull())?.let { r -> if (r.grupo.isNotBlank() && cc in setOf("GB", "FR", "IT", "ES")) r.grupo else r.nome } ?: sem
         } else { e -> e.estado.takeIf { it.isNotBlank() && it != e.paisNome } ?: sem }
         val cache = HashMap<String, String>(); val gc: (Estacao) -> String = { e -> cache.getOrPut(e.id) { g(e) } }
         return comGrupos(Radio.ordenarPor(l, gc, sem), gc)
@@ -572,7 +574,9 @@ fun RadioPage(st: AppState, locked: Boolean) {
         }
         val pad = if (pequeno) 10.dp else 28.dp
         val alto = if (pequeno) 44.dp else 46.dp
-        Column(Modifier.fillMaxSize().padding(horizontal = pad, vertical = if (pequeno) 8.dp else 18.dp), verticalArrangement = Arrangement.spacedBy(if (pequeno) 8.dp else 14.dp)) {
+        // celular em pé: a página inteira rola quando a tela é baixa, e a lista nunca fica menor que 300 dp
+        val listaAlt = maxOf(300.dp, maxHeight - mapaAlt - 300.dp)
+        Column(Modifier.fillMaxSize().then(if (retrato) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(horizontal = pad, vertical = if (pequeno) 8.dp else 18.dp), verticalArrangement = Arrangement.spacedBy(if (pequeno) 8.dp else 14.dp)) {
             // ---- topo: abas + busca por região (menor) + busca por estação ----
             val abas: @Composable (Modifier) -> Unit = { m ->
                 Column(m) {
@@ -658,7 +662,7 @@ fun RadioPage(st: AppState, locked: Boolean) {
                             if (achadas != null) Box(Modifier.padding(start = 6.dp)) { Btn("✕", locked = locked) { limparBusca() } }
                         }
                         val vazio = when {
-                            itens == null || (achadas == null && buscaTipo.isNotBlank()) -> msg.ifBlank { "Buscando rádios no ar…" }
+                            itens == null || (achadas == null && buscaTipo.isNotBlank()) -> msg.ifBlank { if (aba == Aba.INTERNACIONAL) "Carregando todas as rádios no ar do país (pode levar alguns segundos)…" else "Buscando rádios no ar…" }
                             itens.isEmpty() && aba == Aba.FAVORITOS && achadas == null -> "Nenhuma favorita ainda. Use a estrela ao lado da rádio (resultado de busca ou Favoritos) ou \"Favoritar\" na tela de reprodução."
                             itens.isEmpty() -> msg.ifBlank { "Nenhuma rádio no ar agora." }
                             else -> ""
@@ -679,7 +683,7 @@ fun RadioPage(st: AppState, locked: Boolean) {
             }
             if (retrato) {
                 mapa(Modifier.fillMaxWidth().height(mapaAlt))
-                listaUi(Modifier.fillMaxWidth().weight(1f))
+                listaUi(Modifier.fillMaxWidth().height(listaAlt))
             } else Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(if (pequeno) 10.dp else 22.dp)) {
                 mapa(Modifier.weight(.7f).fillMaxHeight()); listaUi(Modifier.weight(.3f).fillMaxHeight())
             }
@@ -691,7 +695,9 @@ fun RadioPage(st: AppState, locked: Boolean) {
                     tema = TEMAS[(TEMAS.indexOf(tema) + 1) % TEMAS.size]; try { PP.sp.edit().putString("radioTema", tema.first).apply() } catch (e: Throwable) {}
                     st.say("Temática: ${tema.second}")
                 }) {
-                    TextoCabe("Temática: ${tema.second}", txt + 2, Color(0xFF7FC4FF), minimo = 7, modifier = Modifier.weight(1f, fill = false))
+                    if (retrato) Column(Modifier.weight(1f, fill = false)) {
+                        TextoCabe("Temática", txt - 2, Color(0xFF7FC4FF), minimo = 7); TextoCabe(tema.second, txt + 1, Color(0xFF7FC4FF), FontWeight.SemiBold, minimo = 7)
+                    } else TextoCabe("Temática: ${tema.second}", txt + 2, Color(0xFF7FC4FF), minimo = 7, modifier = Modifier.weight(1f, fill = false))
                     IconeTema(tema.first, Modifier.padding(start = 8.dp).size(if (pequeno) 24.dp else 32.dp))
                 }
             }
