@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -164,6 +165,12 @@ object Radio {
             porEstado -> l.sortedWith(compareBy<Estacao> { if (it.estado.isBlank() || it.estado == it.paisNome) "zzz" else chave(it.estado) }.then(c))
             else -> l.sortedWith(c)
         }
+    }
+
+    /** Ordem padrão dentro de grupos dados (ex.: estado já conferido no mapa); grupos em ordem alfabética, "sem região" por último. */
+    fun ordenarPor(l: List<Estacao>, grupo: (Estacao) -> String, ultimo: String): List<Estacao> {
+        val c = compareBy<Estacao>({ if (frequencia(it.nome) == null) 1 else 0 }, { frequencia(it.nome) ?: 0.0 }, { chave(it.nome) })
+        return l.sortedWith(compareBy<Estacao>({ if (grupo(it) == ultimo) 1 else 0 }, { chave(grupo(it)) }).then(c))
     }
 
     // ---------- listas por região (todas as rádios no ar) ----------
@@ -496,23 +503,32 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, aoVoltar: () -> Uni
         androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(tema), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color(0x33000000), .7f to Color.Transparent, 1f to Color(0x80000000))))
 
-        // ---- Estações (esquerda) ----
-        Column((if (estreito) Modifier.padding(start = 12.dp, end = 12.dp, top = 250.dp, bottom = 104.dp).fillMaxWidth()
-                else Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 28.dp, bottom = 110.dp).width(300.dp)).fillMaxHeight().vidro().padding(14.dp),
+        // ---- Estações ----
+        val painel: @Composable (Modifier) -> Unit = { m -> Column(m.vidro().padding(if (estreito) 10.dp else 14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             T(if (soFavoritas) "Favoritas" else if (regiaoTitulo.isNotBlank() && achadas != null) "Estações · $regiaoTitulo" else "Estações", 20, Color.White, FontWeight.Bold, maxLines = 1)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.weight(1f)) {
-                    FieldRow(st, "Buscar", busca, locked, hint = "Buscar rádio ou região...") { q ->
+                val reqBusca = remember { androidx.compose.ui.focus.FocusRequester() }
+                fun fazer(q: String) {
                         busca = q; opcoes = emptyList(); achadas = null; soFavoritas = false; regiaoTitulo = ""
-                        if (q.isBlank()) { buscaMsg = ""; return@FieldRow }
+                        if (q.isBlank()) { buscaMsg = ""; return }
                         buscaMsg = "Procurando…"
                         // primeiro como região (país, estado, cidade); se não for, pelo nome da rádio dentro do filtro
                         Radio.resolverRegiao(q) { rg ->
                             if (rg != null) { regiaoTitulo = rg.titulo; buscaMsg = "Carregando rádios de ${rg.titulo}…"; Radio.listaRegiao(rg) { l, m -> achadas = l; buscaMsg = m } }
                             else Radio.buscarEstacao(q, when (cena) { Cena.NACIONAL -> "BR"; Cena.INTERNACIONAL -> pais; Cena.MUNDO -> "" }) { l, m -> achadas = l; buscaMsg = m }
                         }
-                    }
+                }
+                var fb by remember { mutableStateOf(false) }
+                Row(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x33FFFFFF))
+                    .border(if (fb) 2.dp else 1.dp, if (fb) Color.White else VIDRO_BORDA, RoundedCornerShape(12.dp))
+                    .then(Modifier.focusRequester(reqBusca))
+                    .focusProperties { canFocus = !locked }
+                    .onFocusChanged { val n = it.isFocused; if (n && !fb) Sfx.tick(); fb = n }
+                    .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); st.kb = KbTarget("Buscar", "", hint = "Nome da rádio, cidade, estado ou país", search = true, ret = reqBusca) { q -> fazer(q) } }
+                    .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon("search", Color.White, 18.dp)
+                    TextoCabe(busca.ifBlank { "Buscar rádio ou região..." }, 14, if (busca.isBlank()) Color(0xBFFFFFFF) else Color.White, modifier = Modifier.padding(start = 8.dp))
                 }
                 Box(Modifier.vidro(12.dp)) { BotaoBarra("filtro", null, ativo = escopoAberto, locked = locked) { escopoAberto = !escopoAberto } }
             }
@@ -537,18 +553,17 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, aoVoltar: () -> Uni
             androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f).focusGroup(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 items((lista ?: emptyList()).size, key = { i -> (lista ?: emptyList())[i].id }) { i -> LinhaEstacao(ctx, (lista ?: emptyList())[i], locked) }
             }
-        }
+        } }
 
-        // ---- no ar (centro) ----
-        Column((if (estreito) Modifier.align(Alignment.TopCenter).padding(start = 12.dp, end = 12.dp, top = 64.dp).fillMaxWidth()
-                else Modifier.align(Alignment.Center).padding(start = 200.dp, bottom = 40.dp).width(440.dp)).vidro().padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // ---- no ar ----
+        val noAr: @Composable (Modifier) -> Unit = { m -> Column(m.vidro().padding(horizontal = 16.dp, vertical = if (estreito) 8.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (estreito) 6.dp else 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFFD8ECFF)).padding(horizontal = 9.dp, vertical = 4.dp)) {
                     T(cena.titulo.uppercase() + " • " + if (Radio.tocando != null && !Radio.pausado) "AO VIVO" else "PARADA", 11, Color(0xFF0B1020), FontWeight.Bold)
                 }
                 Icon("pin", Color.White, 16.dp)
-                T(local, 13, Color.White, FontWeight.SemiBold, maxLines = 1)
+                TextoCabe(local, 13, Color.White, FontWeight.SemiBold)
             }
             Radio.tocando?.let { e -> T(e.nome + (Radio.estado.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""), 14, Color.White, FontWeight.Bold, maxLines = 1) }
                 ?: T("Escolha uma rádio na lista de Estações", 13, Color(0xBFFFFFFF))
@@ -557,11 +572,11 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, aoVoltar: () -> Uni
                     st.say(if (Radio.alternarFavorita(e)) "♥ ${e.nome} nas favoritas" else "${e.nome} saiu das favoritas")
                 }
             }
-            OndasDeSom(Radio.tocando != null && !Radio.pausado && Radio.estado.isBlank(), Modifier.fillMaxWidth().height(48.dp))
-        }
+            OndasDeSom(Radio.tocando != null && !Radio.pausado && Radio.estado.isBlank(), Modifier.fillMaxWidth().height(if (estreito) 30.dp else 48.dp))
+        } }
 
-        // ---- volume e sino (canto de cima, à direita) ----
-        Row(Modifier.align(Alignment.TopEnd).padding(top = if (estreito) 6.dp else 22.dp, end = if (estreito) 8.dp else 24.dp).focusGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        // ---- voltar, volume e sino ----
+        val topo: @Composable (Modifier) -> Unit = { m -> Row(m.focusGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.vidro(14.dp)) { BotaoBarra("prev", if (estreito) null else "Voltar", locked = locked) { aoVoltar() } }
             if (!estreito) {
             Row(Modifier.vidro(14.dp).padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -576,10 +591,10 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, aoVoltar: () -> Uni
                 }
             }
             }
-        }
+        } }
 
-        // ---- barra de controles (embaixo, no centro) + menu do filtro ----
-        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp), horizontalAlignment = Alignment.End) {
+        // ---- barra de controles + menu do filtro ----
+        val barra: @Composable (Modifier) -> Unit = { m -> Column(m, horizontalAlignment = Alignment.End) {
             if (filtroAberto) Column(Modifier.padding(end = 10.dp, bottom = 8.dp).width(190.dp).vidro(14.dp).padding(6.dp).focusGroup(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Cena.values().forEach { c ->
                     BotaoFiltro(c.titulo, cena == c, locked) {
@@ -588,9 +603,9 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, aoVoltar: () -> Uni
                     }
                 }
             }
-            Row((if (estreito) Modifier.padding(horizontal = 12.dp).fillMaxWidth() else Modifier.width(620.dp)).vidro(20.dp).padding(horizontal = 16.dp, vertical = 6.dp).focusGroup(),
+            Row((if (estreito) Modifier.fillMaxWidth() else Modifier.width(620.dp)).vidro(20.dp).padding(horizontal = if (estreito) 6.dp else 16.dp, vertical = 6.dp).focusGroup(),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                BotaoBarra("heart", "Favoritos", ativo = soFavoritas, locked = locked) {
+                BotaoBarra("heart", if (estreito) null else "Favoritos", ativo = soFavoritas, locked = locked) {
                     soFavoritas = !soFavoritas; achadas = null
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -600,8 +615,20 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, aoVoltar: () -> Uni
                     }
                     BotaoBarra("next", null, locked = locked) { pular(1) }
                 }
-                BotaoBarra("filtro", "Filtro", ativo = false, locked = locked) { filtroAberto = !filtroAberto }
+                BotaoBarra("filtro", if (estreito) null else "Filtro", ativo = false, locked = locked) { filtroAberto = !filtroAberto }
             }
+        } }
+
+        if (estreito) Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            topo(Modifier.align(Alignment.End))
+            noAr(Modifier.fillMaxWidth())
+            painel(Modifier.fillMaxWidth().weight(1f))
+            barra(Modifier.fillMaxWidth())
+        } else {
+            painel(Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 28.dp, bottom = 110.dp).width(300.dp).fillMaxHeight())
+            noAr(Modifier.align(Alignment.Center).padding(start = 200.dp, bottom = 40.dp).width(440.dp))
+            topo(Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = 24.dp))
+            barra(Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp))
         }
         if (!estreito) T("Fonte: Radio Browser (radio-browser.info), rádios com transmissão pública. Continua tocando fora do app.", 9, Color(0x99FFFFFF),
             modifier = Modifier.align(Alignment.BottomStart).padding(start = 26.dp, bottom = 8.dp))

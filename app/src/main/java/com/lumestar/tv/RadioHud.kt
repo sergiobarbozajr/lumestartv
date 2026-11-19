@@ -523,15 +523,25 @@ fun RadioPage(st: AppState, locked: Boolean) {
     // ---- a lista (playlist) da tela ----
     // (guardada: só é refeita quando os dados mudam, não a cada movimento do foco — listas de milhares de rádios)
     val favs = Radio.favoritas
-    val itens: List<ItemRadio>? = remember(achadas, regiao, aba, daCidade, doEstado, doPais, doMundo, favs, PP.radioCidade) { when {
-        achadas != null -> comGrupos(achadas!!, if (regiao?.tipo == "pais") { e: Estacao -> e.estado.takeIf { it.isNotBlank() && it != e.paisNome } ?: "Sem estado informado" } else null)
+    // grupos de um país inteiro: o estado conferido no mapa (código oficial ou posição), não o texto livre da rádio
+    fun porRegiao(l: List<Estacao>, cc: String): List<ItemRadio> {
+        val m = if (Mapas.temMapa(cc)) Mapas.pais(ctx, cc) else null
+        val sem = "Região não informada"
+        val g: (Estacao) -> String = if (m != null) { e ->
+            (Mapas.porNome(m, e.uf, if (e.estado == e.paisNome) "" else e.estado) ?: Mapas.porPonto(m, e.lat, e.lon))?.let { r -> if (r.grupo.isNotBlank() && cc in setOf("GB", "FR", "IT", "ES")) r.grupo else r.nome } ?: sem
+        } else { e -> e.estado.takeIf { it.isNotBlank() && it != e.paisNome } ?: sem }
+        val cache = HashMap<String, String>(); val gc: (Estacao) -> String = { e -> cache.getOrPut(e.id) { g(e) } }
+        return comGrupos(Radio.ordenarPor(l, gc, sem), gc)
+    }
+    val itens: List<ItemRadio>? = remember(achadas, regiao, aba, pais, daCidade, doEstado, doPais, doMundo, favs, PP.radioCidade, Mapas.rev) { when {
+        achadas != null -> if (regiao?.tipo == "pais") porRegiao(achadas!!, regiao!!.cc) else comGrupos(achadas!!, null)
         aba == Aba.NACIONAL -> daCidade?.let { c ->
             val cid = PP.radioCidade.substringBefore(','); val ids = c.map { it.id }.toHashSet()
             val resto = doEstado.filter { it.id !in ids }
             (if (c.isNotEmpty()) listOf(ItemRadio(null, cid)) + c.map { ItemRadio(it) } else emptyList()) +
                 (if (resto.isNotEmpty()) listOf(ItemRadio(null, "Todo o estado · " + PP.radioEstado)) + resto.map { ItemRadio(it) } else emptyList())
         }
-        aba == Aba.INTERNACIONAL -> doPais?.let { l -> comGrupos(l) { e -> e.estado.takeIf { it.isNotBlank() && it != e.paisNome } ?: "Sem estado informado" } }
+        aba == Aba.INTERNACIONAL -> doPais?.let { l -> porRegiao(l, pais) }
         aba == Aba.MUNDO -> doMundo?.let { l -> comGrupos(l) { e -> e.paisNome.ifBlank { e.pais } } }
         else -> Radio.ordenar(favs).map { ItemRadio(it) }
     } }
@@ -638,7 +648,7 @@ fun RadioPage(st: AppState, locked: Boolean) {
                             regiao != null -> regiao!!.titulo
                             buscaTipo == "estacao" -> "Estação: $buscaTxt"
                             aba == Aba.FAVORITOS -> "Favoritas"
-                            aba == Aba.NACIONAL -> PP.radioCidade.substringBefore(',') + " e " + PP.radioEstado
+                            aba == Aba.NACIONAL -> PP.radioCidade.substringBefore(',').let { c -> if (c.equals(PP.radioEstado, true)) "$c (cidade e estado)" else "$c e ${PP.radioEstado}" }
                             aba == Aba.INTERNACIONAL -> Radio.PAISES.firstOrNull { it.first == pais }?.second ?: pais
                             else -> "Mundo"
                         }
@@ -667,7 +677,7 @@ fun RadioPage(st: AppState, locked: Boolean) {
                 }
             }
             if (retrato) {
-                mapa(Modifier.fillMaxWidth().aspectRatio(1.5f))
+                mapa(Modifier.fillMaxWidth().height(minOf(maxWidth / 1.5f, maxHeight * .28f)))
                 listaUi(Modifier.fillMaxWidth().weight(1f))
             } else Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(if (pequeno) 10.dp else 22.dp)) {
                 mapa(Modifier.weight(.7f).fillMaxHeight()); listaUi(Modifier.weight(.3f).fillMaxHeight())
@@ -680,18 +690,18 @@ fun RadioPage(st: AppState, locked: Boolean) {
                     tema = TEMAS[(TEMAS.indexOf(tema) + 1) % TEMAS.size]; try { PP.sp.edit().putString("radioTema", tema.first).apply() } catch (e: Throwable) {}
                     st.say("Temática: ${tema.second}")
                 }) {
-                    TextoCabe("Temática: ${tema.second}", txt + 2, Color(0xFF7FC4FF), modifier = Modifier.weight(1f, fill = false))
+                    TextoCabe("Temática: ${tema.second}", txt + 2, Color(0xFF7FC4FF), minimo = 7, modifier = Modifier.weight(1f, fill = false))
                     IconeTema(tema.first, Modifier.padding(start = 8.dp).size(if (pequeno) 24.dp else 32.dp))
                 }
             }
             val abrir: @Composable (Modifier) -> Unit = { m ->
                 BotaoHud(m.height(h), true, locked, onClick = { reproducao = true }) {
-                    TextoCabe("Abrir Tela de Reprodução", txt + 3, Color.Unspecified, brush = Brush.horizontalGradient(listOf(Color(0xFF2F6BFF), Color(0xFF8B4DFF), Color(0xFFB04DFF))))
+                    TextoCabe("Abrir Tela de Reprodução", txt + 3, Color.Unspecified, minimo = 7, brush = Brush.horizontalGradient(listOf(Color(0xFF2F6BFF), Color(0xFF8B4DFF), Color(0xFFB04DFF))))
                 }
             }
             if (retrato) {
                 MiniPlayer(Modifier.fillMaxWidth().height(h), txt)
-                Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { temaBtn(Modifier.weight(1f)); abrir(Modifier.weight(1.3f)) }
+                Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { temaBtn(Modifier.weight(1f)); abrir(Modifier.weight(1.6f)) }
             } else Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(if (pequeno) 8.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 temaBtn(Modifier.weight(.22f)); abrir(Modifier.weight(.26f)); MiniPlayer(Modifier.weight(.52f).height(h), txt)
             }
