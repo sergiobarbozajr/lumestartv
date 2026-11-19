@@ -22,6 +22,15 @@ class RadioService : MediaSessionService() {
             .setAudioAttributes(AudioAttributes.Builder().setUsage(MC.USAGE_MEDIA).setContentType(MC.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true)
             .build()
+        // música tocando agora (metadado ICY que a rádio manda): vai para o mini player
+        p.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onMetadata(m: androidx.media3.common.Metadata) {
+                for (i in 0 until m.length()) {
+                    val e = m.get(i)
+                    if (e is androidx.media3.extractor.metadata.icy.IcyInfo) e.title?.trim()?.takeIf { it.isNotBlank() }?.let { Radio.faixa = it }
+                }
+            }
+        })
         session = MediaSession.Builder(this, p).build()
     }
 

@@ -40,6 +40,8 @@ import java.text.Normalizer
 class Estacao(val id: String, val nome: String, val url: String, val logo: String, val cidade: String, val estado: String,
               val lat: Double, val lon: Double, val tags: String, val votos: Int, val kbps: Int) {
     var km: Double = -1.0
+    /** Código do país (ISO, ex.: "BR", "US"): diz qual mapa mostrar. */
+    var pais: String = "BR"
 }
 
 /** Rádio: busca por cidade/estado e toca pelo serviço em segundo plano. */
@@ -50,6 +52,8 @@ object Radio {
     var tocando by mutableStateOf<Estacao?>(null); private set
     var pausado by mutableStateOf(false); private set
     var estado by mutableStateOf(""); private set
+    /** Música/programa no ar agora, quando a rádio informa (vem do RadioService). */
+    var faixa by mutableStateOf("")
 
     private fun conectar(c: Context, depois: (MediaController) -> Unit) {
         controller?.let { return depois(it) }
@@ -69,7 +73,7 @@ object Radio {
     }
 
     fun tocar(c: Context, e: Estacao) {
-        tocando = e; pausado = false; estado = "Conectando…"
+        tocando = e; pausado = false; estado = "Conectando…"; faixa = ""
         conectar(c.applicationContext) { m ->
             val meta = MediaMetadata.Builder().setTitle(e.nome).setArtist(listOf(e.cidade, e.estado).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Rádio online" })
                 .apply { if (e.logo.isNotBlank()) setArtworkUri(Uri.parse(e.logo)) }.build()
@@ -87,7 +91,7 @@ object Radio {
             val a = org.json.JSONArray(PP.sp.getString("radiosFavoritas", "[]"))
             (0 until a.length()).map { i -> a.getJSONObject(i).let { o ->
                 Estacao(o.getString("id"), o.getString("nome"), o.getString("url"), o.optString("logo"), o.optString("cidade"), o.optString("estado"),
-                    0.0, 0.0, "", 0, o.optInt("kbps")) } }
+                    o.optDouble("lat", Double.NaN), o.optDouble("lon", Double.NaN), "", 0, o.optInt("kbps")).also { it.pais = o.optString("pais", "BR") } } }
         } catch (e: Throwable) { emptyList() }
     }
     fun favorita(e: Estacao) = favoritas.any { it.id == e.id }
@@ -97,7 +101,7 @@ object Radio {
         val on = !favorita(e)
         favoritas = if (on) listOf(e) + favoritas else favoritas.filter { it.id != e.id }
         val a = org.json.JSONArray()
-        favoritas.forEach { x -> a.put(org.json.JSONObject().put("id", x.id).put("nome", x.nome).put("url", x.url).put("logo", x.logo).put("cidade", x.cidade).put("estado", x.estado).put("kbps", x.kbps)) }
+        favoritas.forEach { x -> a.put(org.json.JSONObject().put("id", x.id).put("nome", x.nome).put("url", x.url).put("logo", x.logo).put("cidade", x.cidade).put("estado", x.estado).put("kbps", x.kbps).put("pais", x.pais).put("lat", if (x.lat.isNaN()) null else x.lat).put("lon", if (x.lon.isNaN()) null else x.lon)) }
         PP.sp.edit().putString("radiosFavoritas", a.toString()).apply()
         return on
     }
@@ -124,6 +128,7 @@ object Radio {
             if (todas.containsKey(id)) continue
             todas[id] = Estacao(id, o.optString("name").trim(), url, o.optString("favicon"), "", o.optString("state").ifBlank { o.optString("country") },
                 o.optDouble("geo_lat", Double.NaN), o.optDouble("geo_long", Double.NaN), o.optString("tags"), o.optInt("votes"), o.optInt("bitrate"))
+                .also { it.pais = o.optString("countrycode").ifBlank { "BR" }.uppercase() }
         }
     }
 
@@ -268,8 +273,9 @@ private fun LinhaEstacao(ctx: Context, e: Estacao, locked: Boolean) {
     }
 }
 
+/** Tela de reprodução: o cenário escolhido na Temática (vidro sobre a paisagem), aberta pelo botão da tela inicial do Rádio. */
 @Composable
-fun RadioPage(st: AppState, locked: Boolean) {
+fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, aoVoltar: () -> Unit) {
     val ctx = LocalContext.current
     var cena by remember { mutableStateOf(Cena.values().firstOrNull { it.id == (try { PP.sp.getString("radioCena", "") } catch (e: Throwable) { "" }) } ?: Cena.NACIONAL) }
     var perto by remember { mutableStateOf<List<Estacao>?>(null) }
@@ -331,13 +337,11 @@ fun RadioPage(st: AppState, locked: Boolean) {
         // celular em pé: tudo empilhado (no ar em cima, Estações no meio, barra embaixo)
         val estreito = maxWidth < 760.dp
         // o ambiente do filtro escolhido, atrás de tudo
-        androidx.compose.animation.Crossfade(cena, animationSpec = androidx.compose.animation.core.tween(500), label = "cena") { c ->
-            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(c.img), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-        }
+        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(tema), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color(0x33000000), .7f to Color.Transparent, 1f to Color(0x80000000))))
 
         // ---- Estações (esquerda) ----
-        Column((if (estreito) Modifier.padding(start = 12.dp, end = 12.dp, top = 150.dp, bottom = 104.dp).fillMaxWidth()
+        Column((if (estreito) Modifier.padding(start = 12.dp, end = 12.dp, top = 250.dp, bottom = 104.dp).fillMaxWidth()
                 else Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 28.dp, bottom = 110.dp).width(300.dp)).fillMaxHeight().vidro().padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             T(if (soFavoritas) "Favoritas" else "Estações", 22, Color.White, FontWeight.Bold)
@@ -363,7 +367,7 @@ fun RadioPage(st: AppState, locked: Boolean) {
         }
 
         // ---- no ar (centro) ----
-        Column((if (estreito) Modifier.align(Alignment.TopCenter).padding(start = 12.dp, end = 12.dp, top = 12.dp).fillMaxWidth()
+        Column((if (estreito) Modifier.align(Alignment.TopCenter).padding(start = 12.dp, end = 12.dp, top = 64.dp).fillMaxWidth()
                 else Modifier.align(Alignment.Center).padding(start = 200.dp, bottom = 40.dp).width(440.dp)).vidro().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -384,7 +388,9 @@ fun RadioPage(st: AppState, locked: Boolean) {
         }
 
         // ---- volume e sino (canto de cima, à direita) ----
-        if (!estreito) Row(Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = 24.dp).focusGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.align(Alignment.TopEnd).padding(top = if (estreito) 6.dp else 22.dp, end = if (estreito) 8.dp else 24.dp).focusGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.vidro(14.dp)) { BotaoBarra("prev", if (estreito) null else "Voltar", locked = locked) { aoVoltar() } }
+            if (!estreito) {
             Row(Modifier.vidro(14.dp).padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 BotaoBarra("volume", null, locked = locked) { Radio.mudarVolume(Radio.volume - .1f) }
                 Box(Modifier.width(120.dp).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x40FFFFFF))) {
@@ -397,6 +403,7 @@ fun RadioPage(st: AppState, locked: Boolean) {
                     avisos = !avisos; try { PP.sp.edit().putBoolean("radioAvisos", avisos).apply() } catch (e: Throwable) {}
                     st.say(if (avisos) "Avisos da rádio ligados" else "Avisos da rádio desligados")
                 }
+            }
             }
         }
 
