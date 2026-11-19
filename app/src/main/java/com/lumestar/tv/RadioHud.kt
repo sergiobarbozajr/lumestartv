@@ -491,7 +491,7 @@ fun RadioPage(st: AppState, locked: Boolean) {
     }
     LaunchedEffect(aba, pais) {
         when (aba) {
-            Aba.INTERNACIONAL -> { doPais = null; Radio.listaPais(pais) { l, m -> doPais = l; msg = m } }
+            Aba.INTERNACIONAL -> { doPais = null; val alvo = pais; Radio.listaPais(alvo) { l, m -> if (pais == alvo && aba == Aba.INTERNACIONAL) { doPais = l; msg = m } } }
             Aba.MUNDO -> if (doMundo == null) Radio.buscarPais("") { l, m -> doMundo = Radio.ordenar(l, porPais = true); msg = m }
             else -> {}
         }
@@ -512,13 +512,13 @@ fun RadioPage(st: AppState, locked: Boolean) {
             }
             if (rg.cc == "BR") aba = Aba.NACIONAL else if (rg.cc.isNotBlank()) { aba = Aba.INTERNACIONAL; mudarPais(rg.cc) }
             regiao = rg; buscaTxt = q; buscaTipo = "regiao"; msg = "Carregando todas as rádios de ${rg.titulo}…"
-            Radio.listaRegiao(rg) { l, m -> achadas = l; msg = m }
+            Radio.listaRegiao(rg) { l, m -> if (regiao === rg) { achadas = l; msg = m } }
         }
     }
     fun buscarEstacao(q: String) {
         limparBusca(); if (q.isBlank()) return
         buscaTxt = q; buscaTipo = "estacao"; msg = "Procurando a rádio $q…"
-        Radio.buscarEstacao(q, when (aba) { Aba.NACIONAL -> "BR"; Aba.INTERNACIONAL -> pais; else -> "" }) { l, m -> achadas = l; msg = m }
+        Radio.buscarEstacao(q, when (aba) { Aba.NACIONAL -> "BR"; Aba.INTERNACIONAL -> pais; else -> "" }) { l, m -> if (buscaTxt == q && buscaTipo == "estacao") { achadas = l; msg = m } }
     }
 
     // ---- a lista (playlist) da tela ----
@@ -668,9 +668,10 @@ fun RadioPage(st: AppState, locked: Boolean) {
                             else -> ""
                         }
                         if (vazio.isNotBlank()) T(vazio, txt - 1, APAGADO, lineHeight = txt + 6)
+                        else if (msg.startsWith("Carregando mais")) TextoCabe(msg, txt - 3, APAGADO)
                         val l = itens ?: emptyList()
                         val estado = androidx.compose.foundation.lazy.rememberLazyListState()
-                        LaunchedEffect(aba, pais, regiao, achadas) { if (l.isNotEmpty()) estado.scrollToItem(0) }
+                        LaunchedEffect(aba, pais, regiao, buscaTxt) { if (estado.firstVisibleItemIndex > 0) estado.scrollToItem(0) }
                         LazyColumn(Modifier.weight(1f).focusGroup(), state = estado, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(l.size, key = { i -> l[i].e?.id ?: ("g$i" + l[i].titulo) }, contentType = { i -> if (l[i].e == null) 0 else 1 }) { i ->
                                 val it = l[i]

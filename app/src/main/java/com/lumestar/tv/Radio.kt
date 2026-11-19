@@ -176,11 +176,20 @@ object Radio {
     // ---------- listas por região (todas as rádios no ar) ----------
     /** Todas as rádios no ar de um país, agrupadas por estado. */
     fun listaPais(cc: String, cb: (List<Estacao>, String) -> Unit) {
+        // em páginas de 500: a lista aparece em segundos e cresce até ter todas (país grande tem milhares)
         Thread {
-            val todas = LinkedHashMap<String, Estacao>(); var erro = ""
-            try { ler("$API?countrycode=$cc&hidebroken=true&order=name&limit=3500", todas) } catch (e: Throwable) { erro = "Não consegui buscar: " + Net.why(e) }
-            val l = ordenar(todas.values.toList(), porEstado = true)
-            aoPrincipal { cb(l, if (l.isEmpty() && erro.isBlank()) "Nenhuma rádio no ar neste país agora." else erro) }
+            val todas = LinkedHashMap<String, Estacao>(); var erro = ""; var off = 0
+            while (off < 6000) {
+                val antes = todas.size
+                try { ler("$API?countrycode=$cc&hidebroken=true&order=votes&reverse=true&limit=500&offset=$off", todas) } catch (e: Throwable) { erro = "Não consegui buscar: " + Net.why(e); break }
+                val fim = todas.size - antes < 450
+                val l = ordenar(todas.values.toList(), porEstado = true)
+                val m = if (fim) "" else "Carregando mais rádios… ${todas.size} até agora"
+                aoPrincipal { cb(l, m) }
+                if (fim) break
+                off += 500
+            }
+            if (todas.isEmpty()) aoPrincipal { cb(emptyList(), erro.ifBlank { "Nenhuma rádio no ar neste país agora." }) }
         }.start()
     }
     /** Todas as rádios no ar de um estado/região (com e sem acento no nome). */
