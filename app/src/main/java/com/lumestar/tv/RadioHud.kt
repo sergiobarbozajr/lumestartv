@@ -562,6 +562,7 @@ fun RadioPage(st: AppState, locked: Boolean) {
 
     BoxWithConstraints(Modifier.fillMaxSize().background(FUNDO)) {
         val retrato = maxHeight > maxWidth
+        val mapaAlt = minOf(maxWidth / 1.5f, maxHeight * .28f)
         val pequeno = minOf(maxWidth, maxHeight) < 480.dp
         val txt = if (pequeno) 13 else 15
         Canvas(Modifier.fillMaxSize()) {
@@ -677,7 +678,7 @@ fun RadioPage(st: AppState, locked: Boolean) {
                 }
             }
             if (retrato) {
-                mapa(Modifier.fillMaxWidth().height(minOf(maxWidth / 1.5f, maxHeight * .28f)))
+                mapa(Modifier.fillMaxWidth().height(mapaAlt))
                 listaUi(Modifier.fillMaxWidth().weight(1f))
             } else Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(if (pequeno) 10.dp else 22.dp)) {
                 mapa(Modifier.weight(.7f).fillMaxHeight()); listaUi(Modifier.weight(.3f).fillMaxHeight())
