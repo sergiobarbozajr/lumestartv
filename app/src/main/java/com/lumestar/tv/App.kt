@@ -355,7 +355,7 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
             st.exitAsk -> st.closeExit()
             st.versoes != null -> { st.versoes = null; st.voltarParaCartao() }
             st.streamApp != null -> { st.streamApp = null; st.voltarParaCartao() }
-            st.loginAsk -> if (LoginRascunho.etapa == "entrar" || LoginRascunho.etapa == "cadastro") { LoginRascunho.msg = ""; LoginRascunho.etapa = "inicio" } else { if (!Conta.convidado && !Conta.logado) Conta.escolherConvidado(); LoginRascunho.etapa = "inicio"; st.loginAsk = false; st.refocus++ }
+            st.loginAsk -> if (LoginRascunho.etapa == "recuperar") { LoginRascunho.msg = ""; LoginRascunho.etapa = "entrar" } else if (LoginRascunho.etapa == "entrar" || LoginRascunho.etapa == "cadastro") { LoginRascunho.msg = ""; LoginRascunho.etapa = "inicio" } else { if (!Conta.convidado && !Conta.logado) Conta.escolherConvidado(); LoginRascunho.etapa = "inicio"; st.loginAsk = false; st.refocus++ }
             st.updAsk -> st.exitAsk = true   // atualização obrigatória: voltar só oferece sair do app
             !st.navHasFocus -> try { st.navReq[st.page]?.requestFocus() } catch (e: Exception) {}
             st.page != "inicio" -> { st.page = "inicio"; try { st.navReq["inicio"]?.requestFocus() } catch (e: Exception) {} }

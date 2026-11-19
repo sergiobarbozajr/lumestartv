@@ -185,7 +185,8 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
     }
     // páginas por cima
     stack.lastOrNull()?.let { pg ->
-        Box(Modifier.fillMaxSize().background(C.bg).statusBarsPadding().navigationBarsPadding()) {
+        // base de proteção: toque em espaço vazio desta página (ex.: Configurações → Entrar) não cai na tela de baixo (Notícias)
+        Box(Modifier.fillMaxSize().seguraToques().background(C.bg).statusBarsPadding().navigationBarsPadding()) {
             Column(Modifier.fillMaxSize()) {
                 if (pg != "pesquisa") MSubTop(MORE.find { it.first == pg }?.second ?: CFG_NAME(pg) ?: TAB_NAMES[pg] ?: "") { stack.removeAt(stack.lastIndex) }
                 Box(Modifier.weight(1f).fillMaxWidth()) { MPage(st, pg, { stack.removeAt(stack.lastIndex) }) { stack.add(it) } }
@@ -204,7 +205,7 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
     BackHandler(enabled = true) {
         when {
             st.kb != null -> st.kb = null
-            st.loginAsk -> if (LoginRascunho.etapa == "entrar" || LoginRascunho.etapa == "cadastro") { LoginRascunho.msg = ""; LoginRascunho.etapa = "inicio" } else { if (!Conta.convidado && !Conta.logado) Conta.escolherConvidado(); LoginRascunho.etapa = "inicio"; st.loginAsk = false }
+            st.loginAsk -> if (LoginRascunho.etapa == "recuperar") { LoginRascunho.msg = ""; LoginRascunho.etapa = "entrar" } else if (LoginRascunho.etapa == "entrar" || LoginRascunho.etapa == "cadastro") { LoginRascunho.msg = ""; LoginRascunho.etapa = "inicio" } else { if (!Conta.convidado && !Conta.logado) Conta.escolherConvidado(); LoginRascunho.etapa = "inicio"; st.loginAsk = false }
             st.updAsk && st.player == null -> finish()   // atualização obrigatória: voltar sai do app
             st.detail != null -> st.detail = null
             st.versoes != null -> st.versoes = null
@@ -608,7 +609,7 @@ private fun MDetail(st: AppState, it: Item) {
     var season by remember(it.id) { mutableIntStateOf(-1) }
     LaunchedEffect(it.id) { if (it.kind == SERIES) Catalog.loadEpisodes(it) { l -> eps = l; season = l.firstOrNull()?.season ?: -1 } }
     val p = Store.progress[it.id]; val fav = Store.favs.contains(it.id); val seen = Store.seen.contains(it.id)
-    Box(Modifier.fillMaxSize().background(C.bg)) {
+    Box(Modifier.fillMaxSize().seguraToques().background(C.bg)) {
         LazyColumn(Modifier.fillMaxSize().navigationBarsPadding()) {
             item {
                 Box(Modifier.fillMaxWidth().height(LocalMWin.current.bannerH.dp).background(coverBrush(it.title + "bg"))) {

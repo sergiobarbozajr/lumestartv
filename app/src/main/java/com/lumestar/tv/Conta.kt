@@ -258,6 +258,19 @@ object Conta {
         }
     }
 
+    /** Recuperar a senha: confere nome, sobrenome e WhatsApp; se baterem, a nova senha vai pelo WhatsApp da conta. */
+    fun recuperar(nomePessoa: String, sobrenome: String, whatsapp: String, cb: (String, Boolean) -> Unit) {
+        thread {
+            val r = try {
+                val (status, j) = post("/api/recuperar", JSONObject().put("nome_pessoa", nomePessoa.trim()).put("sobrenome", sobrenome.trim())
+                    .put("whatsapp", whatsapp.filter { it.isDigit() }).put("nome", nomeAparelho()))
+                if (status == 200 && j.optBoolean("ok")) j.optString("msg", "Pedido recebido. Você vai receber o código e a nova senha no WhatsApp.") to true
+                else j.optString("erro", "Não foi possível pedir a recuperação.") to false
+            } catch (e: Throwable) { erroRede(e) to false }
+            main.post { cb(r.first, r.second) }
+        }
+    }
+
     /** Confere a conta no servidor (ao abrir o app). Sem internet, mantém o último estado salvo (até o limite sem contato). */
     fun atualizar(cb: (() -> Unit)? = null) {
         val tok = sp().getString("token", "").orEmpty(); if (tok.isEmpty()) return
@@ -321,7 +334,7 @@ object Conta {
 
 /** O que está sendo digitado na tela de entrada. Fica fora da tela para não se perder quando o teclado abre por cima. */
 object LoginRascunho {
-    var etapa by mutableStateOf("inicio") // inicio | entrar | cadastro | pronto
+    var etapa by mutableStateOf("inicio") // inicio | entrar | cadastro | pronto | recuperar
     var srv by mutableStateOf(""); var u by mutableStateOf(""); var s by mutableStateOf("")
     var nome by mutableStateOf(""); var sobrenome by mutableStateOf(""); var zap by mutableStateOf("")
     var codigoNovo by mutableStateOf(""); var senhaNova by mutableStateOf("")
@@ -441,6 +454,25 @@ fun LoginDialog(st: AppState) {
                                 }
                                 Btn("Voltar", locked = false) { r.msg = ""; r.etapa = "inicio" }
                             }
+                            Btn("Esqueci minha senha", locked = false) { r.msg = ""; r.etapa = "recuperar" }
+                        }
+                        "recuperar" -> {
+                            T("RECUPERAR SENHA", 11, C.a1, FontWeight.Bold)
+                            T("Confirme os dados do seu cadastro", 18, C.fg, FontWeight.ExtraBold)
+                            T("Se nome, sobrenome e WhatsApp baterem com o cadastro, você recebe o seu código e uma nova senha no WhatsApp.", 12, C.muted, lineHeight = 17)
+                            Box(Modifier.focusRequester(primeiro)) { FieldRow(st, "Nome", r.nome, false, hint = "Como no cadastro", salvarAoVoltar = true) { r.nome = it.trim() } }
+                            FieldRow(st, "Sobrenome", r.sobrenome, false, hint = "Como no cadastro", salvarAoVoltar = true) { r.sobrenome = it.trim() }
+                            FieldRow(st, "WhatsApp", r.zap, false, hint = "DDD + número, ex.: 22999998888", salvarAoVoltar = true) { r.zap = it.filter { c -> c.isDigit() } }
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Btn(if (r.busy) "Enviando…" else "Pedir nova senha", locked = false, primary = true) {
+                                    if (r.busy) return@Btn
+                                    if (r.nome.length < 2 || r.sobrenome.length < 2) { r.msg = "Preencha nome e sobrenome."; return@Btn }
+                                    if (r.zap.length < 10) { r.msg = "WhatsApp com DDD, só números."; return@Btn }
+                                    r.busy = true; r.msg = ""
+                                    Conta.recuperar(r.nome, r.sobrenome, r.zap) { m, _ -> r.busy = false; r.msg = m }
+                                }
+                                Btn("Voltar", locked = false) { r.msg = ""; r.etapa = "entrar" }
+                            }
                         }
                         "cadastro" -> {
                             T("CRIAR CADASTRO", 11, C.a1, FontWeight.Bold)
@@ -475,7 +507,7 @@ fun LoginDialog(st: AppState) {
                             Box(Modifier.focusRequester(primeiro)) { Btn("Começar a assistir", locked = false, primary = true) { st.say(Conta.texto()); fechar() } }
                         }
                     }
-                    if (r.msg.isNotEmpty()) T(r.msg, 13, if (r.etapa == "pronto" || Conta.premium) C.ok else C.warn, FontWeight.SemiBold, lineHeight = 18)
+                    if (r.msg.isNotEmpty()) T(r.msg, 13, if (r.etapa == "pronto" || Conta.premium || (r.etapa == "recuperar" && r.msg.startsWith("Dados conferidos"))) C.ok else C.warn, FontWeight.SemiBold, lineHeight = 18)
                 }
             }
         }
