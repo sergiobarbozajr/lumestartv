@@ -122,6 +122,19 @@ abre --es pagina filmes
 sleep 4; shot "filmes_modelos"
 abre --es pagina radio
 sleep 6; shot "radio"
+# Rádio: abas, tela de reprodução e o layout do celular em pé (toque)
+abre --es pagina radio --es radio INTERNACIONAL
+sleep 12; shot "radio_internacional"
+abre --es pagina radio --es radio MUNDO
+sleep 8; shot "radio_mundo_1"; sleep 2; shot "radio_mundo_2"
+abre --es pagina radio --es radio reproducao
+sleep 6; shot "radio_reproducao"
+adb shell wm size 1080x2280; adb shell wm density 420
+adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity --ez sem_abertura true --es modo celular --es pagina radio > /dev/null
+sleep 10; shot "radio_celular"
+adb shell input tap 540 1200; sleep 1
+adb shell input swipe 540 1900 540 1300 300; sleep 1.5; shot "radio_celular_rolagem"
+adb shell wm size reset; adb shell wm density reset; sleep 2
 abre --es pagina modelos
 sleep 4; shot "modelos_galeria"
 abre --es pagina assistente

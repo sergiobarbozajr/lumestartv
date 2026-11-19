@@ -13,6 +13,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -42,6 +46,10 @@ class Estacao(val id: String, val nome: String, val url: String, val logo: Strin
     var km: Double = -1.0
     /** Código do país (ISO, ex.: "BR", "US"): diz qual mapa mostrar. */
     var pais: String = "BR"
+    /** Estado pelo código oficial (ISO 3166-2, ex.: "RJ"), quando a rádio informa: mais confiável que o nome. */
+    var uf: String = ""
+    /** Nome do país como a rádio informa. */
+    var paisNome: String = ""
 }
 
 /** Rádio: busca por cidade/estado e toca pelo serviço em segundo plano. */
@@ -128,8 +136,153 @@ object Radio {
             if (todas.containsKey(id)) continue
             todas[id] = Estacao(id, o.optString("name").trim(), url, o.optString("favicon"), "", o.optString("state").ifBlank { o.optString("country") },
                 o.optDouble("geo_lat", Double.NaN), o.optDouble("geo_long", Double.NaN), o.optString("tags"), o.optInt("votes"), o.optInt("bitrate"))
-                .also { it.pais = o.optString("countrycode").ifBlank { "BR" }.uppercase() }
+                .also { it.pais = o.optString("countrycode").ifBlank { "BR" }.uppercase(); it.uf = o.optString("iso_3166_2").substringAfter('-', "").uppercase(); it.paisNome = o.optString("country") }
         }
+    }
+
+    private fun aoPrincipal(f: () -> Unit) = android.os.Handler(android.os.Looper.getMainLooper()).post(f)
+    private fun enc(t: String) = URLEncoder.encode(t.trim(), "UTF-8")
+
+    // ---------- ordem padrão das listas ----------
+    private val RX_FM = Regex("(?<![\\d.,])(\\d{2,3})[.,](\\d)(?![\\d])")
+    private val RX_AM = Regex("(?i)(?:\\bam\\s*(\\d{3,4})\\b|\\b(\\d{3,4})\\s*(?:am|khz)\\b)")
+    /** Frequência no nome (FM 87,5–108 MHz ou AM em kHz): é ela que dá a ordem numérica. */
+    fun frequencia(nome: String): Double? {
+        RX_FM.find(nome)?.let { m -> val v = m.groupValues[1].toDouble() + m.groupValues[2].toDouble() / 10; if (v in 87.0..108.1) return v }
+        RX_AM.find(nome)?.let { m -> val v = (m.groupValues[1].ifBlank { m.groupValues[2] }).toDouble(); if (v in 530.0..1710.0) return 1000 + v }
+        return null
+    }
+    private fun chave(t: String) = semAcento(t).lowercase().replace(Regex("[^a-z0-9 ]"), " ").trim()
+    /**
+     * Ordem padrão: numérica pela frequência (FM, depois AM); sem frequência, ordem alfabética.
+     * Lista de um país inteiro: agrupada por estado/região (em ordem alfabética), com a mesma regra dentro de cada um.
+     */
+    fun ordenar(l: List<Estacao>, porEstado: Boolean = false, porPais: Boolean = false): List<Estacao> {
+        val c = compareBy<Estacao>({ if (frequencia(it.nome) == null) 1 else 0 }, { frequencia(it.nome) ?: 0.0 }, { chave(it.nome) })
+        return when {
+            porPais -> l.sortedWith(compareBy<Estacao> { chave(it.paisNome.ifBlank { "zzz" }) }.then(c))
+            porEstado -> l.sortedWith(compareBy<Estacao> { if (it.estado.isBlank() || it.estado == it.paisNome) "zzz" else chave(it.estado) }.then(c))
+            else -> l.sortedWith(c)
+        }
+    }
+
+    // ---------- listas por região (todas as rádios no ar) ----------
+    /** Todas as rádios no ar de um país, agrupadas por estado. */
+    fun listaPais(cc: String, cb: (List<Estacao>, String) -> Unit) {
+        Thread {
+            val todas = LinkedHashMap<String, Estacao>(); var erro = ""
+            try { ler("$API?countrycode=$cc&hidebroken=true&order=name&limit=3500", todas) } catch (e: Throwable) { erro = "Não consegui buscar: " + Net.why(e) }
+            val l = ordenar(todas.values.toList(), porEstado = true)
+            aoPrincipal { cb(l, if (l.isEmpty() && erro.isBlank()) "Nenhuma rádio no ar neste país agora." else erro) }
+        }.start()
+    }
+    /** Todas as rádios no ar de um estado/região (com e sem acento no nome). */
+    fun listaEstado(cc: String, estado: String, cb: (List<Estacao>, String) -> Unit) {
+        Thread {
+            val todas = LinkedHashMap<String, Estacao>(); var erro = ""
+            for (st in listOf(estado, semAcento(estado)).distinct().filter { it.isNotBlank() }) try {
+                ler("$API?" + (if (cc.isBlank()) "" else "countrycode=$cc&") + "state=" + enc(st) + "&hidebroken=true&order=name&limit=2000", todas)
+            } catch (e: Throwable) { erro = "Não consegui buscar: " + Net.why(e) }
+            val l = ordenar(todas.values.toList())
+            aoPrincipal { cb(l, if (l.isEmpty() && erro.isBlank()) "Nenhuma rádio no ar em $estado agora." else erro) }
+        }.start()
+    }
+    /** Rádios de uma cidade: as que ficam até 35 km (posição informada) ou citam a cidade no nome. */
+    fun listaCidade(cc: String, cidade: String, estado: String, lat: Double, lon: Double, cb: (List<Estacao>, String) -> Unit) {
+        Thread {
+            val todas = LinkedHashMap<String, Estacao>(); var erro = ""
+            for (st in listOf(estado, semAcento(estado)).distinct().filter { it.isNotBlank() }) try {
+                ler("$API?countrycode=$cc&state=" + enc(st) + "&hidebroken=true&order=name&limit=2000", todas)
+            } catch (e: Throwable) { erro = "Não consegui buscar: " + Net.why(e) }
+            try { ler("$API?countrycode=$cc&name=" + enc(cidade) + "&hidebroken=true&limit=200", todas) } catch (e: Throwable) {}
+            val nc = chave(cidade)
+            val l = todas.values.filter { e ->
+                if (!e.lat.isNaN() && !e.lon.isNaN() && !(e.lat == 0.0 && e.lon == 0.0)) { e.km = distancia(lat, lon, e.lat, e.lon); e.km <= 35.0 }
+                else nc.length >= 3 && chave("${e.nome} ${e.tags}").contains(nc)
+            }
+            aoPrincipal { cb(ordenar(l), if (l.isEmpty() && erro.isBlank()) "Nenhuma rádio no ar em $cidade agora." else erro) }
+        }.start()
+    }
+
+    /** Resultado de uma busca por região: país, estado ou cidade. */
+    class Regiao(val tipo: String, val titulo: String, val cc: String, val estado: String = "", val cidade: String = "", val lat: Double = Double.NaN, val lon: Double = Double.NaN)
+
+    private val ESTADOS_BR = listOf("AC" to "Acre", "AL" to "Alagoas", "AP" to "Amapá", "AM" to "Amazonas", "BA" to "Bahia", "CE" to "Ceará", "DF" to "Distrito Federal",
+        "ES" to "Espírito Santo", "GO" to "Goiás", "MA" to "Maranhão", "MT" to "Mato Grosso", "MS" to "Mato Grosso do Sul", "MG" to "Minas Gerais", "PA" to "Pará",
+        "PB" to "Paraíba", "PR" to "Paraná", "PE" to "Pernambuco", "PI" to "Piauí", "RJ" to "Rio de Janeiro", "RN" to "Rio Grande do Norte", "RS" to "Rio Grande do Sul",
+        "RO" to "Rondônia", "RR" to "Roraima", "SC" to "Santa Catarina", "SP" to "São Paulo", "SE" to "Sergipe", "TO" to "Tocantins")
+    fun nomeEstadoBR(uf: String) = ESTADOS_BR.firstOrNull { it.first == uf.uppercase() }?.second ?: ""
+    fun ufBR(nome: String) = ESTADOS_BR.firstOrNull { chave(it.second) == chave(nome) }?.first ?: ""
+
+    /** Nome do país (em português ou inglês) → código ISO. */
+    fun codigoPais(q: String): String {
+        val k = chave(q); if (k.isBlank()) return ""
+        PAISES.firstOrNull { it.first.isNotBlank() && chave(it.second) == k }?.let { return it.first }
+        val pt = java.util.Locale("pt", "BR")
+        for (cc in java.util.Locale.getISOCountries()) {
+            val l = java.util.Locale("", cc)
+            if (chave(l.getDisplayCountry(pt)) == k || chave(l.getDisplayCountry(java.util.Locale.ENGLISH)) == k) return cc
+        }
+        return ""
+    }
+
+    /**
+     * Entende o que foi digitado como região: país ("Japão"), estado do Brasil ("Minas Gerais", "MG"),
+     * estado/região de fora ("California") ou cidade ("Macaé"). null = não é região (buscar pelo nome da rádio).
+     */
+    fun resolverRegiao(q: String, cb: (Regiao?) -> Unit) {
+        val t = q.trim(); if (t.isBlank()) return cb(null)
+        codigoPais(t).takeIf { it.isNotBlank() }?.let { cc -> return cb(Regiao("pais", java.util.Locale("", cc).getDisplayCountry(java.util.Locale("pt", "BR")), cc)) }
+        val uf = if (t.length == 2) t.uppercase().takeIf { nomeEstadoBR(it).isNotBlank() } else ufBR(t).takeIf { it.isNotBlank() }
+        if (uf != null) return cb(Regiao("estado", nomeEstadoBR(uf) + " – Brasil", "BR", nomeEstadoBR(uf)))
+        Weather.search(t) { l, _ ->
+            val k = chave(t)
+            // região de fora com o mesmo nome (ex.: "California", "Ontario")
+            val reg = l.firstOrNull { chave(it.region) == k }
+            val p = l.firstOrNull { chave(it.name) == k } ?: l.firstOrNull()
+            when {
+                reg != null && (p == null || chave(p.name) != k) -> { val cc = codigoPais(reg.country); cb(Regiao("estado", reg.region + " – " + reg.country, cc, reg.region)) }
+                p != null -> { val cc = codigoPais(p.country).ifBlank { "BR" }; cb(Regiao("cidade", p.name + ", " + p.region + " – " + p.country, cc, p.region, p.name, p.lat, p.lon)) }
+                else -> cb(null)
+            }
+        }
+    }
+    /** Lista completa da região encontrada. */
+    fun listaRegiao(r: Regiao, cb: (List<Estacao>, String) -> Unit) = when (r.tipo) {
+        "pais" -> listaPais(r.cc, cb)
+        "estado" -> listaEstado(r.cc, r.estado, cb)
+        else -> listaCidade(r.cc, r.cidade, r.estado, r.lat, r.lon, cb)
+    }
+
+    /** Busca pelo nome da rádio, dentro de um país (cc) ou no mundo todo (cc vazio), em ordem padrão. */
+    fun buscarEstacao(q: String, cc: String, cb: (List<Estacao>, String) -> Unit) {
+        Thread {
+            val todas = LinkedHashMap<String, Estacao>(); var erro = ""
+            val pre = if (cc.isBlank()) "" else "countrycode=$cc&"
+            for (n in listOf(q.trim(), semAcento(q.trim())).distinct()) try { ler("$API?" + pre + "name=" + enc(n) + "&hidebroken=true&order=clickcount&reverse=true&limit=300", todas) }
+                catch (e: Throwable) { erro = "Não consegui buscar: " + Net.why(e) }
+            val l = ordenar(todas.values.toList())
+            aoPrincipal { cb(l, if (l.isEmpty() && erro.isBlank()) "Nenhuma rádio no ar com esse nome." else erro) }
+        }.start()
+    }
+
+    // ---------- de onde a rádio transmite ----------
+    /** Cidade de origem pela posição informada (BigDataCloud, sem chave), guardada para não repetir. */
+    private val cidades = HashMap<String, String>()
+    var cidadeRev by mutableIntStateOf(0); private set
+    fun cidadeDe(e: Estacao): String? {
+        if (e.lat.isNaN() || e.lon.isNaN() || (e.lat == 0.0 && e.lon == 0.0)) return null
+        val k = "%.3f,%.3f".format(java.util.Locale.US, e.lat, e.lon)
+        cidades[k]?.let { return it.ifBlank { null } }
+        cidades[k] = ""
+        Thread {
+            val c = try {
+                val o = org.json.JSONObject(Net.text("https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${e.lat}&longitude=${e.lon}&localityLanguage=pt"))
+                o.optString("city").ifBlank { o.optString("locality") }
+            } catch (x: Throwable) { "" }
+            aoPrincipal { cidades[k] = c; cidadeRev++ }
+        }.start()
+        return null
     }
 
     /** Países das rádios internacionais (código ISO → nome). "" = as mais ouvidas do mundo. */
@@ -140,7 +293,7 @@ object Radio {
     fun buscarPais(cc: String, cb: (List<Estacao>, String) -> Unit) {
         Thread {
             val todas = LinkedHashMap<String, Estacao>(); var erro = ""
-            try { ler(API + "?" + (if (cc.isBlank()) "" else "countrycode=$cc&") + "hidebroken=true&order=clickcount&reverse=true&limit=60", todas) }
+            try { ler(API + "?" + (if (cc.isBlank()) "" else "countrycode=$cc&") + "hidebroken=true&order=clickcount&reverse=true&limit=" + (if (cc.isBlank()) 150 else 60), todas) }
             catch (e: Throwable) { erro = "Não consegui buscar: " + Net.why(e) }
             android.os.Handler(android.os.Looper.getMainLooper()).post { cb(todas.values.toList(), if (todas.isEmpty() && erro.isBlank()) "Nenhuma rádio no ar neste país agora." else erro) }
         }.start()
@@ -292,11 +445,13 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, aoVoltar: () -> Uni
     var mundoMsg by remember { mutableStateOf("") }
     var soFavoritas by remember { mutableStateOf(false) }
     var filtroAberto by remember { mutableStateOf(false) }
+    var escopoAberto by remember { mutableStateOf(false) }
+    var regiaoTitulo by remember { mutableStateOf("") }
     var avisos by remember { mutableStateOf(try { PP.sp.getBoolean("radioAvisos", true) } catch (e: Throwable) { true }) }
     LaunchedEffect(cena, pais) {
         when (cena) {
-            Cena.INTERNACIONAL -> { doPais = null; paisMsg = ""; Radio.buscarPais(pais) { l, m -> doPais = l; paisMsg = m } }
-            Cena.MUNDO -> if (doMundo == null) Radio.buscarPais("") { l, m -> doMundo = l; mundoMsg = m }
+            Cena.INTERNACIONAL -> { doPais = null; paisMsg = ""; Radio.listaPais(pais) { l, m -> doPais = l; paisMsg = m } }
+            Cena.MUNDO -> if (doMundo == null) Radio.buscarPais("") { l, m -> doMundo = Radio.ordenar(l, porPais = true); mundoMsg = m }
             Cena.NACIONAL -> {}
         }
     }
@@ -306,12 +461,13 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, aoVoltar: () -> Uni
     val pos = PP.radioPos.split(',').mapNotNull { it.toDoubleOrNull() }
     LaunchedEffect(PP.radioCidade) {
         perto = null; erro = ""
-        Radio.buscar(PP.radioCidade, PP.radioEstado, pos.getOrNull(0), pos.getOrNull(1)) { p, e, m -> perto = p; doEstado = e; erro = m }
+        Radio.listaCidade("BR", PP.radioCidade.substringBefore(','), PP.radioEstado, pos.getOrNull(0) ?: Double.NaN, pos.getOrNull(1) ?: Double.NaN) { p, m -> perto = p; erro = m }
+        Radio.listaEstado("BR", PP.radioEstado) { e, m -> doEstado = e; if (erro.isBlank()) erro = m }
     }
     Radio.carregarFavoritas()
     // a lista de Estações: favoritas, resultado da busca ou as rádios do filtro
     val lista: List<Estacao>? = when {
-        soFavoritas -> Radio.favoritas
+        soFavoritas -> Radio.ordenar(Radio.favoritas)
         achadas != null -> achadas
         cena == Cena.NACIONAL -> perto?.let { (it + doEstado).distinctBy { e -> e.id } }
         cena == Cena.INTERNACIONAL -> doPais
@@ -344,21 +500,38 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, aoVoltar: () -> Uni
         Column((if (estreito) Modifier.padding(start = 12.dp, end = 12.dp, top = 250.dp, bottom = 104.dp).fillMaxWidth()
                 else Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 28.dp, bottom = 110.dp).width(300.dp)).fillMaxHeight().vidro().padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            T(if (soFavoritas) "Favoritas" else "Estações", 22, Color.White, FontWeight.Bold)
-            FieldRow(st, "Buscar", busca, locked, hint = if (cena == Cena.NACIONAL) "Buscar cidade ou estado..." else "Buscar rádio pelo nome...") { q ->
-                busca = q; opcoes = emptyList(); achadas = null; soFavoritas = false
-                if (q.isBlank()) { buscaMsg = ""; return@FieldRow }
-                buscaMsg = "Procurando…"
-                if (cena == Cena.NACIONAL) Weather.search(q) { l, m -> opcoes = l.filter { it.country.contains("Brasil", true) || it.country.contains("Brazil", true) }.ifEmpty { l }; buscaMsg = if (l.isEmpty()) m.ifBlank { "Não achei essa cidade." } else "" }
-                else Radio.buscarNome(q) { l, m -> achadas = l; buscaMsg = m }
+            T(if (soFavoritas) "Favoritas" else if (regiaoTitulo.isNotBlank() && achadas != null) "Estações · $regiaoTitulo" else "Estações", 20, Color.White, FontWeight.Bold, maxLines = 1)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.weight(1f)) {
+                    FieldRow(st, "Buscar", busca, locked, hint = "Buscar rádio ou região...") { q ->
+                        busca = q; opcoes = emptyList(); achadas = null; soFavoritas = false; regiaoTitulo = ""
+                        if (q.isBlank()) { buscaMsg = ""; return@FieldRow }
+                        buscaMsg = "Procurando…"
+                        // primeiro como região (país, estado, cidade); se não for, pelo nome da rádio dentro do filtro
+                        Radio.resolverRegiao(q) { rg ->
+                            if (rg != null) { regiaoTitulo = rg.titulo; buscaMsg = "Carregando rádios de ${rg.titulo}…"; Radio.listaRegiao(rg) { l, m -> achadas = l; buscaMsg = m } }
+                            else Radio.buscarEstacao(q, when (cena) { Cena.NACIONAL -> "BR"; Cena.INTERNACIONAL -> pais; Cena.MUNDO -> "" }) { l, m -> achadas = l; buscaMsg = m }
+                        }
+                    }
+                }
+                Box(Modifier.vidro(12.dp)) { BotaoBarra("filtro", null, ativo = escopoAberto, locked = locked) { escopoAberto = !escopoAberto } }
+            }
+            if (escopoAberto) Column(Modifier.fillMaxWidth().focusGroup(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                T("Buscar em:", 11, Color(0xBFFFFFFF))
+                Cena.values().forEach { c ->
+                    BotaoFiltro(c.titulo, cena == c, locked) {
+                        cena = c; escopoAberto = false; soFavoritas = false; achadas = null; busca = ""; regiaoTitulo = ""
+                        try { PP.sp.edit().putString("radioCena", c.id).apply() } catch (e: Throwable) {}
+                    }
+                }
             }
             if (buscaMsg.isNotBlank() && achadas == null) T(buscaMsg, 11, Color(0xBFFFFFFF))
             if (opcoes.isNotEmpty()) Column(Modifier.focusGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 opcoes.take(4).forEach { p -> Btn(p.label, locked = locked) { PP.radioCidade = p.name + ", " + p.region; PP.radioEstado = p.region; PP.radioPos = "${p.lat},${p.lon}"; opcoes = emptyList(); busca = ""; st.say("Rádios de ${p.name}") } }
             }
-            if (achadas != null) Btn("✕ Limpar busca", locked = locked) { achadas = null; busca = ""; buscaMsg = "" }
+            if (achadas != null) Btn("✕ Limpar busca", locked = locked) { achadas = null; busca = ""; buscaMsg = ""; regiaoTitulo = "" }
             if (cena == Cena.INTERNACIONAL && !soFavoritas && achadas == null) Row(Modifier.horizontalScroll(rememberScrollState()).focusGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Radio.PAISES.filter { it.first.isNotEmpty() }.forEach { (cc, nome) -> Chip(nome, pais == cc, locked) { pais = cc } }
+                Radio.PAISES.filter { it.first.isNotEmpty() }.forEach { (cc, nome) -> Chip(nome, pais == cc, locked) { pais = cc; achadas = null } }
             }
             if (msgLista.isNotBlank()) T(msgLista, 12, Color(0xBFFFFFFF), lineHeight = 17)
             androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f).focusGroup(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -393,9 +566,7 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, aoVoltar: () -> Uni
             if (!estreito) {
             Row(Modifier.vidro(14.dp).padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 BotaoBarra("volume", null, locked = locked) { Radio.mudarVolume(Radio.volume - .1f) }
-                Box(Modifier.width(120.dp).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x40FFFFFF))) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(Radio.volume).clip(RoundedCornerShape(3.dp)).background(Color.White))
-                }
+                BarraVolume(Modifier.width(120.dp))
                 BotaoBarra("volume", null, locked = locked) { Radio.mudarVolume(Radio.volume + .1f) }
             }
             Box(Modifier.vidro(14.dp)) {
@@ -434,6 +605,23 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, aoVoltar: () -> Uni
         }
         if (!estreito) T("Fonte: Radio Browser (radio-browser.info), rádios com transmissão pública. Continua tocando fora do app.", 9, Color(0x99FFFFFF),
             modifier = Modifier.align(Alignment.BottomStart).padding(start = 26.dp, bottom = 8.dp))
+    }
+}
+
+/** Barra do volume: toque ou arraste (celular/tablet); no controle remoto, os botões − e + ao lado. */
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun BarraVolume(modifier: Modifier) {
+    var w by remember { mutableIntStateOf(1) }
+    Box(modifier.height(36.dp).onSizeChanged { w = it.width.coerceAtLeast(1) }
+        .pointerInput(Unit) {
+            detectTapGestures { o -> Radio.mudarVolume(o.x / w) }
+        }
+        .pointerInput(Unit) { detectHorizontalDragGestures { ch, _ -> Radio.mudarVolume(ch.position.x / w) } },
+        contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x40FFFFFF))) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(Radio.volume).clip(RoundedCornerShape(3.dp)).background(Color.White))
+        }
     }
 }
 
