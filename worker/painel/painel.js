@@ -148,6 +148,7 @@ async function lista(db, msg, mostrar, abrir) {
   const hist = await todos(db, "select * from historico order by id desc limit 300");
   const contas = await todos(db, "select * from conta order by criado desc");
   const diasTeste = await config(db, "dias_teste", "1");
+  const pedidos = await todos(db, "select recuperacao.id as id, recuperacao.quando as quando, recuperacao.aparelho as ap, conta.usuario as usuario, conta.nome as nome, conta.sobrenome as sobrenome, conta.whatsapp as zap from recuperacao join conta on conta.id=recuperacao.conta_id where recuperacao.enviado is null order by recuperacao.id desc");
   const aps = {};
   for (const a of await todos(db, "select * from aparelho order by visto desc")) (aps[a.conta_id] ||= []).push(a);
   const senhaHtml = async (k, grande = false) => {
@@ -201,6 +202,10 @@ async function lista(db, msg, mostrar, abrir) {
     <div class=barra><h1>Painel LumeStarTV</h1>
       <form method=post action=/admin/config class=mini><label>Dias de teste grátis (novo cadastro pelo app)<input type=number name=dias_teste min=0 max=30 value=${e(diasTeste)} style=width:70px></label><button class=sec>Salvar</button></form></div>
     ${msg ? `<div class=msg>${e(msg)}</div>` : ""}
+    ${pedidos.length ? `<h2>🔑 Pedidos de nova senha (${pedidos.length})</h2><table><tr><th>Quando</th><th>Conta</th><th>WhatsApp</th><th>Aparelho</th><th></th></tr>${pedidos.map(r => `<tr><td>${e((r.quando || "").replace("T", " ").slice(0, 16))}</td><td><span class=cod>${e(r.usuario)}</span><br>${e(`${r.nome || ""} ${r.sobrenome || ""}`)}</td><td>${e(r.zap)}</td><td>${e(r.ap || "")}</td>
+      <td class=acoes><form method=post action=/admin/recuperar-enviar target=_blank><input type=hidden name=id value=${r.id}><button>Enviar pelo WhatsApp</button></form>
+      <form method=post action=/admin/recuperar-descartar><input type=hidden name=id value=${r.id}><button class=sec>Descartar</button></form></td></tr>`).join("")}</table>
+      <p class=info>Os dados (nome, sobrenome e WhatsApp) já conferiram. Ao clicar em Enviar, a nova senha passa a valer, os aparelhos da conta saem e o WhatsApp abre com o código e a senha prontos — é só tocar em enviar.</p>` : ""}
     <h2>Nova conta pelo painel</h2><form class=box method=post action=/admin/nova>
     <label>Código (vazio = automático)<input name=usuario></label><label>Senha (vazio = automática)<input name=senha></label>
     <label>Nome<input name=nome></label><label>Sobrenome<input name=sobrenome></label><label>WhatsApp<input name=whatsapp inputmode=numeric></label>
@@ -279,6 +284,20 @@ async function postAdmin(db, req, p, ip) {
     await roda(db, "update conta set vence=?, pago_em=?, ativo=1, teste=0 where id=?", v, hoje(), k.id);
     msg = `Pagamento registrado: ${k.usuario} vence em ${br(v)}.`;
     await registrar(db, "Pagamento recebido", k.usuario, `+30 dias · vence ${v}`);
+  } else if (p === "/admin/recuperar-enviar") {
+    const r = await um(db, "select * from recuperacao where id=? and enviado is null", parseInt(f.id));
+    const k = r && await um(db, "select * from conta where id=?", r.conta_id);
+    const nova = r && await decifra(db, r.senha_cifrada);
+    if (!k || !nova) return ir("/admin?msg=" + encodeURIComponent("Pedido não encontrado (já enviado?)."));
+    const [h, sal] = await hashSenha(nova);
+    await roda(db, "update conta set hash=?, sal=?, senha_cifrada=? where id=?", h, sal, r.senha_cifrada, k.id);
+    await roda(db, "delete from aparelho where conta_id=?", k.id);
+    await roda(db, "update recuperacao set enviado=? where id=?", agora(), r.id);
+    await registrar(db, "Nova senha enviada pelo WhatsApp", k.usuario, "senha trocada; aparelhos precisam entrar de novo");
+    const texto = `Olá, ${k.nome || ""}! Aqui é o suporte do LumeStarTV.\nSeu código de usuário: ${k.usuario}\nSua nova senha: ${nova}\nNo app, toque em Entrar e use esses dados.`;
+    return ir("https://wa.me/55" + soNumeros(k.whatsapp).replace(/^55(?=\d{10,11}$)/, "") + "?text=" + encodeURIComponent(texto));
+  } else if (p === "/admin/recuperar-descartar") {
+    await roda(db, "delete from recuperacao where id=? and enviado is null", parseInt(f.id)); msg = "Pedido descartado.";
   } else if (p === "/admin/aparelho") {
     const a = await um(db, "select aparelho.nome as nome, conta.usuario as usuario from aparelho join conta on conta.id=aparelho.conta_id where aparelho.id=?", parseInt(f.id));
     await roda(db, "delete from aparelho where id=?", parseInt(f.id)); msg = "Aparelho removido.";
@@ -333,6 +352,23 @@ async function api(db, req, p, ip) {
     await anotar(db, ip, "cadastro");
     const r = resumo(k, tok); r.senha = senha;
     return json(200, r);
+  }
+  if (p === "/api/recuperar") {
+    // Recuperar a senha: nome, sobrenome e WhatsApp têm de bater com o cadastro. A nova senha fica preparada e só passa
+    // a valer quando o administrador a envia pelo WhatsApp da própria conta (ninguém troca a senha de outra pessoa).
+    if ((await contar(db, ip, "recuperar", 86400)) >= 5) return json(429, { ok: false, erro: "Muitos pedidos por esta rede hoje. Tente amanhã ou fale com o suporte." });
+    await anotar(db, ip, "recuperar");
+    const limpa = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase().replace(/\s+/g, " ");
+    const nome = limpa(d.nome_pessoa), sob = limpa(d.sobrenome), zap = soNumeros(d.whatsapp).replace(/^55(?=\d{10,11}$)/, "");
+    if (nome.length < 2 || sob.length < 2 || zap.length < 10) return json(400, { ok: false, erro: "Preencha nome, sobrenome e WhatsApp com DDD." });
+    const k = (await todos(db, "select * from conta where whatsapp like ?", "%" + zap.slice(-8)))
+      .find(c => soNumeros(c.whatsapp).replace(/^55(?=\d{10,11}$)/, "") === zap && limpa(c.nome) === nome && limpa(c.sobrenome) === sob);
+    if (!k) { await registrar(db, "Recuperação recusada (dados não conferem)", "", `${d.nome_pessoa || ""} ${d.sobrenome || ""} · ${ip}`); return json(404, { ok: false, erro: "Não encontramos um cadastro com esses dados. Confira nome, sobrenome e WhatsApp (com DDD), iguais aos do cadastro." }); }
+    const nova = novaSenha();
+    await roda(db, "delete from recuperacao where conta_id=? and enviado is null", k.id);
+    await roda(db, "insert into recuperacao(conta_id,senha_cifrada,quando,aparelho) values(?,?,?,?)", k.id, await cifra(db, nova), agora(), String(d.nome || "").slice(0, 60));
+    await registrar(db, "Pedido de nova senha", k.usuario, `${String(d.nome || "").slice(0, 60)} · aguardando envio pelo WhatsApp`);
+    return json(200, { ok: true, msg: `Dados conferidos! Você vai receber o seu código e uma nova senha no WhatsApp terminado em ${zap.slice(-2)}.` });
   }
   const a = await um(db, "select * from aparelho where token=?", String(d.token || ""));
   if (!a) return json(401, { ok: false, erro: "Sessão encerrada. Entre de novo." });
