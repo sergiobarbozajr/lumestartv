@@ -428,13 +428,13 @@ fun TextoCabe(t: String, sp: Int, cor: Color, peso: FontWeight = FontWeight.Medi
 private enum class Aba(val titulo: String) { NACIONAL("NACIONAL"), INTERNACIONAL("INTERNACIONAL"), MUNDO("MUNDO"), FAVORITOS("FAVORITOS") }
 
 /** Item da lista: uma rádio ou um título de grupo (ex.: o estado, dentro da lista de um país). */
-private class Item(val e: Estacao?, val titulo: String = "")
+private class ItemRadio(val e: Estacao?, val titulo: String = "")
 
 /** Lista com títulos de grupo quando muda o estado/país (só nas listas grandes). */
-private fun comGrupos(l: List<Estacao>, grupo: ((Estacao) -> String)?): List<Item> {
-    if (grupo == null) return l.map { Item(it) }
-    val out = ArrayList<Item>(l.size + 40); var ult: String? = null
-    for (e in l) { val g = grupo(e); if (g != ult) { out.add(Item(null, g)); ult = g }; out.add(Item(e)) }
+private fun comGrupos(l: List<Estacao>, grupo: ((Estacao) -> String)?): List<ItemRadio> {
+    if (grupo == null) return l.map { ItemRadio(it) }
+    val out = ArrayList<ItemRadio>(l.size + 40); var ult: String? = null
+    for (e in l) { val g = grupo(e); if (g != ult) { out.add(ItemRadio(null, g)); ult = g }; out.add(ItemRadio(e)) }
     return out
 }
 
@@ -523,17 +523,17 @@ fun RadioPage(st: AppState, locked: Boolean) {
     // ---- a lista (playlist) da tela ----
     // (guardada: só é refeita quando os dados mudam, não a cada movimento do foco — listas de milhares de rádios)
     val favs = Radio.favoritas
-    val itens: List<Item>? = remember(achadas, regiao, aba, daCidade, doEstado, doPais, doMundo, favs, PP.radioCidade) { when {
+    val itens: List<ItemRadio>? = remember(achadas, regiao, aba, daCidade, doEstado, doPais, doMundo, favs, PP.radioCidade) { when {
         achadas != null -> comGrupos(achadas!!, if (regiao?.tipo == "pais") { e: Estacao -> e.estado.takeIf { it.isNotBlank() && it != e.paisNome } ?: "Sem estado informado" } else null)
         aba == Aba.NACIONAL -> daCidade?.let { c ->
             val cid = PP.radioCidade.substringBefore(','); val ids = c.map { it.id }.toHashSet()
             val resto = doEstado.filter { it.id !in ids }
-            (if (c.isNotEmpty()) listOf(Item(null, cid)) + c.map { Item(it) } else emptyList()) +
-                (if (resto.isNotEmpty()) listOf(Item(null, "Todo o estado · " + PP.radioEstado)) + resto.map { Item(it) } else emptyList())
+            (if (c.isNotEmpty()) listOf(ItemRadio(null, cid)) + c.map { ItemRadio(it) } else emptyList()) +
+                (if (resto.isNotEmpty()) listOf(ItemRadio(null, "Todo o estado · " + PP.radioEstado)) + resto.map { ItemRadio(it) } else emptyList())
         }
         aba == Aba.INTERNACIONAL -> doPais?.let { l -> comGrupos(l) { e -> e.estado.takeIf { it.isNotBlank() && it != e.paisNome } ?: "Sem estado informado" } }
         aba == Aba.MUNDO -> doMundo?.let { l -> comGrupos(l) { e -> e.paisNome.ifBlank { e.pais } } }
-        else -> Radio.ordenar(favs).map { Item(it) }
+        else -> Radio.ordenar(favs).map { ItemRadio(it) }
     } }
     val estacoes = remember(itens) { itens?.mapNotNull { it.e } ?: emptyList() }
     val ids = remember(estacoes) { estacoes.map { it.id }.toHashSet() }
