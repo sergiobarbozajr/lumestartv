@@ -140,9 +140,16 @@ object Mapas {
      *  - sem estado nem posição válidos → só o país.
      */
     class Origem(val acesa: Set<Regiao>, val lat: Double, val lon: Double, val exato: Boolean)
+    /** A posição fica colada no contorno do estado? (o mapa simplificado corta um pouco o litoral) */
+    private fun perto(r: Regiao, lat: Double, lon: Double, tol: Float): Boolean {
+        if (lat.isNaN() || lon.isNaN()) return false
+        val x = lon.toFloat(); val y = lat.toFloat()
+        return r.aneis.any { a -> var i = 0; var achou = false; while (i + 1 < a.size) { if (kotlin.math.abs(a[i] - x) < tol && kotlin.math.abs(a[i + 1] - y) < tol) { achou = true; break }; i += 2 }; achou }
+    }
     fun origem(m: Mapa, e: Estacao): Origem {
-        val ponto = porPonto(m, e.lat, e.lon)
         val nome = porNome(m, e.uf, if (e.estado == e.paisNome) "" else e.estado)
+        // no litoral o contorno simplificado fica um pouco para dentro: posição a até ~35 km do estado informado conta como dentro dele
+        val ponto = porPonto(m, e.lat, e.lon) ?: nome?.takeIf { perto(it, e.lat, e.lon, .35f) }
         val grupo = if (nome == null && e.estado != e.paisNome) grupo(m, e.estado) else emptyList()
         return when {
             ponto != null && (nome == null && grupo.isEmpty() || ponto == nome || ponto in grupo) -> Origem(setOf(ponto), e.lat, e.lon, true)

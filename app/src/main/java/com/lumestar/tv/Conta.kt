@@ -65,6 +65,8 @@ object Conta {
     var vence by mutableStateOf(""); private set
     var reativarAte by mutableStateOf(""); private set
     var teste by mutableStateOf(false); private set
+    /** Plano do assinante (Basic, Premium ou Prime), definido no painel. */
+    var plano by mutableStateOf(""); private set
     /** o usuário escolheu "continuar como convidado" nesta abertura */
     var convidado by mutableStateOf(false); private set
 
@@ -152,7 +154,7 @@ object Conta {
         app = c.applicationContext
         val p = sp()
         usuario = p.getString("usuario", "").orEmpty(); nome = p.getString("nome", "").orEmpty(); estado = p.getString("estado", "").orEmpty()
-        vence = p.getString("vence", "").orEmpty(); reativarAte = p.getString("reativar", "").orEmpty(); teste = p.getBoolean("teste", false)
+        vence = p.getString("vence", "").orEmpty(); reativarAte = p.getString("reativar", "").orEmpty(); teste = p.getBoolean("teste", false); plano = p.getString("plano", "").orEmpty()
         convidado = false // a tela de entrada volta a cada abertura para quem não entrou
         premiumAntes = premium
         if (logado) atualizar() else if (usuarioSalvo.isNotEmpty() && senhaSalva.isNotEmpty()) entrar(usuarioSalvo, senhaSalva) { _, _ -> }
@@ -190,7 +192,7 @@ object Conta {
         token?.let { e.putString("token", it) }
         e.putString("usuario", j.optString("usuario")).putString("nome", (j.optString("nome") + " " + j.optString("sobrenome")).trim())
             .putString("estado", j.optString("estado")).putString("vence", j.optString("vence")).putString("reativar", j.optString("reativar_ate"))
-            .putBoolean("teste", j.optBoolean("teste")).putString("srv_conta", j.optString("servidor").trim().trimEnd('/'))
+            .putBoolean("teste", j.optBoolean("teste")).putString("plano", j.optString("plano")).putString("srv_conta", j.optString("servidor").trim().trimEnd('/'))
         // contato com o servidor: a data dele vira a referência e a contagem sem internet recomeça
         val srvHoje = j.optString("hoje")
         if (srvHoje.isNotBlank()) {
@@ -201,15 +203,15 @@ object Conta {
         e.apply()
         val venciaAntes = vence; val estadoAntes = estado
         usuario = j.optString("usuario"); nome = (j.optString("nome") + " " + j.optString("sobrenome")).trim(); estado = j.optString("estado")
-        vence = j.optString("vence"); reativarAte = j.optString("reativar_ate"); teste = j.optBoolean("teste")
+        vence = j.optString("vence"); reativarAte = j.optString("reativar_ate"); teste = j.optBoolean("teste"); plano = j.optString("plano")
         // assinatura renovada: o vencimento foi para frente (e a conta está ativa) → boas-vindas da assistente
         val renovou = try { venciaAntes.isNotBlank() && LocalDate.parse(vence).isAfter(LocalDate.parse(venciaAntes)) } catch (e: Throwable) { false }
         if (estado == "ativa" && !teste && (renovou || (estadoAntes == "vencida" && venciaAntes.isNotBlank()))) Recepcao.renovou(nome)
     }
 
     private fun limpar() {
-        sp().edit().remove("token").remove("usuario").remove("nome").remove("estado").remove("vence").remove("reativar").remove("teste").remove("srv_conta").apply()
-        usuario = ""; nome = ""; estado = ""; vence = ""; reativarAte = ""; teste = false
+        sp().edit().remove("token").remove("usuario").remove("nome").remove("estado").remove("vence").remove("reativar").remove("teste").remove("plano").remove("srv_conta").apply()
+        usuario = ""; nome = ""; estado = ""; vence = ""; reativarAte = ""; teste = false; plano = ""
     }
 
     private fun lembrar(u: String, s: String) { sp().edit().putString("u", u.trim()).putString("s", Secret.enc(s)).apply() }
@@ -319,7 +321,8 @@ object Conta {
         if (j == null && e == "ativa" && relogioAtrasado) return "O relógio da TV está atrasado. Acerte a data e a hora para liberar a assinatura."
         if (j == null && e == "ativa" && precisaContato()) return "Faz mais de $OFFLINE_DIAS dias sem falar com o servidor. Conecte à internet para conferir a assinatura."
         return when (e) {
-            "ativa" -> if (t) "Teste grátis até $v." else "Conta ativa até $v."
+            // assinante: o vencimento mostrado é o do plano (Basic, Premium ou Prime) cadastrado no painel
+            "ativa" -> if (t) "Teste grátis até $v." else "Plano ${(j?.optString("plano") ?: plano).ifBlank { "Premium" }} ativo até $v."
             "vencida" -> "Conta vencida em $v. Você pode reativar até $r."
             "expirada" -> "Conta vencida em $v e fora do prazo de reativação ($r)."
             "bloqueada" -> "Conta bloqueada. Fale com o suporte."

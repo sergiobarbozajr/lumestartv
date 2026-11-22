@@ -52,7 +52,8 @@ import kotlin.math.sin
 class IntroPlan {
     companion object {
         const val TB = 4.7      // big bang
-        const val NAME = 5.5    // o nome começa a acender
+        const val NAME = 5.5    // as letras chegam em fragmentos
+        const val INTERF = 6.6  // fragmentos juntos: o nome inteiro surge com a interferência
         const val BLACK = 8.6   // apagão
         const val END = 9.0     // abre o app pelo buraco de minhoca
     }
@@ -190,16 +191,9 @@ object Space {
      * [d] é o Doppler: > 1 vem na nossa direção (mais branco), < 1 se afasta (mais violeta e escuro).
      */
     private fun corDisco(f: Float, a: Float, d: Float = 1f): Int {
-        var r: Float; var g: Float; var b: Float
-        when {
-            f < .20f -> { val k = f / .20f; r = 1f - .04f * k; g = 1f - .08f * k; b = 1f }                       // branco
-            f < .48f -> { val k = (f - .20f) / .28f; r = .96f - .12f * k; g = .92f - .18f * k; b = 1f }           // lilás claro
-            f < .78f -> { val k = (f - .48f) / .30f; r = .84f - .20f * k; g = .74f - .26f * k; b = 1f - .04f * k } // lilás
-            else -> { val k = (f - .78f) / .22f; r = .64f - .22f * k; g = .48f - .22f * k; b = .96f - .30f * k }   // violeta
-        }
-        val x = ((d - 1f) / .9f).coerceIn(-1f, 1f)
-        if (x > 0) { r += (1f - r) * .55f * x; g += (1f - g) * .6f * x; b += (1f - b) * .5f * x }   // chegando: mais branco
-        else { val y = -x; r *= 1f - .30f * y; g *= 1f - .45f * y; b *= 1f - .10f * y }             // indo: violeta mais escuro
+        // só luz branca (pedido de 20/11): branco puro perto do horizonte até cinza frio na borda
+        val v = 1f - .62f * f
+        val r = v; val g = v; val b = min(1f, v + .03f)
         return argb(a.coerceIn(0f, 1f), r.coerceIn(0f, 1f), g.coerceIn(0f, 1f), b.coerceIn(0f, 1f))
     }
 
@@ -298,24 +292,21 @@ object Space {
         val ys = .14f
         val g = -(t * 2.6f * spin) * 57.29578f                // giro rápido do disco (graus): tira a nitidez das faixas
         val gl = g * 1.4f
-        // luz espalhada pelo gás e halo ofuscado colado na sombra
-        // (luz mais contida: as camadas somam luz umas sobre as outras e estouravam em branco no fundo do disco)
-        radial(c, cx, cy, R * 4.2f, intArrayOf(argb(.15f, .86f, .80f, 1f), argb(.06f, .62f, .48f, .95f), argb(0f, .25f, .15f, .5f)), floatArrayOf(0f, .35f, 1f), true)
-        radial(c, cx, cy, R * 1.9f, intArrayOf(0, 0, argb(.26f, .80f, .70f, 1f), argb(.11f, .62f, .50f, 1f), argb(0f, .3f, .2f, .6f)), floatArrayOf(0f, .5f, .545f, .62f, 1f), true)
+        // sem névoa em volta (pedido de 20/11): fundo escuro e profundo; a única luz é a dos anéis e do disco branco
         // disco de trás e as imagens dobradas pela gravidade
-        camada(c, texDisco, cx, cy, R * 4.6f, ys, g, true, .55f)
+        camada(c, texDisco, cx, cy, R * 4.6f, ys, g, true, .42f)
         camada(c, texDoppler, cx, cy, R * 4.6f, ys, 0f, true, .32f)
         camada(c, texLente, cx, cy, R * 2.05f, .88f, gl, true, .62f)
         camada(c, texLente, cx, cy, R * 1.45f, .93f, gl, false, .62f)
+        // sombra funda e nítida (sem borda ofuscada)
+        fill.xfermode = null; fill.color = 0xFF000000.toInt(); c.drawCircle(cx, cy, R * 1.015f, fill)
+        // anéis do horizonte de eventos: luz branca e nítida
         stroke.xfermode = add
-        // anel de fótons: luz que deu voltas no buraco (fino e muito claro) + um segundo anel mais fraco
-        stroke.strokeWidth = 10 * s; stroke.color = argb(.12f, .85f, .76f, 1f); c.drawCircle(cx, cy, R * 1.025f, stroke)
-        stroke.strokeWidth = 3.2f * s; stroke.color = argb(.28f, .98f, .97f, 1f); c.drawCircle(cx, cy, R * 1.025f, stroke)
+        stroke.strokeWidth = 1.8f * s; stroke.color = argb(.95f, 1f, 1f, 1f); c.drawCircle(cx, cy, R * 1.025f, stroke)
+        stroke.strokeWidth = .8f * s; stroke.color = argb(.45f, 1f, 1f, 1f); c.drawCircle(cx, cy, R * 1.065f, stroke)
         stroke.xfermode = null
-        // sombra: um pouco maior que o horizonte, com a borda suave
-        radial(c, cx, cy, R * 1.03f, intArrayOf(0xFF000000.toInt(), 0xFF000000.toInt(), 0x00000000), floatArrayOf(0f, .93f, 1f))
         // disco da frente passando na frente da sombra
-        camada(c, texDisco, cx, cy, R * 4.6f, ys, g, false, .55f)
+        camada(c, texDisco, cx, cy, R * 4.6f, ys, g, false, .42f)
         camada(c, texDoppler, cx, cy, R * 4.6f, ys, 0f, false, .32f)
     }
 
@@ -504,7 +495,75 @@ private fun drawIntro(c: Canvas, plan: IntroPlan, text: Paint, t: Float, W: Floa
         if (k < 1.1f) { Space.fill.color = rgba(0xFFFFFF, max(0f, 1 - k * 1.3f)); c.drawRect(0f, 0f, W, H, Space.fill) }
     }
     // nome LumeStarTV
-    if (t >= IntroPlan.NAME) drawName(c, plan, text, t, s, cx, cy)
+    if (t >= IntroPlan.NAME && t < IntroPlan.INTERF + .35f) Fragmentos.desenhar(c, text, t, s, cx, cy)
+    if (t >= IntroPlan.INTERF - .2f) drawName(c, plan, text, t, s, cx, cy)
+}
+
+/**
+ * Letras chegando em fragmentos (branco, azul, lilás, roxo e alguns vermelhos) que se tocam e se juntam formando o nome;
+ * em seguida o nome inteiro surge com a interferência (drawName). Os pontos-alvo saem do próprio desenho das letras,
+ * calculados uma vez por tamanho de tela; o desenho é feito em 9 chamadas (uma por cor), leve até no Fire TV.
+ */
+private object Fragmentos {
+    private var chave = ""
+    private var n = 0
+    private var tx = FloatArray(0); private var ty = FloatArray(0); private var sx = FloatArray(0); private var sy = FloatArray(0)
+    private var atraso = FloatArray(0); private var curva = FloatArray(0); private var cor = IntArray(0)
+    private val CORES = intArrayOf(0xFFFFFF, 0xF1F4FF, 0x5AA8FF, 0x7FB7FF, 0xB48CFF, 0xC9B8FF, 0x7B4DFF, 0x9B5CFF, 0xFF3A5A)
+    private var buf = Array(CORES.size) { FloatArray(0) }
+    private val tinta = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.SQUARE; style = Paint.Style.STROKE }
+
+    private fun preparar(p: Paint, W: Int, H: Int, s: Float, cx: Float, cy: Float) {
+        val k = "${W}x$H"; if (k == chave) return
+        val esc = .5f   // mapa das letras em meia resolução: leve de gerar
+        val bw = max(1, (W * esc).toInt()); val bh = max(1, (H * esc).toInt())
+        val bmp = android.graphics.Bitmap.createBitmap(bw, bh, android.graphics.Bitmap.Config.ALPHA_8)
+        val cv = Canvas(bmp)
+        val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = p.typeface; textSize = 178 * s * esc; color = 0xFFFFFFFF.toInt() }
+        val word = "LumeStarTV"; val ww = tp.measureText(word); val fm = tp.fontMetrics
+        val x0 = cx * esc - ww / 2; val base = cy * esc - (fm.ascent + fm.descent) / 2
+        cv.drawText(word, x0, base, tp)
+        val rb = bmp.rowBytes; val px = ByteArray(rb * bh); bmp.copyPixelsToBuffer(java.nio.ByteBuffer.wrap(px)); bmp.recycle()
+        val passo = max(2, (3.6f * s * esc).toInt())
+        val xs = ArrayList<Float>(); val ys = ArrayList<Float>()
+        var y = 0; while (y < bh) { var x = 0; while (x < bw) { if ((px[y * rb + x].toInt() and 0xFF) > 120) { xs.add(x / esc); ys.add(y / esc) }; x += passo }; y += passo }
+        n = xs.size
+        val rnd = Random(7)
+        tx = FloatArray(n) { xs[it] }; ty = FloatArray(n) { ys[it] }
+        sx = FloatArray(n); sy = FloatArray(n); atraso = FloatArray(n); curva = FloatArray(n); cor = IntArray(n)
+        for (i in 0 until n) {
+            val ang = rnd.nextFloat() * 6.2832f; val raio = (40 + rnd.nextFloat() * 420) * s
+            sx[i] = cx + cos(ang) * raio; sy[i] = cy + sin(ang) * raio * .6f
+            atraso[i] = (tx[i] - x0 / esc) / (ww / esc) * .4f + rnd.nextFloat() * .18f
+            curva[i] = (rnd.nextFloat() - .5f) * 120
+            cor[i] = if (rnd.nextFloat() < .07f) CORES.size - 1 else rnd.nextInt(CORES.size - 1)
+        }
+        buf = Array(CORES.size) { k2 -> FloatArray(cor.count { it == k2 } * 2) }
+        chave = k
+    }
+
+    fun desenhar(c: Canvas, p: Paint, t: Float, s: Float, cx: Float, cy: Float) {
+        preparar(p, c.width, c.height, s, cx, cy)
+        if (n == 0) return
+        val ini = IntroPlan.NAME.toFloat(); val dur = (IntroPlan.INTERF - IntroPlan.NAME).toFloat() * .9f
+        val entra = min(1f, (t - ini) / .35f); val sai = if (t > IntroPlan.INTERF) max(0f, 1f - (t - IntroPlan.INTERF.toFloat()) / .35f) else 1f
+        val usados = IntArray(CORES.size)
+        var juntos = 0
+        for (i in 0 until n) {
+            val u = ((t - ini - atraso[i]) / dur).coerceIn(0f, 1f)
+            val e = if (u < .5f) 4 * u * u * u else 1 - (-2 * u + 2).let { it * it * it } / 2
+            val cv = sin(u * PI.toFloat()) * curva[i] * s
+            val k = cor[i]; val o = usados[k]
+            buf[k][o] = sx[i] + (tx[i] - sx[i]) * e - cv * .4f; buf[k][o + 1] = sy[i] + (ty[i] - sy[i]) * e + cv * .25f
+            usados[k] = o + 2
+            if (u > .92f) juntos++
+        }
+        // ao se tocarem, os fragmentos engrossam e se fundem
+        val grossura = (2.4f + 1.2f * juntos / n) * s
+        tinta.xfermode = Space.add; tinta.strokeWidth = grossura
+        for (k in CORES.indices) { if (usados[k] == 0) continue; tinta.color = rgba(CORES[k], entra * sai * .9f); c.drawPoints(buf[k], 0, usados[k], tinta) }
+        tinta.xfermode = null
+    }
 }
 
 /** Número pseudoaleatório estável (0..1) para um quadro e uma semente: a interferência é a mesma a cada abertura. */
@@ -517,13 +576,13 @@ private fun ruido(q: Int, k: Int): Float { var x = q * 374761393 + k * 668265263
  */
 private fun drawName(c: Canvas, plan: IntroPlan, p: Paint, t: Float, s: Float, cx: Float, cy: Float) {
     val word = "LumeStarTV"
-    val start = IntroPlan.NAME.toFloat(); val black = IntroPlan.BLACK.toFloat()
+    val start = IntroPlan.INTERF.toFloat(); val black = IntroPlan.BLACK.toFloat()
     val fade = if (t > black - .18f) max(0f, (black - t) / .18f) else 1f
     val q = (t * 30).toInt()                       // a interferência muda 30 vezes por segundo, como vídeo
     val W = c.width.toFloat(); val H = c.height.toFloat()
     // força da falha: forte na entrada (0,8 s), depois estalos curtos e uma falha final
     val entrada = 1f - ((t - start) / .8f).coerceIn(0f, 1f)
-    val estalo = listOf(6.6f, 7.35f, 7.9f).fold(0f) { m, a -> max(m, 1f - kotlin.math.abs(t - a) / .07f) }
+    val estalo = listOf(7.45f, 7.85f, 8.15f).fold(0f) { m, a -> max(m, 1f - kotlin.math.abs(t - a) / .07f) }
     val saida = ((t - (black - .45f)) / .3f).coerceIn(0f, 1f)
     val falha = max(entrada, max(estalo.coerceAtLeast(0f) * .7f, saida))
     p.textSize = 178 * s

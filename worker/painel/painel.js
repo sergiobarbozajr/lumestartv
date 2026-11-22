@@ -87,7 +87,7 @@ function estado(k) {
 function resumo(k, tok) {
   const v = data(k.vence), st = estado(k);
   const r = { ok: true, usuario: k.usuario, nome: k.nome || "", sobrenome: k.sobrenome || "", estado: st, premium: st === "ativa",
-    teste: !!k.teste, servidor: (k.servidor || "").trim(), hoje: hoje(), vence: v || "", reativar_ate: v ? somaDias(v, k.reativar_dias || 0) : "" };
+    teste: !!k.teste, plano: k.teste ? "" : (k.plano || "Premium"), servidor: (k.servidor || "").trim(), hoje: hoje(), vence: v || "", reativar_ate: v ? somaDias(v, k.reativar_dias || 0) : "" };
   if (tok) r.token = tok;
   return r;
 }
@@ -160,7 +160,7 @@ async function lista(db, msg, mostrar, abrir) {
   };
   const bolinha = k => {
     const st = estado(k), ok = st === "ativa";
-    const rot = ok ? (k.teste ? "teste grátis" : "ativo · com acesso") : (st === "vencida" || st === "sem data" ? "aguardando acesso" : st);
+    const rot = ok ? (k.teste ? "teste grátis" : `${e(k.plano || "Premium")} · com acesso`) : (st === "vencida" || st === "sem data" ? "aguardando acesso" : st);
     return `<span class='dot ${ok ? "verde" : "amarelo"}'></span>${rot}`;
   };
   let linhas = "", painel = "";
@@ -187,7 +187,7 @@ async function lista(db, msg, mostrar, abrir) {
           <label>Vence<input type=date name=vence value=${e(k.vence)} required></label>
           <label>Pago em<input type=date name=pago_em value=${e(k.pago_em)}></label>
           <label>Dias p/ reativar<input type=number name=reativar_dias min=0 max=90 value=${k.reativar_dias ?? 0}></label>
-          <label>Tipo<select name=teste><option value=1 ${k.teste ? "selected" : ""}>teste grátis</option><option value=0 ${k.teste ? "" : "selected"}>assinatura</option></select></label>
+          <label>Plano<select name=plano>${["teste grátis", "Basic", "Premium", "Prime"].map(pl => `<option value="${pl}" ${(k.teste ? "teste grátis" : (k.plano || "Premium")) === pl ? "selected" : ""}>${pl}</option>`).join("")}</select></label>
           <label>Situação<select name=ativo><option value=1 ${k.ativo ? "selected" : ""}>liberada</option><option value=0 ${k.ativo ? "" : "selected"}>bloqueada</option></select></label>
           <label>Nova senha<input name=senha placeholder="(manter a atual)"></label>
           <button>Salvar alterações</button></form>
@@ -265,8 +265,9 @@ async function postAdmin(db, req, p, ip) {
     else {
       const novo = { usuario: novoU, nome: (f.nome || "").trim(), sobrenome: (f.sobrenome || "").trim(), whatsapp: soNumeros(f.whatsapp),
         servidor: (f.servidor || "").trim().replace(/\/+$/, ""), vence: f.vence, pago_em: f.pago_em || null, reativar_dias: parseInt(f.reativar_dias || "0") || 0,
-        teste: parseInt(f.teste || "0"), ativo: parseInt(f.ativo ?? "1") };
-      const nomes = { usuario: "código", nome: "nome", sobrenome: "sobrenome", whatsapp: "WhatsApp", servidor: "servidor", vence: "vencimento", pago_em: "pagamento", reativar_dias: "prazo de reativação", teste: "tipo", ativo: "situação" };
+        teste: f.plano === "teste grátis" ? 1 : f.plano ? 0 : parseInt(f.teste || "0"),
+        plano: ["Basic", "Premium", "Prime"].includes(f.plano) ? f.plano : (antes.plano || null), ativo: parseInt(f.ativo ?? "1") };
+      const nomes = { usuario: "código", nome: "nome", sobrenome: "sobrenome", whatsapp: "WhatsApp", servidor: "servidor", vence: "vencimento", pago_em: "pagamento", reativar_dias: "prazo de reativação", teste: "tipo", plano: "plano", ativo: "situação" };
       const mud = Object.entries(novo).filter(([k, v]) => String(antes[k] ?? "") !== String(v ?? "")).map(([k, v]) => `${nomes[k]} ${antes[k] ?? "—"} → ${v ?? "—"}`);
       await roda(db, "update conta set " + Object.keys(novo).map(k => k + "=?").join(", ") + " where id=?", ...Object.values(novo), antes.id);
       if (f.senha) {
