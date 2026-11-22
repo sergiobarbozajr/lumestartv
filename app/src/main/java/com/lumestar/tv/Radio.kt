@@ -145,12 +145,13 @@ object Radio {
     private fun enc(t: String) = URLEncoder.encode(t.trim(), "UTF-8")
 
     // ---------- ordem padrão das listas ----------
-    private val RX_FM = Regex("(?<![\\d.,])(\\d{2,3})[.,](\\d)(?![\\d])")
-    private val RX_AM = Regex("(?i)(?:\\bam\\s*(\\d{3,4})\\b|\\b(\\d{3,4})\\s*(?:am|khz)\\b)")
+    // [0-9] e não \d: no Android o \d também pega dígitos "enfeitados" (ex.: 𝟙𝟘𝟞), que toDouble não lê
+    private val RX_FM = Regex("(?<![0-9.,])([0-9]{2,3})[.,]([0-9])(?![0-9])")
+    private val RX_AM = Regex("(?i)(?:\\bam\\s*([0-9]{3,4})\\b|\\b([0-9]{3,4})\\s*(?:am|khz)\\b)")
     /** Frequência no nome (FM 87,5–108 MHz ou AM em kHz): é ela que dá a ordem numérica. */
     fun frequencia(nome: String): Double? {
-        RX_FM.find(nome)?.let { m -> val v = m.groupValues[1].toDouble() + m.groupValues[2].toDouble() / 10; if (v in 87.0..108.1) return v }
-        RX_AM.find(nome)?.let { m -> val v = (m.groupValues[1].ifBlank { m.groupValues[2] }).toDouble(); if (v in 530.0..1710.0) return 1000 + v }
+        RX_FM.find(nome)?.let { m -> val v = (m.groupValues[1].toDoubleOrNull() ?: return null) + (m.groupValues[2].toDoubleOrNull() ?: 0.0) / 10; if (v in 87.0..108.1) return v }
+        RX_AM.find(nome)?.let { m -> val v = (m.groupValues[1].ifBlank { m.groupValues[2] }).toDoubleOrNull() ?: return null; if (v in 530.0..1710.0) return 1000 + v }
         return null
     }
     private fun chave(t: String) = semAcento(t).lowercase().replace(Regex("[^a-z0-9 ]"), " ").trim()
