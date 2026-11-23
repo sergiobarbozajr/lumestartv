@@ -98,7 +98,18 @@ jobs:
           gradle :app:assembleRelease -Pteste --no-daemon -q
           cp app/build/outputs/apk/release/app-release.apk LumeStarTV-teste.apk
 
-      - name: Guardar o APK
+      # O APK passa para os outros trabalhos pelo cache (limite próprio de 10 GB por repositório), não pelos
+      # "artifacts": com o repositório privado a cota de artifacts da conta (500 MB) enche e travou a 0.12.11.
+      - name: Passar o APK para o teste e a publicação
+        uses: actions/cache/save@v4
+        with:
+          key: apk-${{ github.run_id }}
+          path: |
+            LumeStarTV.apk
+            LumeStarTV-teste.apk
+
+      - name: Guardar o APK (para baixar pela página do CI, se houver cota)
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: LumeStarTV-apk
@@ -143,9 +154,13 @@ jobs:
     timeout-minutes: 40 # o emulador às vezes trava; sem limite seguraria a publicação por até 6 h
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/cache/restore@v4
         with:
-          name: LumeStarTV-apk
+          key: apk-${{ github.run_id }}
+          fail-on-cache-miss: true
+          path: |
+            LumeStarTV.apk
+            LumeStarTV-teste.apk
       - name: Ativar KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -163,6 +178,7 @@ jobs:
           script: bash tools/teste.sh
       - name: Guardar capturas e registros
         if: always()
+        continue-on-error: true # também vão para o ramo "capturas" logo abaixo
         uses: actions/upload-artifact@v4
         with:
           name: teste-capturas
@@ -186,9 +202,13 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/cache/restore@v4
         with:
-          name: LumeStarTV-apk
+          key: apk-${{ github.run_id }}
+          fail-on-cache-miss: true
+          path: |
+            LumeStarTV.apk
+            LumeStarTV-teste.apk
       - name: Publicar a versao para a atualizacao dentro do app
         uses: softprops/action-gh-release@v2
         with:
