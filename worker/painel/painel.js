@@ -2,8 +2,14 @@
  * Painel de contas do LumeStarTV na Cloudflare (Workers + D1): mesma API e mesmas telas do painel.py,
  * mas sempre no ar, com HTTPS, sem depender do computador de casa.
  *
- * API do app: POST /api/entrar, /api/cadastrar, /api/estado, /api/sair (JSON)
+ * API do app: POST /api/entrar, /api/cadastrar, /api/estado, /api/sair, /api/versao (JSON)
+ *             GET  /app/apk (a atualização, só com o bilhete que /api/versao entrega a um aparelho liberado)
  * Painel:     /admin
+ *
+ * Servidores: o painel guarda a lista de servidores e qual está ativo. Conta no "padrão" segue o ativo; conta com
+ * servidor escolhido fica nele. O app recebe isso sozinho (o cliente nunca vê nem digita endereço).
+ * Atualização: o repositório é privado, então o APK publicado fica guardado aqui (KV, em partes) e só sai para o
+ * aparelho que se identificou com o seu código + chave e está liberado no painel.
  *
  * Senhas: PBKDF2-SHA256 com sal (o plano grátis limita o tempo de processador, por isso 10 mil rodadas, com
  * limite de tentativas por endereço). A senha do cliente também fica cifrada (chave em config.chave_cifra,
@@ -66,6 +72,16 @@ const roda = (db, sql, ...p) => db.prepare(sql).bind(...p).run();
 async function config(db, chave, padrao = "") { const r = await um(db, "select valor from config where chave=?", chave); return r ? r.valor : padrao; }
 const registrar = (db, acao, usuario = "", detalhe = "") => roda(db, "insert into historico(quando,acao,usuario,detalhe) values(?,?,?,?)", agora(), acao, usuario, String(detalhe).slice(0, 300));
 
+// ---------------- servidores ----------------
+async function servidores(db) { return await todos(db, "select * from servidor order by id"); }
+/** Endereço do servidor ativo ("" = este painel na nuvem). */
+async function servidorAtivo(db) {
+  const id = await config(db, "servidor_ativo", "");
+  if (!id) return "";
+  const r = await um(db, "select endereco from servidor where id=?", parseInt(id));
+  return r ? r.endereco : "";
+}
+
 async function criarConta(db, usuario, senha, nome, vence, sobrenome = "", whatsapp = "", teste = 0, origem = "painel", aparelhoCad = null, pago = true) {
   const [h, sal] = await hashSenha(senha);
   await roda(db, "insert into conta(usuario,hash,sal,nome,vence,pago_em,criado,senha_cifrada,sobrenome,whatsapp,teste,origem,aparelho_cad) values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -84,10 +100,10 @@ function estado(k) {
   if (h <= somaDias(v, k.reativar_dias || 0)) return "vencida";
   return "expirada";
 }
-function resumo(k, tok) {
+function resumo(k, tok, ativo = "") {
   const v = data(k.vence), st = estado(k);
   const r = { ok: true, usuario: k.usuario, nome: k.nome || "", sobrenome: k.sobrenome || "", estado: st, premium: st === "ativa",
-    teste: !!k.teste, plano: k.teste ? "" : (k.plano || "Premium"), servidor: (k.servidor || "").trim(), hoje: hoje(), vence: v || "", reativar_ate: v ? somaDias(v, k.reativar_dias || 0) : "" };
+    teste: !!k.teste, plano: k.teste ? "" : (k.plano || "Premium"), servidor: (k.servidor || "").trim() || ativo, hoje: hoje(), vence: v || "", reativar_ate: v ? somaDias(v, k.reativar_dias || 0) : "" };
   if (tok) r.token = tok;
   return r;
 }
@@ -120,7 +136,7 @@ button.sec{background:#243069;color:#eef2ff}
 .cod.g{font-size:38px;letter-spacing:6px;margin:4px 0 6px}.senha.g{font-size:20px}
 .tag{background:#243069;border-radius:6px;padding:1px 6px;font-size:11px;color:#9aa6d6}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;vertical-align:middle}
-.dot.verde{background:#52d6a8;box-shadow:0 0 8px #52d6a8}.dot.amarelo{background:#ffd166;box-shadow:0 0 8px #ffd166}
+.dot.verde{background:#52d6a8;box-shadow:0 0 8px #52d6a8}.dot.amarelo{background:#ffd166;box-shadow:0 0 8px #ffd166}.dot.vermelho{background:#ff6f8e;box-shadow:0 0 8px #ff6f8e}
 td.acoes{white-space:nowrap}td.acoes form{display:inline}a.btn{display:inline-block;padding:9px 12px;border-radius:8px;background:#243069;color:#eef2ff;text-decoration:none;font-weight:700;font-size:14px;margin-right:6px}
 tr.sel td{background:#0e1538}.com-painel main{margin-right:400px}
 aside{position:fixed;top:0;right:0;bottom:0;width:380px;overflow:auto;background:#0b1130;border-left:1px solid #243069;padding:18px;box-sizing:border-box;box-shadow:-12px 0 40px #0008}
@@ -151,6 +167,10 @@ async function lista(db, msg, mostrar, abrir) {
   const pedidos = await todos(db, "select recuperacao.id as id, recuperacao.quando as quando, recuperacao.aparelho as ap, conta.usuario as usuario, conta.nome as nome, conta.sobrenome as sobrenome, conta.whatsapp as zap from recuperacao join conta on conta.id=recuperacao.conta_id where recuperacao.enviado is null order by recuperacao.id desc");
   const aps = {};
   for (const a of await todos(db, "select * from aparelho order by visto desc")) (aps[a.conta_id] ||= []).push(a);
+  const srvs = await servidores(db), ativoId = await config(db, "servidor_ativo", "");
+  const nomeSrv = end => { if (!end) return "padrão (segue o ativo)"; const x = srvs.find(v => v.endereco === end); return x ? x.nome : "outro endereço"; };
+  const inst = await todos(db, "select * from instalacao order by visto desc limit 200");
+  const appV = await config(db, "app_versao", ""), appPara = await config(db, "app_para", "todos");
   const senhaHtml = async (k, grande = false) => {
     const sv = k.senha_cifrada ? await decifra(db, k.senha_cifrada) : null;
     if (sv == null) return "<span class=senha style=color:#9aa6d6>não guardada · defina uma nova</span>";
@@ -163,6 +183,7 @@ async function lista(db, msg, mostrar, abrir) {
     const rot = ok ? (k.teste ? "teste grátis" : `${e(k.plano || "Premium")} · com acesso`) : (st === "vencida" || st === "sem data" ? "aguardando acesso" : st);
     return `<span class='dot ${ok ? "verde" : "amarelo"}'></span>${rot}`;
   };
+  const estInst = i => i.chave_nova ? "<span class='dot amarelo'></span>chave nova aguardando" : i.liberado === 0 ? "<span class='dot vermelho'></span>bloqueado" : i.liberado === 2 ? "<span class='dot verde'></span>marcado" : "<span class='dot verde'></span>normal";
   let linhas = "", painel = "";
   for (const k of contas) {
     const nome = `${k.nome || ""} ${k.sobrenome || ""}`.trim() || "—";
@@ -177,13 +198,16 @@ async function lista(db, msg, mostrar, abrir) {
       const apHtml = lap.map(a => `<div class=ap>${e(a.nome || "Aparelho")} · ${e((a.visto || "").slice(0, 16).replace("T", " "))} <form style=display:inline method=post action=/admin/aparelho><input type=hidden name=id value=${a.id}><input type=hidden name=volta value=${k.id}><button class=sec>remover</button></form></div>`).join("") || "<div class=ap>Nenhum aparelho</div>";
       painel = `<aside><div class=topo><h2>${e(nome)}</h2><a class=fechar href=/admin>✕</a></div>
         <div class='cod g'>${e(k.usuario)}</div><div>${await senhaHtml(k, true)}</div>
-        <p class=status>Status serv: ${bolinha(k)}</p>
+        <p class=status>Status serv: ${bolinha(k)} · servidor: ${e(nomeSrv((k.servidor || "").trim()))}</p>
         <form method=post action=/admin/editar class=col><input type=hidden name=id value=${k.id}>
           <label>Código (usuário)<input name=usuario value="${e(k.usuario)}" required></label>
           <label>Nome<input name=nome value="${e(k.nome)}"></label>
           <label>Sobrenome<input name=sobrenome value="${e(k.sobrenome)}"></label>
           <label>WhatsApp (DDD + número)<input name=whatsapp value="${e(k.whatsapp)}" inputmode=numeric></label>
-          <label>Servidor deste usuário (oculto no app; vazio = padrão do app)<input name=servidor value="${e((k.servidor || "").trim())}" placeholder="vazio = este painel"></label>
+          <label>Servidor deste usuário (o app recebe sozinho; o cliente não vê)<select name=servidor>
+            <option value="">Padrão: segue o servidor ativo</option>
+            ${srvs.map(v => `<option value="${e(v.endereco)}" ${(k.servidor || "").trim() === v.endereco ? "selected" : ""}>${e(v.nome)}</option>`).join("")}
+            ${k.servidor && !srvs.some(v => v.endereco === k.servidor.trim()) ? `<option value="${e(k.servidor.trim())}" selected>Endereço antigo (não cadastrado)</option>` : ""}</select></label>
           <label>Vence<input type=date name=vence value=${e(k.vence)} required></label>
           <label>Pago em<input type=date name=pago_em value=${e(k.pago_em)}></label>
           <label>Dias p/ reativar<input type=number name=reativar_dias min=0 max=90 value=${k.reativar_dias ?? 0}></label>
@@ -206,6 +230,26 @@ async function lista(db, msg, mostrar, abrir) {
       <td class=acoes><form method=post action=/admin/recuperar-enviar target=_blank><input type=hidden name=id value=${r.id}><button>Enviar pelo WhatsApp</button></form>
       <form method=post action=/admin/recuperar-descartar><input type=hidden name=id value=${r.id}><button class=sec>Descartar</button></form></td></tr>`).join("")}</table>
       <p class=info>Os dados (nome, sobrenome e WhatsApp) já conferiram. Ao clicar em Enviar, a nova senha passa a valer, os aparelhos da conta saem e o WhatsApp abre com o código e a senha prontos — é só tocar em enviar.</p>` : ""}
+    <h2>Servidores</h2>
+    <p class=info>O servidor <b>ativo</b> vai sozinho para todas as contas no "padrão" e para as contas novas. O endereço nunca aparece no app — nem no entrar, nem no cadastro, nem no convidado.</p>
+    <table><tr><th>Ativo</th><th>Nome</th><th>Endereço</th><th>Contas fixas</th><th></th></tr>
+      <tr><td><form method=post action=/admin/servidor><input type=hidden name=acao value=ativar><input type=hidden name=id value=""><button class=${ativoId ? "sec" : ""}>${ativoId ? "ativar" : "✓ ativo"}</button></form></td><td>Este painel (nuvem Cloudflare)</td><td>—</td><td>—</td><td></td></tr>
+      ${srvs.map(v => `<tr><td><form method=post action=/admin/servidor><input type=hidden name=acao value=ativar><input type=hidden name=id value=${v.id}><button class=${String(v.id) === String(ativoId) ? "" : "sec"}>${String(v.id) === String(ativoId) ? "✓ ativo" : "ativar"}</button></form></td>
+        <td>${e(v.nome)}</td><td><code>${e(v.endereco)}</code></td><td>${contas.filter(k => (k.servidor || "").trim() === v.endereco).length}</td>
+        <td><form method=post action=/admin/servidor onsubmit="return confirm('Remover o servidor ${e(v.nome)}? As contas fixas nele voltam para o padrão.')"><input type=hidden name=acao value=remover><input type=hidden name=id value=${v.id}><button class=perigo>remover</button></form></td></tr>`).join("")}
+    </table>
+    <form class=box method=post action=/admin/servidor><input type=hidden name=acao value=novo>
+      <label>Nome<input name=nome required placeholder="Ex.: Servidor 2"></label><label>Endereço (https://…)<input name=endereco required></label><button>Cadastrar servidor</button></form>
+    <h2>Atualização do app</h2>
+    <form class=box method=post action=/admin/app><label>Versão publicada<input value="${e(appV || "nenhuma ainda")}" disabled></label>
+      <label>Enviar a versão nova para<select name=para><option value=todos ${appPara === "todos" ? "selected" : ""}>todos os aparelhos liberados</option><option value=marcados ${appPara === "marcados" ? "selected" : ""}>só os aparelhos marcados</option></select></label><button>Salvar</button></form>
+    <p class=info>Cada aparelho é reconhecido pelo código do aparelho + a chave que ele criou na primeira vez (o endereço MAC não serve: o Android entrega o mesmo número falso para todos os apps). O app baixa a atualização daqui, sem depender do GitHub.</p>
+    <table><tr><th>Aparelho</th><th>Conta</th><th>Versão</th><th>Visto</th><th>Situação</th><th></th></tr>
+      ${inst.map(i => `<tr><td>${e(i.nome || "Aparelho")}<br><small class=cod>${e(i.aparelho.slice(0, 8))}·${e((i.chave || "").slice(0, 6))}</small></td><td>${e(i.conta || "convidado")}</td>
+        <td>${e(i.versao || "?")}${appV && maisNova(appV, i.versao) ? " <small class=tag>desatualizado</small>" : ""}${i.baixou ? `<br><small>baixou ${e(i.baixou)}</small>` : ""}</td><td>${e((i.visto || "").replace("T", " ").slice(0, 16))}</td><td>${estInst(i)}</td>
+        <td class=acoes>${[["aceitar", "aceitar chave nova", !!i.chave_nova], ["marcar", "marcar", i.liberado !== 2 && !i.chave_nova], ["normal", "normal", i.liberado !== 1 && !i.chave_nova], ["bloquear", "bloquear", i.liberado !== 0]].filter(x => x[2]).map(([a, n]) =>
+          `<form method=post action=/admin/instalacao><input type=hidden name=id value=${i.id}><input type=hidden name=acao value=${a}><button class=${a === "bloquear" ? "perigo" : "sec"}>${n}</button></form>`).join("")}</td></tr>`).join("") || "<tr><td colspan=6>Nenhum aparelho consultou atualização ainda.</td></tr>"}
+    </table>
     <h2>Nova conta pelo painel</h2><form class=box method=post action=/admin/nova>
     <label>Código (vazio = automático)<input name=usuario></label><label>Senha (vazio = automática)<input name=senha></label>
     <label>Nome<input name=nome></label><label>Sobrenome<input name=sobrenome></label><label>WhatsApp<input name=whatsapp inputmode=numeric></label>
@@ -299,6 +343,38 @@ async function postAdmin(db, req, p, ip) {
     return ir("https://wa.me/55" + soNumeros(k.whatsapp).replace(/^55(?=\d{10,11}$)/, "") + "?text=" + encodeURIComponent(texto));
   } else if (p === "/admin/recuperar-descartar") {
     await roda(db, "delete from recuperacao where id=? and enviado is null", parseInt(f.id)); msg = "Pedido descartado.";
+  } else if (p === "/admin/servidor") {
+    if (f.acao === "novo") {
+      const nome = String(f.nome || "").trim().slice(0, 40), end = String(f.endereco || "").trim().replace(/\/+$/, "");
+      if (!nome || !/^https?:\/\/[^\s]+$/.test(end)) msg = "Informe um nome e um endereço começando com https://";
+      else { await roda(db, "insert into servidor(nome,endereco,criado) values(?,?,?)", nome, end, agora()); await registrar(db, "Servidor cadastrado", "", nome); msg = `Servidor ${nome} cadastrado.`; }
+    } else if (f.acao === "ativar") {
+      await roda(db, "insert or replace into config values('servidor_ativo',?)", String(f.id || ""));
+      const n = f.id ? (await um(db, "select nome from servidor where id=?", parseInt(f.id)) || {}).nome : "este painel";
+      await registrar(db, "Servidor ativo trocado", "", n || ""); msg = `Servidor ativo: ${n}. As contas no padrão passam a usar este servidor na próxima conferência do app.`;
+    } else if (f.acao === "remover") {
+      const v = await um(db, "select * from servidor where id=?", parseInt(f.id));
+      if (v) {
+        await roda(db, "update conta set servidor=null where trim(servidor)=?", v.endereco);
+        await roda(db, "delete from servidor where id=?", v.id);
+        if (String(await config(db, "servidor_ativo", "")) === String(v.id)) await roda(db, "insert or replace into config values('servidor_ativo','')");
+        await registrar(db, "Servidor removido", "", v.nome); msg = `Servidor ${v.nome} removido.`;
+      }
+    }
+  } else if (p === "/admin/app") {
+    const para = f.para === "marcados" ? "marcados" : "todos";
+    await roda(db, "insert or replace into config values('app_para',?)", para);
+    await registrar(db, "Atualização do app", "", para === "todos" ? "versão nova para todos os aparelhos liberados" : "versão nova só para os aparelhos marcados");
+    msg = para === "todos" ? "A versão nova vai para todos os aparelhos liberados." : "A versão nova vai só para os aparelhos marcados.";
+  } else if (p === "/admin/instalacao") {
+    const i = await um(db, "select * from instalacao where id=?", parseInt(f.id));
+    if (i) {
+      if (f.acao === "aceitar") await roda(db, "update instalacao set chave=chave_nova, chave_nova=null where id=?", i.id);
+      else if (f.acao === "marcar") await roda(db, "update instalacao set liberado=2 where id=?", i.id);
+      else if (f.acao === "normal") await roda(db, "update instalacao set liberado=1 where id=?", i.id);
+      else if (f.acao === "bloquear") await roda(db, "update instalacao set liberado=0 where id=?", i.id);
+      await registrar(db, "Aparelho do app: " + f.acao, i.conta || "", i.nome || ""); msg = "Aparelho atualizado.";
+    }
   } else if (p === "/admin/aparelho") {
     const a = await um(db, "select aparelho.nome as nome, conta.usuario as usuario from aparelho join conta on conta.id=aparelho.conta_id where aparelho.id=?", parseInt(f.id));
     await roda(db, "delete from aparelho where id=?", parseInt(f.id)); msg = "Aparelho removido.";
@@ -313,9 +389,75 @@ async function postAdmin(db, req, p, ip) {
   return ir("/admin?msg=" + encodeURIComponent(msg) + (ver ? "&ver=" + encodeURIComponent(ver) : "") + (abrir ? `&abrir=${abrir}` : ""));
 }
 
+// ---------------- atualização do app por aparelho ----------------
+// Cada aparelho manda o seu código (derivado do ANDROID_ID, o mesmo das contas) e uma chave que ele mesmo sorteou na
+// primeira vez. A chave fica guardada aqui só como resumo (SHA-256). Se outro aparelho tentar usar o mesmo código com
+// outra chave (ou o app foi reinstalado), ele fica "aguardando" até o administrador aceitar no painel.
+// liberado: 0 bloqueado · 1 recebe quando a versão vai para todos · 2 marcado (recebe também quando vai só para os marcados)
+const sha = async t => hex(await crypto.subtle.digest("SHA-256", enc.encode(t)));
+function maisNova(a, b) {
+  const pa = String(a || "").replace(/^v/, "").split(".").map(x => parseInt(x) || 0), pb = String(b || "").replace(/^v/, "").split(".").map(x => parseInt(x) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) { const x = pa[i] || 0, y = pb[i] || 0; if (x !== y) return x > y; }
+  return false;
+}
+async function bilhete(db, aparelho, versao, exp) { return hex((await hmac(await chaveCifra(db), enc.encode(`apk|${aparelho}|${versao}|${exp}`))).slice(0, 16)); }
+async function versao(db, d, ip, env, req) {
+  const ap = String(d.aparelho || "").toLowerCase(), chave = String(d.chave || "");
+  if (!/^[0-9a-f]{16,64}$/.test(ap) || chave.length < 32) return json(400, { ok: false, erro: "Aparelho sem identificação." });
+  if ((await contar(db, ip, "versao", 3600)) >= 60) return json(429, { ok: false, erro: "Muitas consultas. Tente mais tarde." });
+  await anotar(db, ip, "versao");
+  const h = await sha("lumestar-chave:" + chave), nome = String(d.nome || "").slice(0, 60), sua = String(d.versao || "").slice(0, 20);
+  const conta = d.token ? await um(db, "select conta.usuario as u from aparelho join conta on conta.id=aparelho.conta_id where aparelho.token=?", String(d.token)) : null;
+  let r = await um(db, "select * from instalacao where aparelho=?", ap);
+  if (!r) {
+    await roda(db, "insert into instalacao(aparelho,chave,nome,versao,conta,primeiro,visto,liberado,ip) values(?,?,?,?,?,?,?,1,?)", ap, h, nome, sua, conta ? conta.u : null, agora(), agora(), ip);
+    await registrar(db, "Novo aparelho com o app", conta ? conta.u : "", `${nome} · versão ${sua}`);
+    r = await um(db, "select * from instalacao where aparelho=?", ap);
+  } else if (!igual(r.chave || "", h)) {
+    // código conhecido com chave diferente: guarda o pedido e espera o administrador aceitar
+    if (!igual(r.chave_nova || "", h)) { await roda(db, "update instalacao set chave_nova=?, visto=? where id=?", h, agora(), r.id); await registrar(db, "Aparelho com chave nova (aguardando aceitar)", conta ? conta.u : "", `${nome} · versão ${sua}`); }
+    return json(200, { ok: true, versao: await config(db, "app_versao", ""), nova: false, liberado: false, aviso: "Aparelho aguardando liberação no painel." });
+  } else {
+    await roda(db, "update instalacao set nome=?, versao=?, visto=?, ip=?, conta=coalesce(?,conta) where id=?", nome || r.nome, sua, agora(), ip, conta ? conta.u : null, r.id);
+  }
+  const v = await config(db, "app_versao", ""), para = await config(db, "app_para", "todos");
+  const nova = !!v && maisNova(v, sua);
+  const liberado = r.liberado === 2 || (r.liberado === 1 && para === "todos");
+  const resp = { ok: true, versao: v, nova, liberado };
+  if (nova && liberado) {
+    const exp = Math.floor(Date.now() / 1000) + 30 * 60;
+    resp.link = `/app/apk?a=${ap}&v=${encodeURIComponent(v)}&x=${exp}&t=${await bilhete(db, ap, v, exp)}`;
+    resp.tamanho = parseInt(await config(db, "app_tamanho", "0")) || 0;
+  }
+  return json(200, resp);
+}
+async function baixarApk(db, url, env, ctx) {
+  const q = Object.fromEntries(url.searchParams), exp = parseInt(q.x || "0");
+  if (!q.a || !q.v || !exp || exp < Date.now() / 1000 || !igual(String(q.t || ""), await bilhete(db, q.a, q.v, exp))) return json(403, { ok: false, erro: "Link de atualização vencido. Abra Atualização do app de novo." });
+  const r = await um(db, "select liberado from instalacao where aparelho=?", q.a);
+  if (!r || r.liberado === 0) return json(403, { ok: false, erro: "Este aparelho não está liberado para atualizar." });
+  const meta = env.APK ? await env.APK.get("apk:" + q.v, { type: "json" }) : null;
+  if (meta && meta.partes) {
+    // junta as partes guardadas no KV num fluxo só, sem carregar o arquivo inteiro na memória
+    const { readable, writable } = new TransformStream();
+    ctx.waitUntil((async () => {
+      for (let i = 0; i < meta.partes; i++) {
+        const parte = await env.APK.get(`apk:${q.v}:${i}`, { type: "stream" });
+        if (!parte) { await writable.abort("parte faltando"); return; }
+        await parte.pipeTo(writable, { preventClose: i < meta.partes - 1 });
+      }
+    })());
+    await roda(db, "update instalacao set baixou=? where aparelho=?", `${q.v} · ${agora()}`, q.a);
+    return new Response(readable, { headers: { "Content-Type": "application/vnd.android.package-archive", "Content-Length": String(meta.tamanho), "Content-Disposition": "attachment; filename=LumeStarTV.apk", ...SEG } });
+  }
+  return json(404, { ok: false, erro: "Versão ainda não disponível. Tente em alguns minutos." });
+}
+
 // ---------------- API do app ----------------
-async function api(db, req, p, ip) {
+async function api(db, req, p, ip, env) {
   let d; try { d = JSON.parse(await req.text() || "{}"); } catch { return json(400, { ok: false, erro: "Pedido inválido." }); }
+  if (p === "/api/versao") return await versao(db, d, ip, env, req);
+  const ativo = await servidorAtivo(db);
   if (p === "/api/entrar") {
     if (await bloqueado(db, ip)) return json(429, { ok: false, erro: "Muitas tentativas. Espere 15 minutos." });
     const u = String(d.usuario || "").trim().toLowerCase();
@@ -336,7 +478,7 @@ async function api(db, req, p, ip) {
     if (ja) await roda(db, "update aparelho set token=?, nome=?, visto=? where id=?", tok, String(d.nome || "").slice(0, 60), agora(), ja.id);
     else await roda(db, "insert into aparelho(conta_id,aparelho,nome,token,visto) values(?,?,?,?,?)", k.id, ap, String(d.nome || "").slice(0, 60), tok, agora());
     await registrar(db, "Entrou no app", k.usuario, `${String(d.nome || "").slice(0, 60)}${ja ? "" : " (novo aparelho)"} · ${estado(k)}`);
-    return json(200, resumo(k, tok));
+    return json(200, resumo(k, tok, ativo));
   }
   if (p === "/api/cadastrar") {
     if ((await contar(db, ip, "cadastro", 86400)) >= 5) return json(429, { ok: false, erro: "Muitos cadastros por esta rede hoje. Tente amanhã ou fale com o suporte." });
@@ -351,7 +493,7 @@ async function api(db, req, p, ip) {
     const tok = token();
     await roda(db, "insert into aparelho(conta_id,aparelho,nome,token,visto) values(?,?,?,?,?)", k.id, ap || hex(aleatorio(8)), String(d.nome || "").slice(0, 60), tok, agora());
     await anotar(db, ip, "cadastro");
-    const r = resumo(k, tok); r.senha = senha;
+    const r = resumo(k, tok, ativo); r.senha = senha;
     return json(200, r);
   }
   if (p === "/api/recuperar") {
@@ -380,7 +522,7 @@ async function api(db, req, p, ip) {
   }
   if (p === "/api/estado") {
     await roda(db, "update aparelho set visto=? where id=?", agora(), a.id);
-    return json(200, resumo(await um(db, "select * from conta where id=?", a.conta_id)));
+    return json(200, resumo(await um(db, "select * from conta where id=?", a.conta_id), null, ativo));
   }
   return json(404, { ok: false });
 }
@@ -390,11 +532,12 @@ export default {
     const db = env.DB, url = new URL(req.url), p = url.pathname, ip = req.headers.get("CF-Connecting-IP") || "?";
     try {
       if (req.method === "POST") {
-        if (p.startsWith("/api/")) return await api(db, req, p, ip);
+        if (p.startsWith("/api/")) return await api(db, req, p, ip, env);
         if (p.startsWith("/admin/")) return await postAdmin(db, req, p, ip);
         return json(404, { ok: false });
       }
       if (p === "/saude") return json(200, { ok: true });
+      if (p === "/app/apk") return await baixarApk(db, url, env, ctx);
       if (p === "/" || p === "/admin") {
         const q = Object.fromEntries(url.searchParams);
         const temAdmin = (await um(db, "select count(*) as n from admin")).n > 0;

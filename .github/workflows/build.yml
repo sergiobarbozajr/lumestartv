@@ -30,6 +30,22 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # O endereço do painel de contas e do serviço de erros entra no APK na hora de compilar (nunca fica no código).
+      # Antes o app lia isso de um arquivo no GitHub; com o repositório privado esse arquivo não abre mais para os aparelhos.
+      - name: Endereços da nuvem (painel e erros)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          sub=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | jq -r '.result.subdomain // empty')
+          if [ -n "$sub" ]; then
+            echo "PAINEL_NUVEM=https://lumestar-painel.$sub.workers.dev" >> "$GITHUB_ENV"
+            echo "ERROS_URL=https://lumestar-erros.$sub.workers.dev/erro" >> "$GITHUB_ENV"
+            echo "endereços da nuvem prontos"
+          else
+            echo "::error title=Sem endereço da nuvem::não consegui ler o subdomínio workers.dev; o APK sairia sem o painel"; exit 1
+          fi
+
       - name: Baixar o FFmpeg do conversor (compilado por nós, 32 e 64 bits)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -90,6 +106,8 @@ jobs:
             LumeStarTV.apk
             LumeStarTV-teste.apk
           if-no-files-found: error
+          # repositório privado: o GitHub grátis guarda só 500 MB de arquivos de teste; 3 dias basta (a versão publicada fica nas Releases e no painel)
+          retention-days: 3
 
   # Lista as chamadas a recursos que não existem no Android 5.1 (minSdk 21).
   # Não trava a publicação: o relatório vai para o ramo "lint".
@@ -149,6 +167,7 @@ jobs:
         with:
           name: teste-capturas
           path: teste/
+          retention-days: 3
       - name: Enviar capturas para o ramo "capturas" (para conferir as telas)
         if: always()
         run: |
@@ -176,3 +195,27 @@ jobs:
           tag_name: v${{ needs.build.outputs.version }}
           name: LumeStarTV ${{ needs.build.outputs.version }}
           files: LumeStarTV.apk
+      - uses: actions/checkout@v4
+        with:
+          path: src
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      # O app procura e baixa a atualização no painel (o GitHub privado não abre para os aparelhos).
+      # O APK vai para o KV em partes de 20 MB (o limite por item é 25 MB) e o painel passa a oferecer a versão nova.
+      - name: Entregar a versão pelo painel
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          VER: ${{ needs.build.outputs.version }}
+        run: |
+          KV=$(grep -A2 'binding = "APK"' src/worker/painel/wrangler.toml | sed -nE 's/^id = "([0-9a-f]+)".*/\1/p')
+          [ -n "$KV" ] || { echo "::error::sem o KV do APK no wrangler.toml"; exit 1; }
+          tam=$(stat -c %s LumeStarTV.apk)
+          split -b 20000000 -d -a 1 LumeStarTV.apk parte_
+          n=0
+          for f in parte_*; do npx --yes wrangler@3 kv key put "apk:$VER:$n" --path "$f" --namespace-id "$KV"; n=$((n+1)); done
+          npx --yes wrangler@3 kv key put "apk:$VER" "{\"partes\":$n,\"tamanho\":$tam}" --namespace-id "$KV"
+          cd src/worker/painel
+          npx --yes wrangler@3 d1 execute lumestar-painel --remote --command "insert or replace into config values('app_versao','$VER'); insert or replace into config values('app_tamanho','$tam');"
+          echo "versão $VER entregue pelo painel em $n parte(s), $tam bytes"

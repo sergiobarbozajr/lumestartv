@@ -10,3 +10,8 @@ database_id = "7fa21524-89f3-4ad8-b024-19e7490bf60e"
 
 [triggers]
 crons = ["17 7 * * *"]
+
+# APK publicado (em partes de até 20 MB): o app baixa daqui, porque o repositório é privado
+[[kv_namespaces]]
+binding = "APK"
+id = "c4a460383aff4b87862caab65e6e4f01"

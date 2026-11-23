@@ -18,8 +18,8 @@ android {
         applicationId = "com.lumestar.tv"
         minSdk = 21
         targetSdk = 34
-        versionCode = 72
-        versionName = "0.12.10"
+        versionCode = 73
+        versionName = "0.12.11"
         // conversor nativo: FFmpeg só para ARM 32 e 64 bits (TVs e celulares)
         // (-Pteste: também x86_64, só para o APK do teste no emulador, que não roda as instruções ARM do FFmpeg)
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") + (if (project.hasProperty("teste")) listOf("x86_64") else emptyList()) }
@@ -30,6 +30,10 @@ android {
         buildConfigField("String", "TMDB_KEY2", "\"" + (System.getenv("TMDB_KEY_2") ?: "").filter { it.isLetterOrDigit() } + "\"")
         // endereço nativo do painel (SERVIDOR_PADRAO no GitHub, ex.: meusite.com:8080); vazio = o app pede na tela oculta até alguém configurar
         buildConfigField("String", "SERVIDOR_PADRAO", "\"" + (System.getenv("SERVIDOR_PADRAO") ?: "").replace("\"", "") + "\"")
+        // painel de contas e serviço de erros na nuvem (Cloudflare): o CI lê o endereço na conta da Cloudflare e põe aqui na hora de compilar.
+        // Assim o app acha o painel de qualquer rede, sem depender do arquivo do GitHub (repositório privado).
+        buildConfigField("String", "PAINEL_NUVEM", "\"" + (System.getenv("PAINEL_NUVEM") ?: "").filter { it.isLetterOrDigit() || it in ":/.-_" } + "\"")
+        buildConfigField("String", "ERROS_URL", "\"" + (System.getenv("ERROS_URL") ?: "").filter { it.isLetterOrDigit() || it in ":/.-_" } + "\"")
     }
 
     signingConfigs {

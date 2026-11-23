@@ -52,7 +52,7 @@ import kotlin.math.sin
 class IntroPlan {
     companion object {
         const val TB = 4.7      // big bang
-        const val NAME = 5.5    // as letras chegam em fragmentos
+        const val NAME = 5.15   // as letras chegam em fragmentos, uma de cada vez (janela maior para ver letra por letra)
         const val INTERF = 6.6  // fragmentos juntos: o nome inteiro surge com a interferência
         const val BLACK = 8.6   // apagão
         const val END = 9.0     // abre o app pelo buraco de minhoca
@@ -509,7 +509,9 @@ private object Fragmentos {
     private var n = 0
     private var tx = FloatArray(0); private var ty = FloatArray(0); private var sx = FloatArray(0); private var sy = FloatArray(0)
     private var atraso = FloatArray(0); private var curva = FloatArray(0); private var cor = IntArray(0)
-    private val CORES = intArrayOf(0xFFFFFF, 0xF1F4FF, 0x5AA8FF, 0x7FB7FF, 0xB48CFF, 0xC9B8FF, 0x7B4DFF, 0x9B5CFF, 0xFF3A5A)
+    private var fase = FloatArray(0); private var ciclos = FloatArray(0)
+    // só azul, lilás e branco (nota do simulador em 22/11), como ondas eletromagnéticas
+    private val CORES = intArrayOf(0xFFFFFF, 0xEAF2FF, 0x5AA8FF, 0x7FB7FF, 0x3D8BFF, 0xB48CFF, 0xC9B8FF)
     private var buf = Array(CORES.size) { FloatArray(0) }
     private val tinta = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.SQUARE; style = Paint.Style.STROKE }
 
@@ -529,14 +531,19 @@ private object Fragmentos {
         var y = 0; while (y < bh) { var x = 0; while (x < bw) { if ((px[y * rb + x].toInt() and 0xFF) > 120) { xs.add(x / esc); ys.add(y / esc) }; x += passo }; y += passo }
         n = xs.size
         val rnd = Random(7)
+        // onde cada letra começa e termina (em pixels da tela), para formar o nome letra por letra
+        val limites = FloatArray(word.length + 1) { i -> (x0 + tp.measureText(word, 0, i)) / esc }
         tx = FloatArray(n) { xs[it] }; ty = FloatArray(n) { ys[it] }
-        sx = FloatArray(n); sy = FloatArray(n); atraso = FloatArray(n); curva = FloatArray(n); cor = IntArray(n)
+        sx = FloatArray(n); sy = FloatArray(n); atraso = FloatArray(n); curva = FloatArray(n); cor = IntArray(n); fase = FloatArray(n); ciclos = FloatArray(n)
         for (i in 0 until n) {
-            val ang = rnd.nextFloat() * 6.2832f; val raio = (40 + rnd.nextFloat() * 420) * s
-            sx[i] = cx + cos(ang) * raio; sy[i] = cy + sin(ang) * raio * .6f
-            atraso[i] = (tx[i] - x0 / esc) / (ww / esc) * .4f + rnd.nextFloat() * .18f
-            curva[i] = (rnd.nextFloat() - .5f) * 120
-            cor[i] = if (rnd.nextFloat() < .07f) CORES.size - 1 else rnd.nextInt(CORES.size - 1)
+            var letra = 0; while (letra < word.length - 1 && tx[i] >= limites[letra + 1]) letra++
+            // feixe vindo de um dos lados, na altura da letra, como uma onda viajando até ela
+            val lado = if (rnd.nextFloat() < .5f) -1f else 1f
+            sx[i] = tx[i] + lado * (260 + rnd.nextFloat() * 380) * s; sy[i] = ty[i] + (rnd.nextFloat() - .5f) * 90 * s
+            atraso[i] = letra * .085f + rnd.nextFloat() * .06f
+            curva[i] = (14 + rnd.nextFloat() * 26)        // altura da onda (some ao chegar)
+            fase[i] = rnd.nextFloat() * 6.2832f; ciclos[i] = 2f + rnd.nextFloat() * 1.5f
+            cor[i] = rnd.nextInt(CORES.size)
         }
         buf = Array(CORES.size) { k2 -> FloatArray(cor.count { it == k2 } * 2) }
         chave = k
@@ -545,16 +552,17 @@ private object Fragmentos {
     fun desenhar(c: Canvas, p: Paint, t: Float, s: Float, cx: Float, cy: Float) {
         preparar(p, c.width, c.height, s, cx, cy)
         if (n == 0) return
-        val ini = IntroPlan.NAME.toFloat(); val dur = (IntroPlan.INTERF - IntroPlan.NAME).toFloat() * .9f
+        val ini = IntroPlan.NAME.toFloat(); val dur = .52f   // voo de cada fragmento; as letras saem uma depois da outra
         val entra = min(1f, (t - ini) / .35f); val sai = if (t > IntroPlan.INTERF) max(0f, 1f - (t - IntroPlan.INTERF.toFloat()) / .35f) else 1f
         val usados = IntArray(CORES.size)
         var juntos = 0
         for (i in 0 until n) {
             val u = ((t - ini - atraso[i]) / dur).coerceIn(0f, 1f)
-            val e = if (u < .5f) 4 * u * u * u else 1 - (-2 * u + 2).let { it * it * it } / 2
-            val cv = sin(u * PI.toFloat()) * curva[i] * s
+            val e = 1 - (1 - u).let { it * it * it }   // chega desacelerando e encaixa
+            // onda: oscila de lado a lado do caminho e a altura some ao chegar
+            val onda = sin(u * ciclos[i] * 6.2832f + fase[i]) * curva[i] * s * (1 - e)
             val k = cor[i]; val o = usados[k]
-            buf[k][o] = sx[i] + (tx[i] - sx[i]) * e - cv * .4f; buf[k][o + 1] = sy[i] + (ty[i] - sy[i]) * e + cv * .25f
+            buf[k][o] = sx[i] + (tx[i] - sx[i]) * e; buf[k][o + 1] = sy[i] + (ty[i] - sy[i]) * e + onda
             usados[k] = o + 2
             if (u > .92f) juntos++
         }
@@ -665,7 +673,8 @@ private fun drawName(c: Canvas, plan: IntroPlan, p: Paint, t: Float, s: Float, c
 }
 
 
-/** Título da aba numa faixa própria no topo, centralizado, parado (sem animação, para não pesar na troca de aba). */
+/** Título da aba numa faixa própria no topo, centralizado e parado. Fonte normal do app (Inter), sem ícone e sem degradê
+ *  (nota do simulador em 22/11: "fonte normal, mesmo tamanho, sem ícones e sem animação"). */
 @Composable
 fun TituloAba(st: AppState, n: Nav) {
     if (!temTitulo(n.id)) return
@@ -673,11 +682,6 @@ fun TituloAba(st: AppState, n: Nav) {
         Modifier.fillMaxWidth().height(Medidas.faixaTitulo).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(C.bg.copy(alpha = .92f), C.bg.copy(alpha = .6f)))),
         contentAlignment = androidx.compose.ui.Alignment.Center
     ) {
-        androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Icon(n.icon, androidx.compose.ui.graphics.Color(0xFFC9B8FF), 22.dp)
-            androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
-            GradientText(n.label, androidx.compose.ui.text.TextStyle(fontFamily = F.logo, fontSize = 30.sp),
-                brush = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color(0xFFF6F2FF), androidx.compose.ui.graphics.Color(0xFFC9B8FF), androidx.compose.ui.graphics.Color(0xFF6B5BE2), androidx.compose.ui.graphics.Color(0xFFD8E6FF), androidx.compose.ui.graphics.Color(0xFF8E7DF0))))
-        }
+        T(n.label, 24, C.fg, androidx.compose.ui.text.font.FontWeight.SemiBold, maxLines = 1)
     }
 }

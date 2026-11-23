@@ -372,6 +372,8 @@ sleep 4; shot "radio_celular_deitado"
 adb shell wm size 640x1280; adb shell wm density 284
 adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity --ez sem_abertura true --es modo celular --es pagina radio > /dev/null
 sleep 10; shot "radio_celular"
+adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity --ez sem_abertura true --es modo celular --es pagina radio --es radio reproducao > /dev/null
+sleep 8; shot "radio_reproducao_celular"
 adb shell input swipe 320 1050 320 650 300; sleep 1.5; shot "radio_celular_rolagem"
 adb shell wm size reset; adb shell wm density reset; sleep 2
 
