@@ -65,6 +65,8 @@ object Conta {
     var vence by mutableStateOf(""); private set
     var reativarAte by mutableStateOf(""); private set
     var teste by mutableStateOf(false); private set
+    /** Plano do assinante (Basic, Premium ou Prime), definido no painel. */
+    var plano by mutableStateOf(""); private set
     /** o usuário escolheu "continuar como convidado" nesta abertura */
     var convidado by mutableStateOf(false); private set
 
@@ -73,21 +75,21 @@ object Conta {
     val premium get() = BuildConfig.TESTE || (estado == "ativa" && !vencidoLocal() && !precisaContato())
 
     // ---------------- servidor ----------------
-    /** Endereço nativo do painel: o cliente nunca vê nem digita isso; só aparece no toque oculto de suporte. */
+    /** Endereço antigo (segredo SERVIDOR_PADRAO, ex.: painel no computador de casa): só a última reserva. */
     private const val SERVIDOR_NATIVO = BuildConfig.SERVIDOR_PADRAO
-    /** Endereço digitado no campo oculto de suporte (vazio = o nativo). */
+    /** Endereço que já tinha sido digitado no antigo campo oculto (o campo não existe mais; vazio = o nativo). */
     var servidor: String
         get() = sp().getString("servidor", "").orEmpty().ifBlank { SERVIDOR_NATIVO }
         set(v) { sp().edit().putString("servidor", v.trim().trimEnd('/')).apply() }
     /** Servidor que o painel definiu para esta conta (vazio = o de cima). */
     private val servidorConta get() = sp().getString("srv_conta", "").orEmpty()
-    // ordem: o servidor que o painel deu para a conta, o painel na Cloudflare (sempre no ar, HTTPS) e, por último,
-    // o endereço do campo oculto/nativo (ex.: painel antigo no computador de casa)
+    // ordem: o servidor que o painel deu para a conta (o ativo ou o escolhido), o painel na nuvem que vem de fábrica no APK
+    // (Cloudflare, sempre no ar, HTTPS, de qualquer rede) e, por último, o endereço antigo (computador de casa).
     private fun candidatos(): List<String> {
         val nuvem = try { if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) Reporter.painel else Reporter.painelAgora(app) } catch (e: Throwable) { "" }
-        return listOf(servidorConta, nuvem, servidor).map { it.trim().trimEnd('/') }.filter { it.isNotBlank() }.distinct()
+        return listOf(servidorConta, BuildConfig.PAINEL_NUVEM, nuvem, servidor).map { it.trim().trimEnd('/') }.filter { it.isNotBlank() }.distinct()
     }
-    val semServidor get() = listOf(servidorConta, Reporter.painel, servidor).all { it.isBlank() }
+    val semServidor get() = listOf(servidorConta, BuildConfig.PAINEL_NUVEM, Reporter.painel, servidor).all { it.isBlank() }
 
     /** Código (usuário) e senha guardados no aparelho para mostrar e entrar de novo sozinho. */
     val usuarioSalvo get() = sp().getString("u", "").orEmpty()
@@ -152,17 +154,29 @@ object Conta {
         app = c.applicationContext
         val p = sp()
         usuario = p.getString("usuario", "").orEmpty(); nome = p.getString("nome", "").orEmpty(); estado = p.getString("estado", "").orEmpty()
-        vence = p.getString("vence", "").orEmpty(); reativarAte = p.getString("reativar", "").orEmpty(); teste = p.getBoolean("teste", false)
+        vence = p.getString("vence", "").orEmpty(); reativarAte = p.getString("reativar", "").orEmpty(); teste = p.getBoolean("teste", false); plano = p.getString("plano", "").orEmpty()
         convidado = false // a tela de entrada volta a cada abertura para quem não entrou
         premiumAntes = premium
         if (logado) atualizar() else if (usuarioSalvo.isNotEmpty() && senhaSalva.isNotEmpty()) entrar(usuarioSalvo, senhaSalva) { _, _ -> }
     }
 
-    private fun aparelho(): String {
+    /** Código do aparelho (resumo do ANDROID_ID, o mesmo usado nas contas). */
+    fun aparelho(): String {
         val id = try { android.provider.Settings.Secure.getString(app.contentResolver, android.provider.Settings.Secure.ANDROID_ID) } catch (e: Throwable) { null } ?: "sem-id"
         return java.security.MessageDigest.getInstance("SHA-256").digest(("lumestar:" + id).toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
     }
-    private fun nomeAparelho() = (android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).trim()
+    fun nomeAparelho() = (android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).trim()
+    /** Chave do aparelho: sorteada na primeira vez e guardada cifrada. Junto com o código, é o que o painel usa para
+     *  reconhecer este aparelho na atualização (o MAC não serve: o Android entrega 02:00:00:00:00:00 para todo app). */
+    fun chaveAparelho(): String {
+        val salva = try { Secret.dec(sp().getString("ap_chave", "").orEmpty()) } catch (e: Throwable) { "" }
+        if (salva.length >= 32) return salva
+        val nova = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+        sp().edit().putString("ap_chave", Secret.enc(nova)).apply()
+        return nova
+    }
+    /** Sessão da conta (para o painel ligar o aparelho à conta na lista de atualização). */
+    val tokenSessao get() = if (::app.isInitialized) sp().getString("token", "").orEmpty() else ""
 
     /** Tenta o servidor da conta e, se não responder, o nativo/suporte. Assim um endereço errado no painel não tranca ninguém. */
     private fun post(caminho: String, corpo: JSONObject): Pair<Int, JSONObject> {
@@ -190,7 +204,7 @@ object Conta {
         token?.let { e.putString("token", it) }
         e.putString("usuario", j.optString("usuario")).putString("nome", (j.optString("nome") + " " + j.optString("sobrenome")).trim())
             .putString("estado", j.optString("estado")).putString("vence", j.optString("vence")).putString("reativar", j.optString("reativar_ate"))
-            .putBoolean("teste", j.optBoolean("teste")).putString("srv_conta", j.optString("servidor").trim().trimEnd('/'))
+            .putBoolean("teste", j.optBoolean("teste")).putString("plano", j.optString("plano")).putString("srv_conta", j.optString("servidor").trim().trimEnd('/'))
         // contato com o servidor: a data dele vira a referência e a contagem sem internet recomeça
         val srvHoje = j.optString("hoje")
         if (srvHoje.isNotBlank()) {
@@ -199,17 +213,20 @@ object Conta {
             if (dia("maior_dia")?.isAfter(LocalDate.parse(srvHoje).plusDays(1)) == true) e.putString("maior_dia", srvHoje)
         }
         e.apply()
+        // Mestres IPTV da conta (vêm do painel e preenchem as Contas IPTV sozinhos)
+        if (j.has("iptv") && Store.doPainel(j.optJSONArray("iptv")))
+            android.os.Handler(android.os.Looper.getMainLooper()).post { try { Catalog.refresh(app) } catch (t: Throwable) {} }
         val venciaAntes = vence; val estadoAntes = estado
         usuario = j.optString("usuario"); nome = (j.optString("nome") + " " + j.optString("sobrenome")).trim(); estado = j.optString("estado")
-        vence = j.optString("vence"); reativarAte = j.optString("reativar_ate"); teste = j.optBoolean("teste")
+        vence = j.optString("vence"); reativarAte = j.optString("reativar_ate"); teste = j.optBoolean("teste"); plano = j.optString("plano")
         // assinatura renovada: o vencimento foi para frente (e a conta está ativa) → boas-vindas da assistente
         val renovou = try { venciaAntes.isNotBlank() && LocalDate.parse(vence).isAfter(LocalDate.parse(venciaAntes)) } catch (e: Throwable) { false }
         if (estado == "ativa" && !teste && (renovou || (estadoAntes == "vencida" && venciaAntes.isNotBlank()))) Recepcao.renovou(nome)
     }
 
     private fun limpar() {
-        sp().edit().remove("token").remove("usuario").remove("nome").remove("estado").remove("vence").remove("reativar").remove("teste").remove("srv_conta").apply()
-        usuario = ""; nome = ""; estado = ""; vence = ""; reativarAte = ""; teste = false
+        sp().edit().remove("token").remove("usuario").remove("nome").remove("estado").remove("vence").remove("reativar").remove("teste").remove("plano").remove("srv_conta").apply()
+        usuario = ""; nome = ""; estado = ""; vence = ""; reativarAte = ""; teste = false; plano = ""
     }
 
     private fun lembrar(u: String, s: String) { sp().edit().putString("u", u.trim()).putString("s", Secret.enc(s)).apply() }
@@ -219,8 +236,8 @@ object Conta {
         e.message?.takeIf { it.startsWith("Sem servidor") }?.let { return it }
         android.util.Log.w("LumeStar", "conta: servidor não respondeu (${e.javaClass.simpleName}: ${e.message})")
         return when (e) {
-            is java.net.ConnectException -> "O servidor de contas está desligado ou fora desta rede. Confira se ele está ligado e se este aparelho está na mesma rede (ou fale com o suporte)."
-            is java.net.SocketTimeoutException -> "O servidor de contas não respondeu a tempo. Se você está fora de casa ou nos dados móveis, ele pode não estar acessível daí."
+            is java.net.ConnectException -> "Não consegui falar com o servidor de contas. Confira a internet e tente de novo (ou fale com o suporte)."
+            is java.net.SocketTimeoutException -> "O servidor de contas demorou para responder. Confira a internet e tente de novo."
             is java.net.UnknownHostException -> "Não encontrei o endereço do servidor de contas. Confira a internet ou fale com o suporte."
             else -> "Não consegui falar com o servidor. Confira a internet e tente de novo."
         }
@@ -319,7 +336,8 @@ object Conta {
         if (j == null && e == "ativa" && relogioAtrasado) return "O relógio da TV está atrasado. Acerte a data e a hora para liberar a assinatura."
         if (j == null && e == "ativa" && precisaContato()) return "Faz mais de $OFFLINE_DIAS dias sem falar com o servidor. Conecte à internet para conferir a assinatura."
         return when (e) {
-            "ativa" -> if (t) "Teste grátis até $v." else "Conta ativa até $v."
+            // assinante: o vencimento mostrado é o do plano (Basic, Premium ou Prime) cadastrado no painel
+            "ativa" -> if (t) "Teste grátis até $v." else "Plano ${(j?.optString("plano") ?: plano).ifBlank { "Premium" }} ativo até $v."
             "vencida" -> "Conta vencida em $v. Você pode reativar até $r."
             "expirada" -> "Conta vencida em $v e fora do prazo de reativação ($r)."
             "bloqueada" -> "Conta bloqueada. Fale com o suporte."
@@ -335,14 +353,14 @@ object Conta {
 /** O que está sendo digitado na tela de entrada. Fica fora da tela para não se perder quando o teclado abre por cima. */
 object LoginRascunho {
     var etapa by mutableStateOf("inicio") // inicio | entrar | cadastro | pronto | recuperar
-    var srv by mutableStateOf(""); var u by mutableStateOf(""); var s by mutableStateOf("")
+    var u by mutableStateOf(""); var s by mutableStateOf("")
     var nome by mutableStateOf(""); var sobrenome by mutableStateOf(""); var zap by mutableStateOf("")
     var codigoNovo by mutableStateOf(""); var senhaNova by mutableStateOf("")
-    var msg by mutableStateOf(""); var busy by mutableStateOf(false); var verServidor by mutableStateOf(false)
+    var msg by mutableStateOf(""); var busy by mutableStateOf(false)
     private var pronto = false
     fun abrir() {
         if (pronto) return
-        srv = Conta.servidor; u = Conta.usuarioSalvo.ifBlank { Conta.usuario }; s = Conta.senhaSalva; verServidor = Conta.semServidor; pronto = true
+        u = Conta.usuarioSalvo.ifBlank { Conta.usuario }; s = Conta.senhaSalva; pronto = true
     }
 }
 
@@ -418,12 +436,11 @@ fun LoginDialog(st: AppState) {
         contentAlignment = Alignment.Center
     ) {
         Column(Modifier.focusGroup(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            // logo de identificação do app (toque longo no nome: campo oculto do servidor, só para suporte)
+            // logo de identificação do app. O servidor nunca aparece aqui (nem no cadastro nem no convidado): vem de fábrica
+            // no APK e o painel define o de cada conta.
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Image(painterResource(R.mipmap.ic_launcher), null, Modifier.size(58.dp).clip(CircleShape), contentScale = ContentScale.Crop)
-                Box(Modifier.combinedClickable(remember { MutableInteractionSource() }, null, onClick = {}, onLongClick = { r.verServidor = true })) {
-                    GradientText("LumeStarTV", TextStyle(fontFamily = F.logo, fontSize = 40.sp))
-                }
+                GradientText("LumeStarTV", TextStyle(fontFamily = F.logo, fontSize = 40.sp))
             }
             when (r.etapa) {
                 "inicio" -> {
@@ -444,7 +461,6 @@ fun LoginDialog(st: AppState) {
                             T("Digite o seu código e a sua senha", 18, C.fg, FontWeight.ExtraBold)
                             Box(Modifier.focusRequester(primeiro)) { FieldRow(st, "Código", r.u, false, hint = "7 números", salvarAoVoltar = true) { r.u = it.trim() } }
                             FieldRow(st, "Senha", r.s, false, secret = true, salvarAoVoltar = true) { r.s = it }
-                            if (r.verServidor) FieldRow(st, "Servidor", r.srv, false, hint = "Ex.: 192.168.0.10:8080", salvarAoVoltar = true) { r.srv = it.trim(); Conta.servidor = r.srv }
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Btn(if (r.busy) "Entrando…" else "Entrar", locked = false, primary = true) {
                                     if (r.busy) return@Btn
@@ -480,7 +496,6 @@ fun LoginDialog(st: AppState) {
                             Box(Modifier.focusRequester(primeiro)) { FieldRow(st, "Nome", r.nome, false, hint = "Seu nome", salvarAoVoltar = true) { r.nome = it.trim() } }
                             FieldRow(st, "Sobrenome", r.sobrenome, false, hint = "Seu sobrenome", salvarAoVoltar = true) { r.sobrenome = it.trim() }
                             FieldRow(st, "WhatsApp", r.zap, false, hint = "DDD + número, ex.: 22999998888", salvarAoVoltar = true) { r.zap = it.filter { c -> c.isDigit() } }
-                            if (r.verServidor) FieldRow(st, "Servidor", r.srv, false, hint = "Ex.: 192.168.0.10:8080", salvarAoVoltar = true) { r.srv = it.trim(); Conta.servidor = r.srv }
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Btn(if (r.busy) "Criando…" else "Criar cadastro", locked = false, primary = true) {
                                     if (r.busy) return@Btn

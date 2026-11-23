@@ -43,7 +43,7 @@ import kotlin.math.*
 
 /*
  * Tela inicial do Rádio (painel HUD): abas Nacional / Internacional / Mundo / Favoritos, mapa que acompanha a rádio
- * (país com o estado aceso, ou o globo no Mundo), lista enxuta à direita, Temática, botão da tela de reprodução e mini player.
+ * (país com o estado aceso, ou o globo no Mundo), lista enxuta à esquerda, Tema, botão da tela de reprodução e mini player.
  * Mapas: Natural Earth (domínio público), simplificados em app/src/main/assets/mapas.
  */
 
@@ -140,9 +140,16 @@ object Mapas {
      *  - sem estado nem posição válidos → só o país.
      */
     class Origem(val acesa: Set<Regiao>, val lat: Double, val lon: Double, val exato: Boolean)
+    /** A posição fica colada no contorno do estado? (o mapa simplificado corta um pouco o litoral) */
+    private fun perto(r: Regiao, lat: Double, lon: Double, tol: Float): Boolean {
+        if (lat.isNaN() || lon.isNaN()) return false
+        val x = lon.toFloat(); val y = lat.toFloat()
+        return r.aneis.any { a -> var i = 0; var achou = false; while (i + 1 < a.size) { if (kotlin.math.abs(a[i] - x) < tol && kotlin.math.abs(a[i + 1] - y) < tol) { achou = true; break }; i += 2 }; achou }
+    }
     fun origem(m: Mapa, e: Estacao): Origem {
-        val ponto = porPonto(m, e.lat, e.lon)
         val nome = porNome(m, e.uf, if (e.estado == e.paisNome) "" else e.estado)
+        // no litoral o contorno simplificado fica um pouco para dentro: posição a até ~35 km do estado informado conta como dentro dele
+        val ponto = porPonto(m, e.lat, e.lon) ?: nome?.takeIf { perto(it, e.lat, e.lon, .35f) }
         val grupo = if (nome == null && e.estado != e.paisNome) grupo(m, e.estado) else emptyList()
         return when {
             ponto != null && (nome == null && grupo.isEmpty() || ponto == nome || ponto in grupo) -> Origem(setOf(ponto), e.lat, e.lon, true)
@@ -676,42 +683,46 @@ fun RadioPage(st: AppState, locked: Boolean) {
                             items(l.size, key = { i -> l[i].e?.id ?: ("g$i" + l[i].titulo) }, contentType = { i -> if (l[i].e == null) 0 else 1 }) { i ->
                                 val it = l[i]
                                 if (it.e == null) TextoCabe(it.titulo.uppercase(), txt - 3, Color(0xFF8C7BDA), FontWeight.SemiBold, Modifier.padding(top = 6.dp, start = 4.dp))
-                                else CartaoEstacao(ctx, numeros[i] - 1, it.e, ativo = Radio.tocando?.id == it.e.id, estrela = aba == Aba.FAVORITOS || achadas != null, txt = txt, locked = locked) { focada = it }
+                                else CartaoEstacao(ctx, numeros[i] - 1, it.e, ativo = Radio.tocando?.id == it.e.id, estrela = aba == Aba.FAVORITOS || achadas != null, txt = if (retrato) txt else txt - 2, locked = locked) { focada = it }
                             }
                         }
                     }
                 }
             }
-            if (retrato) {
-                mapa(Modifier.fillMaxWidth().height(mapaAlt))
-                listaUi(Modifier.fillMaxWidth().height(listaAlt))
-            } else Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(if (pequeno) 10.dp else 22.dp)) {
-                mapa(Modifier.weight(.7f).fillMaxHeight()); listaUi(Modifier.weight(.3f).fillMaxHeight())
-            }
-
             // ---- base: temática, reprodução, mini player ----
-            val h = if (pequeno) 50.dp else 64.dp
+            // deitado (TV, tablet): botões mais baixos, como ajustado no simulador em 22/11
+            val h = if (retrato) (if (pequeno) 50.dp else 64.dp) else if (pequeno) 40.dp else 46.dp
             val temaBtn: @Composable (Modifier) -> Unit = { m ->
                 BotaoHud(m.height(h), false, locked, onClick = {
                     tema = TEMAS[(TEMAS.indexOf(tema) + 1) % TEMAS.size]; try { PP.sp.edit().putString("radioTema", tema.first).apply() } catch (e: Throwable) {}
-                    st.say("Temática: ${tema.second}")
+                    st.say("Tema: ${tema.second}")
                 }) {
                     if (retrato) Column(Modifier.weight(1f, fill = false)) {
-                        TextoCabe("Temática", txt - 2, Color(0xFF7FC4FF), minimo = 7); TextoCabe(tema.second, txt + 1, Color(0xFF7FC4FF), FontWeight.SemiBold, minimo = 7)
-                    } else TextoCabe("Temática: ${tema.second}", txt + 2, Color(0xFF7FC4FF), minimo = 7, modifier = Modifier.weight(1f, fill = false))
-                    IconeTema(tema.first, Modifier.padding(start = 8.dp).size(if (pequeno) 24.dp else 32.dp))
+                        TextoCabe("Tema", txt - 2, Color(0xFF7FC4FF), minimo = 7); TextoCabe(tema.second, txt + 1, Color(0xFF7FC4FF), FontWeight.SemiBold, minimo = 7)
+                    } else TextoCabe("Tema: ${tema.second}", txt, Color(0xFFE2E3E9), FontWeight.Medium, minimo = 7, modifier = Modifier.weight(1f, fill = false))
+                    IconeTema(tema.first, Modifier.padding(start = 8.dp).size(if (retrato) (if (pequeno) 24.dp else 32.dp) else 24.dp))
                 }
             }
             val abrir: @Composable (Modifier) -> Unit = { m ->
-                BotaoHud(m.height(h), true, locked, onClick = { reproducao = true }) {
-                    TextoCabe("Abrir Tela de Reprodução", txt + 3, Color.Unspecified, minimo = 7, brush = Brush.horizontalGradient(listOf(Color(0xFF2F6BFF), Color(0xFF8B4DFF), Color(0xFFB04DFF))))
+                // no celular continua o botão branco em destaque; deitado fica de vidro, texto claro (ajuste do simulador)
+                BotaoHud(m.height(h), retrato, locked, onClick = { reproducao = true }) {
+                    if (retrato) TextoCabe("Abrir Tela de Reprodução", txt + 3, Color.Unspecified, minimo = 7, brush = Brush.horizontalGradient(listOf(Color(0xFF2F6BFF), Color(0xFF8B4DFF), Color(0xFFB04DFF))))
+                    else TextoCabe("Abrir: Reprodução", txt, Color(0xFFE2E3E9), FontWeight.Medium, minimo = 7)
                 }
             }
             if (retrato) {
+                mapa(Modifier.fillMaxWidth().height(mapaAlt))
+                listaUi(Modifier.fillMaxWidth().height(listaAlt))
                 MiniPlayer(Modifier.fillMaxWidth().height(h), txt)
                 Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { temaBtn(Modifier.weight(1f)); abrir(Modifier.weight(1.6f)) }
-            } else Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(if (pequeno) 8.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                temaBtn(Modifier.weight(.22f)); abrir(Modifier.weight(.26f)); MiniPlayer(Modifier.weight(.52f).height(h), txt)
+            } else Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(if (pequeno) 10.dp else 18.dp)) {
+                // TV e tablet deitado (simulador, 22/11): lista à esquerda; à direita o mapa, o mini player e os dois botões
+                listaUi(Modifier.weight(.32f).fillMaxHeight())
+                Column(Modifier.weight(.68f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(if (pequeno) 8.dp else 10.dp)) {
+                    mapa(Modifier.fillMaxWidth().weight(1f))
+                    MiniPlayer(Modifier.fillMaxWidth().height(h), txt - 1)
+                    Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(if (pequeno) 8.dp else 12.dp)) { abrir(Modifier.weight(1f)); temaBtn(Modifier.weight(1f)) }
+                }
             }
         }
     }

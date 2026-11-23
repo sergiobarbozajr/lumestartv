@@ -46,7 +46,8 @@ jobs:
           echo "Serviço: $url"
           sleep 10
           curl -s "https://lumestar-erros.$sub.workers.dev/" ; echo
-          printf '{"erros": "%s"}\n' "$url" > config/servicos.json
+          # só troca a linha "erros": regravar o arquivo inteiro apagou a linha "painel" em 19/11 e os aparelhos perderam o painel na nuvem
+          jq --arg u "$url" '.erros = $u' config/servicos.json > /tmp/s.json && mv /tmp/s.json config/servicos.json
           if ! git diff --quiet config/servicos.json; then
             git config user.name "github-actions[bot]"
             git config user.email "41898599+github-actions[bot]@users.noreply.github.com"

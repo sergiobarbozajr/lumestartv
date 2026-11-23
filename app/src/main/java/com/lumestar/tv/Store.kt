@@ -145,6 +145,30 @@ object Store {
         sp.edit().putString("contas", a.toString()).putInt("contaAtiva", activeAcc).apply()
     }
 
+    /**
+     * Mestres IPTV vindos do painel (URL + usuário + senha por conta do cliente). O painel preenche as Contas 1–3;
+     * o cliente pode trocar — o painel só volta a escrever um espaço quando o administrador muda aquele Mestre.
+     * Devolve true quando alguma conta mudou (para atualizar as abas).
+     */
+    fun doPainel(arr: JSONArray?): Boolean {
+        if (arr == null || !::sp.isInitialized) return false
+        var mudou = false; val e = sp.edit()
+        for (i in 0..2) {
+            val o = arr.optJSONObject(i)
+            val url = o?.optString("url").orEmpty().trim(); val user = o?.optString("usuario").orEmpty().trim(); val pass = o?.optString("senha").orEmpty()
+            val nome = o?.optString("nome").orEmpty().trim().ifBlank { "Mestre IPTV ${i + 1}" }
+            val marca = if (url.isBlank() || user.isBlank()) "" else java.security.MessageDigest.getInstance("SHA-256").digest("$nome|$url|$user|$pass".toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
+            val antes = sp.getString("painel_iptv_$i", "").orEmpty()
+            if (marca == antes) continue
+            if (marca.isNotBlank()) { accounts[i] = Account(nome, url, user, pass, "Recebida do painel", true); mudou = true }
+            else if (accounts[i].info == "Recebida do painel") { accounts[i] = Account(); if (activeAcc == i) activeAcc = -1; mudou = true }
+            e.putString("painel_iptv_$i", marca)
+        }
+        if (mudou && (activeAcc !in 0..2 || !accounts[activeAcc].filled)) activeAcc = accounts.indexOfFirst { it.filled }
+        e.apply(); if (mudou) saveAccounts()
+        return mudou
+    }
+
     /** Quantas listas repetidas foram tiradas ao abrir o app (para avisar uma vez). */
     var removedDup = 0
 
