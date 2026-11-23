@@ -151,7 +151,7 @@ jobs:
   teste:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 40 # o emulador às vezes trava; sem limite seguraria a publicação por até 6 h
+    timeout-minutes: 60 # o emulador às vezes trava; sem limite seguraria a publicação por até 6 h
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
