@@ -297,7 +297,7 @@ object Synth {
         boom(b, IntroPlan.TB, rnd)
         zap(e, IntroPlan.TB + 0.14, rnd); zap(e, IntroPlan.TB + 0.32, rnd)
         reveal(b, 5.0, 10, rnd)
-        for (i in 0 until 10) zap(e, IntroPlan.NAME + i * 0.12, rnd, 0.7)
+        for (i in 0 until 10) zap(e, IntroPlan.INTERF + i * 0.12, rnd, 0.7)
         buzz(e, 6.65, 1.9)
         plan.arcs.filter { it.sound }.forEach { zap(e, it.t, rnd, 0.6) }
         muffle(e, b)

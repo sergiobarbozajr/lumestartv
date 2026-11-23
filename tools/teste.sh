@@ -4,8 +4,13 @@
 # Qualquer falha cria teste/falhou.txt.
 mkdir -p teste
 PKG=com.lumestar.tv
-LISTA="https://raw.githubusercontent.com/${GITHUB_REPOSITORY:-sergiobarbozajr/lumestartv}/${GITHUB_SHA:-main}/tools/teste-lista.m3u"
+# repositório privado: o endereço "raw" do GitHub dá 404 para o emulador; a lista de teste é servida pela própria máquina do CI
+# (10.0.2.2 é o computador visto de dentro do emulador)
+(cd tools && exec timeout 50m python3 -m http.server 8099 --bind 0.0.0.0 < /dev/null > /dev/null 2>&1 &) ; sleep 1
+LISTA="http://10.0.2.2:8099/teste-lista.m3u"
 shot() { adb exec-out screencap -p > "teste/$1.png" 2>/dev/null || true; }
+etapa() { echo "::notice::[$(( ($(date +%s) - T0) / 60 )) min] $1"; }
+T0=$(date +%s)
 key() { adb shell input keyevent "$1"; sleep "${2:-0.6}"; }
 
 adb install -r $( [ -f LumeStarTV-teste.apk ] && echo LumeStarTV-teste.apk || echo LumeStarTV.apk ) > teste/instalar.txt 2>&1 || { echo "nao instalou" > teste/falhou.txt; exit 0; }
@@ -24,6 +29,7 @@ abre() { adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity 
 cel() { adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity --ez sem_abertura true --es modo celular "$@" > /dev/null; sleep 7; }
 toque() { adb shell input tap "$1" "$2"; sleep "${3:-1.2}"; }
 
+etapa "'Enviar pelo celular': abre Configurações › Contas IPTV (lig"
 # "Enviar pelo celular": abre Configurações › Contas IPTV (liga a página na rede) e envia a lista de teste
 abre --es pagina config
 key KEYCODE_DPAD_RIGHT 1
@@ -38,6 +44,7 @@ for t in 1 2 3; do
   echo "tentativa $t sem resposta" >> teste/celular_tentativas.txt; adb shell netstat -ltn 2>/dev/null | grep 8765 >> teste/celular_tentativas.txt; sleep 4
 done
 grep -q "Enviado" teste/celular_resposta.html && echo "celular: enviado" >> teste/resumo_extra.txt || echo "celular: FALHOU" >> teste/resumo_extra.txt
+etapa "imagem do tema Anime enviada pelo 'celular' (formulário com "
 # imagem do tema Anime enviada pelo "celular" (formulário com arquivo)
 python3 - <<'PY'
 import zlib, struct
@@ -97,6 +104,7 @@ key KEYCODE_DPAD_RIGHT 0.4
 key KEYCODE_DPAD_CENTER 1.5
 shot "player_painel_legendas"
 key KEYCODE_BACK 1; key KEYCODE_BACK 1; key KEYCODE_BACK 1.5
+etapa "configurações novas da entrega 3"
 # configurações novas da entrega 3
 abre --es pagina config
 key KEYCODE_DPAD_RIGHT 1
@@ -122,6 +130,7 @@ abre --es pagina filmes
 sleep 4; shot "filmes_modelos"
 abre --es pagina radio
 sleep 6; shot "radio"
+etapa "Rádio: abas, tela de reprodução e o layout do celular em pé "
 # Rádio: abas, tela de reprodução e o layout do celular em pé (toque)
 abre --es pagina radio --es radio INTERNACIONAL
 sleep 20; shot "radio_internacional"
@@ -133,6 +142,7 @@ abre --es pagina modelos
 sleep 4; shot "modelos_galeria"
 abre --es pagina assistente
 sleep 3; shot "assistente_ia_1"; sleep 2.5; shot "assistente_ia_2"
+etapa "celular como controle: página de pareamento abre e tecla sem"
 # celular como controle: página de pareamento abre e tecla sem código é recusada
 adb forward tcp:8765 tcp:8765
 curl -s -m 10 http://127.0.0.1:8765/controle | grep -q "Controle pelo celular" && echo "controle: pagina ok" >> teste/resumo_extra.txt || echo "controle: pagina FALHOU" >> teste/resumo_extra.txt
@@ -152,6 +162,7 @@ adb logcat -d | grep -iE "FATAL|VideoFrameProcessingException|PixelCopy" | tail 
 abre --es pagina inicio
 adb logcat -d | grep -iE "ExoPlayer|MediaCodec.*(error|fail)|PlaybackException" | tail -20 > teste/player_log.txt
 
+etapa "cabeçalhos por canal (listas do LumeStar Studio): User-Agent"
 # ---- cabeçalhos por canal (listas do LumeStar Studio): User-Agent/Referer em M3U, JSON e formato Kodi ----
 mkdir -p cab/hls cab/listas
 which ffmpeg > /dev/null || sudo apt-get install -y -qq ffmpeg > /dev/null
@@ -205,6 +216,7 @@ sleep 8; shot "cabecalho_capa"
   if grep -q "^200 /capa.png" teste/cabecalhos.log; then echo "ok   capa do JSON (campo capa) carregou"; else echo "FALHOU capa"; echo "cabeçalho por canal: a capa do JSON não carregou" >> teste/falhou.txt; fi
 } >> teste/resumo_extra.txt
 
+etapa "conversor nativo: vídeo MPEG-2 e áudio AC3 (o emulador não t"
 # ---- conversor nativo: vídeo MPEG-2 e áudio AC3 (o emulador não toca nenhum dos dois direto) ----
 ffmpeg -loglevel error -f lavfi -i testsrc=size=1280x720:rate=25 -f lavfi -i sine=frequency=330 -t 40 -c:v mpeg2video -q:v 4 -c:a mp2 cab/hls/mpeg2.mp4 || echo "sem mpeg2"
 ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25 -f lavfi -i sine=frequency=550 -t 40 -c:v libx264 -preset veryfast -c:a ac3 cab/hls/ac3.mp4 || echo "sem ac3"
@@ -222,6 +234,7 @@ for v in mpeg2 ac3; do
 done
 adb shell pidof $PKG > /dev/null || echo "conversor: o app fechou" >> teste/falhou.txt
 
+etapa "lista gigante (como a de um usuário real): 40 mil filmes/sér"
 # lista gigante (como a de um usuário real): 40 mil filmes/séries e 5 mil canais
 python3 - <<'PY'
 import random
@@ -255,6 +268,7 @@ shot "grande_navegando"
 abre --es pagina filmes
 sleep 4
 shot "grande_filmes"
+etapa "diagnóstico de navegação: em cada aba do menu, direita entra"
 # ---------- diagnóstico de navegação: em cada aba do menu, direita entra no conteúdo e voltar devolve ao mesmo item
 ultimo() { adb logcat -d | grep "LumeStar: foco:" | tail -1 | sed 's/.*foco: //'; }
 adb logcat -c
@@ -274,9 +288,12 @@ shot "diag_nav_fim"
 if [ -n "$travou" ]; then
   echo "FALHOU diagnóstico: o foco ficou preso no menu em:$travou" >> teste/resumo_extra.txt; echo "navegação: foco preso no menu em:$travou" >> teste/falhou.txt
 else echo "ok   diagnóstico: menu → conteúdo → menu em $(wc -l < teste/diag_nav.txt) abas" >> teste/resumo_extra.txt; fi
+etapa "filtro de catálogo em Filmes: destaque → bloquinho → abre a "
 # filtro de catálogo em Filmes: destaque → bloquinho → abre a lista → escolhe o 2º streaming
 adb logcat -c
 abre --es pagina filmes
+# emulador lento: espera o catálogo ficar pronto (até 45 s) antes de mexer, senão Filmes ainda está vazio
+for i in $(seq 1 45); do adb logcat -d | grep -q "versões agrupadas" && break; sleep 1; done; sleep 2
 case "$(ultimo)" in "menu "*) key KEYCODE_DPAD_RIGHT 1.3 ;; esac
 for i in 1 2 3; do case "$(ultimo)" in "chip ▾"*) break ;; esac; key KEYCODE_DPAD_DOWN 0.9; done
 key KEYCODE_DPAD_CENTER 1.2; key KEYCODE_DPAD_DOWN 0.6; key KEYCODE_DPAD_DOWN 0.6; key KEYCODE_DPAD_CENTER 1.5
@@ -287,6 +304,7 @@ if grep -q "filtro: aberto" teste/diag_filtro.txt && grep -q "filtro: escolhido"
 else echo "FALHOU diagnóstico: filtro do catálogo não abriu ou não escolheu" >> teste/resumo_extra.txt; echo "filtro: não abriu ou não escolheu" >> teste/falhou.txt; fi
 key KEYCODE_BACK 1
 
+etapa "navegação em Filmes: descer várias fileiras não pode levar o"
 # navegação em Filmes: descer várias fileiras não pode levar o foco para o menu da esquerda
 adb logcat -c
 key KEYCODE_DPAD_RIGHT 1.2
@@ -304,6 +322,7 @@ elif [ "$(grep -c 'foco: cartão' teste/nav_filmes.txt)" -lt 6 ]; then
 else echo "ok   navegação em Filmes: desceu e subiu sem cair no menu ($(grep -c 'foco: cartão' teste/nav_filmes.txt) cartões)" >> teste/resumo_extra.txt; fi
 grep -q "foco: cartão" teste/nav_filmes.txt || { echo "navegação: nenhum cartão recebeu foco em Filmes" >> teste/falhou.txt; }
 
+etapa "fluidez (regra de aprendizagem): em Início, Filmes e Séries,"
 # fluidez (regra de aprendizagem): em Início, Filmes e Séries, anda pelos cartões e depois fica parado;
 # o cartão em foco não pode se mexer sozinho (tremor) e o foco não pode pular sem tecla
 adb logcat -c
@@ -331,6 +350,7 @@ if grep -q "ANR in\|FATAL" teste/grande_problemas.txt; then echo "lista grande: 
 adb shell pidof $PKG > /dev/null || echo "lista grande: o app fechou" >> teste/falhou.txt
 
 adb shell dumpsys gfxinfo $PKG > teste/gfx_total.txt 2>&1 || true
+etapa "tema com foto (como no AstroLume) e Movimento 60 Hz"
 # tema com foto (como no AstroLume) e Movimento 60 Hz
 abre --es tema galaxia --es pagina inicio
 sleep 3; shot "tema_galaxia_inicio"
@@ -343,6 +363,7 @@ adb logcat -d | grep -iE "VideoFrameProcessingException|AiSharpen|GlUtil" | tail
 for t in samurai doutor elfa goblin cogumelo; do abre --es tema $t --es pagina filmes; sleep 3; shot "tema_${t}_filmes"; done
 abre --es tema cosmos --es pagina inicio
 
+etapa "versão de celular (toque) ----"
 # ---- versão de celular (toque) ----
 adb shell settings put system accelerometer_rotation 0
 cel
@@ -365,13 +386,17 @@ shot "celular_config_listas"
 cel --es abrir "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_1MB.mp4"
 sleep 3
 shot "celular_video"
+etapa "Rádio no celular deitado (tela do emulador) e em pé, 360 dp "
 # Rádio no celular deitado (tela do emulador) e em pé, 360 dp — por último, porque muda o tamanho da tela
 cel --es pagina radio
 sleep 4; shot "radio_celular_deitado"
+etapa "celular comum (360 dp de largura): o emulador limita a 640x1"
 # celular comum (360 dp de largura): o emulador limita a 640x1280, então a densidade acompanha
 adb shell wm size 640x1280; adb shell wm density 284
 adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity --ez sem_abertura true --es modo celular --es pagina radio > /dev/null
 sleep 10; shot "radio_celular"
+adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity --ez sem_abertura true --es modo celular --es pagina radio --es radio reproducao > /dev/null
+sleep 8; shot "radio_reproducao_celular"
 adb shell input swipe 320 1050 320 650 300; sleep 1.5; shot "radio_celular_rolagem"
 adb shell wm size reset; adb shell wm density reset; sleep 2
 
@@ -389,4 +414,5 @@ if ! adb shell pidof $PKG > /dev/null; then echo "o app fechou sozinho" >> teste
 if grep -q "FATAL EXCEPTION" teste/logcat.txt; then
   grep -A25 "FATAL EXCEPTION" teste/logcat.txt | head -50 >> teste/falhou.txt
 fi
+pkill -f "http.server 8099" || true   # servidor da lista de teste: se ficar vivo, o passo do emulador não termina
 exit 0
