@@ -151,6 +151,7 @@ Como investigar um fechamento:
 | 131 | Teste no emulador: Filmes vazio, filtro não abriu e o foco não achou cartões | A lista de teste vinha do endereço "raw" do GitHub do próprio repositório, que virou privado (404) | A lista de teste é servida pela máquina do CI (`http://10.0.2.2:8099/teste-lista.m3u`). Regra: nada do teste pode depender de arquivo do repositório pela internet. | 0.12.11 |
 | 132 | Teste no emulador terminava as etapas em 24 min e ficava parado até o limite (cancelado) | O servidor da lista de teste (item 131) ficava rodando depois do fim do script e o passo do emulador esperava por ele | O servidor é encerrado no fim do teste (`pkill`) e tem prazo máximo de 50 min. O log agora mostra o tempo de cada etapa. | 0.12.11 |
 | 133 | Teste do filtro/navegação em Filmes falha às vezes (passa numa rodada, falha na outra com o mesmo código) | Com o emulador lento (99% dos quadros em até 1 s) o teste apertava as teclas antes do catálogo carregar: Filmes vazio, o foco ficava no menu | O teste espera o catálogo ficar pronto (log "versões agrupadas", até 45 s) antes de navegar | 0.12.11 |
+| 134 | App fecha ao abrir a lista de rádios de um país (TCL Smart TV Pro e realme, 0.12.10): `NumberFormatException: "𝟙𝟘𝟞"` | Rádio com dígitos "enfeitados" no nome (𝟙𝟘𝟞); no Android o `\d` do Regex também aceita esses dígitos, mas `toDouble()` não lê: a ordenação por frequência estourava numa linha de fundo e derrubava o app | Frequência (Radio.kt) e episódio (Sources.kt) usam `[0-9]` e `toDoubleOrNull`/`toIntOrNull`: nome com dígito enfeitado fica na ordem alfabética, sem fechar | próxima |
 
 Lições gerais:
 - Regra de navegação em bibliotecas (cartões em fileiras): seta para cima/baixo mantém a coluna e alinha a rolagem das fileiras; esquerda/direita andam na fileira; voltar leva ao item da aba no menu e retornar devolve ao mesmo cartão.
@@ -161,4 +162,5 @@ Lições gerais:
 - Toda API nova precisa de `if (Build.VERSION.SDK_INT >= N)`; o lint NewApi no CI acha as que faltarem.
 - `catch (e: Exception)` não pega `NoSuchMethodError`/`NoClassDefFoundError` (são `Error`): em código que depende de versão, use `Throwable`.
 - Animação pesada em hardware fraco: degradar (modo leve) em vez de manter dois apps, sempre com opção manual para o usuário.
+- Regex com número que vai virar Int/Double: usar `[0-9]`, nunca `\d` (no Android pega qualquer dígito Unicode), e sempre `toIntOrNull`/`toDoubleOrNull`.
 - Layout: medidas proporcionais à tela (com mínimo e máximo), nunca altura fixa grande.

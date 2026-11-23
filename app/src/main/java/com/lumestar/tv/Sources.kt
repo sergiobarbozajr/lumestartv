@@ -180,7 +180,7 @@ object Xtream {
 object Lists {
     private val VIDEO_RX = Regex("\\.(mp4|mkv|avi|mov)(\\?|$)")
     private val ATTR_RX = HashMap<String, Regex>()
-    private val epRx = Regex("^(.*?)[\\s._-]*[Ss](\\d{1,2})\\s*[Ee](\\d{1,3})")
+    private val epRx = Regex("^(.*?)[\\s._-]*[Ss]([0-9]{1,2})\\s*[Ee]([0-9]{1,3})")
 
     fun load(ls: ListSrc): List<Item> {
         val url = ls.url.trim()
@@ -204,7 +204,7 @@ object Lists {
             if (m != null && (low.contains("/series/") || !low.contains("/live/"))) {
                 val sname = m.groupValues[1].trim().ifBlank { name }
                 val key = "$src:s" + norm(sname).hashCode().toUInt().toString(16)
-                series.getOrPut(key) { ArrayList() }.add(Episode("$key:e$i", m.groupValues[2].toInt(), m.groupValues[3].toInt(), name, u, ""))
+                series.getOrPut(key) { ArrayList() }.add(Episode("$key:e$i", m.groupValues[2].toIntOrNull() ?: 0, m.groupValues[3].toIntOrNull() ?: 0, name, u, ""))
                 seriesMeta.putIfAbsent(key, sname to group)
                 if (logo.isNotEmpty()) seriesMeta[key + "#logo"] = logo to ""
                 return@forEachIndexed
