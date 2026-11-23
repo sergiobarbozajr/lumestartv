@@ -13,7 +13,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
 
-/** Atualização dentro do app: confere a última versão publicada no GitHub (sergiobarbozajr/lumestartv), baixa e abre o instalador. */
+/** Atualização dentro do app: pergunta ao painel na nuvem (com o código e a chave deste aparelho) se há versão nova
+ *  liberada para ele, baixa de lá e abre o instalador. O GitHub fica de reserva (só funciona com o repositório público). */
 object Updater {
     private const val REPO = "sergiobarbozajr/lumestartv"
     private val main = Handler(Looper.getMainLooper())
@@ -37,10 +38,37 @@ object Updater {
         return false
     }
 
+    /** Pergunta ao painel. null = o painel não respondeu (aí tenta o GitHub). */
+    private fun peloPainel(c: Context, local: String): Check? {
+        val base = (Reporter.painelAgora(c).ifBlank { BuildConfig.PAINEL_NUVEM }).trim().trimEnd('/')
+        if (base.isBlank()) return null
+        return try {
+            val corpo = JSONObject().put("aparelho", Conta.aparelho()).put("chave", Conta.chaveAparelho()).put("versao", local)
+                .put("nome", Conta.nomeAparelho()).put("token", Conta.tokenSessao)
+            val conn = (URL("$base/api/versao").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"; doOutput = true; connectTimeout = 10000; readTimeout = 12000
+                setRequestProperty("Content-Type", "application/json; charset=utf-8"); setRequestProperty("User-Agent", "LumeStarTV/$local")
+            }
+            conn.outputStream.use { it.write(corpo.toString().toByteArray()) }
+            if (conn.responseCode !in 200..299) return null
+            val o = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            if (!o.optBoolean("ok")) return null
+            val remota = o.optString("versao").removePrefix("v")
+            val link = o.optString("link")
+            when {
+                remota.isBlank() -> Check("none", "", null)
+                o.optBoolean("nova") && o.optBoolean("liberado") && link.isNotBlank() -> Check("new", remota, base + link)
+                // versão nova existe mas este aparelho ainda não foi liberado (ou trocou de chave): não mostra o aviso
+                else -> Check("same", remota, null)
+            }
+        } catch (e: Exception) { android.util.Log.w("LumeStar", "atualização pelo painel: ${e.javaClass.simpleName}"); null }
+    }
+
     /** status: new | same | none | error */
     fun check(c: Context, cb: (Check) -> Unit) {
         val local = currentVersion(c)
         thread {
+            peloPainel(c, local)?.let { r -> android.util.Log.i("LumeStar", "atualização (painel): ${r.status} ${r.remote}"); main.post { cb(r) }; return@thread }
             var res = Check("error", "", null)
             try {
                 val api = "https://api.github.com/repos/$REPO/releases/latest"

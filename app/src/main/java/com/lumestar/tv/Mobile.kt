@@ -173,12 +173,13 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
                 else -> MSection(st, tab)
             }
         }
-        Row(Modifier.fillMaxWidth().background(C.panel).padding(vertical = 6.dp)) {
+        // margem nas laterais: as abas das pontas (Início e Ajustes) ficam longe dos cantos arredondados da tela (simulador, 22/11)
+        Row(Modifier.fillMaxWidth().background(C.panel).padding(vertical = 6.dp).padding(horizontal = 12.dp)) {
             MTABS.forEach { (id, l) ->
                 val on = tab == id
                 Column(Modifier.weight(1f).clickable { stack.clear(); tab = id }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(MTAB_ICON.getValue(id), if (on) C.a1 else C.dim, 22.dp)
-                    T(l, 11, if (on) C.fg else C.dim, FontWeight.SemiBold)
+                    TextoCabe(l, 11, if (on) C.fg else C.dim, FontWeight.SemiBold, minimo = 8)
                 }
             }
         }
