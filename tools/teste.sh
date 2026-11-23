@@ -6,7 +6,7 @@ mkdir -p teste
 PKG=com.lumestar.tv
 # repositório privado: o endereço "raw" do GitHub dá 404 para o emulador; a lista de teste é servida pela própria máquina do CI
 # (10.0.2.2 é o computador visto de dentro do emulador)
-(cd tools && python3 -m http.server 8099 --bind 0.0.0.0 > /dev/null 2>&1 &) ; sleep 1
+(cd tools && exec timeout 50m python3 -m http.server 8099 --bind 0.0.0.0 < /dev/null > /dev/null 2>&1 &) ; sleep 1
 LISTA="http://10.0.2.2:8099/teste-lista.m3u"
 shot() { adb exec-out screencap -p > "teste/$1.png" 2>/dev/null || true; }
 etapa() { echo "::notice::[$(( ($(date +%s) - T0) / 60 )) min] $1"; }
@@ -412,4 +412,5 @@ if ! adb shell pidof $PKG > /dev/null; then echo "o app fechou sozinho" >> teste
 if grep -q "FATAL EXCEPTION" teste/logcat.txt; then
   grep -A25 "FATAL EXCEPTION" teste/logcat.txt | head -50 >> teste/falhou.txt
 fi
+pkill -f "http.server 8099" || true   # servidor da lista de teste: se ficar vivo, o passo do emulador não termina
 exit 0
