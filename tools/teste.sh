@@ -4,7 +4,10 @@
 # Qualquer falha cria teste/falhou.txt.
 mkdir -p teste
 PKG=com.lumestar.tv
-LISTA="https://raw.githubusercontent.com/${GITHUB_REPOSITORY:-sergiobarbozajr/lumestartv}/${GITHUB_SHA:-main}/tools/teste-lista.m3u"
+# repositório privado: o endereço "raw" do GitHub dá 404 para o emulador; a lista de teste é servida pela própria máquina do CI
+# (10.0.2.2 é o computador visto de dentro do emulador)
+(cd tools && python3 -m http.server 8099 --bind 0.0.0.0 > /dev/null 2>&1 &) ; sleep 1
+LISTA="http://10.0.2.2:8099/teste-lista.m3u"
 shot() { adb exec-out screencap -p > "teste/$1.png" 2>/dev/null || true; }
 key() { adb shell input keyevent "$1"; sleep "${2:-0.6}"; }
 
