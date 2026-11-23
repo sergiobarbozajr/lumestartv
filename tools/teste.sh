@@ -292,6 +292,8 @@ etapa "filtro de catálogo em Filmes: destaque → bloquinho → abre a "
 # filtro de catálogo em Filmes: destaque → bloquinho → abre a lista → escolhe o 2º streaming
 adb logcat -c
 abre --es pagina filmes
+# emulador lento: espera o catálogo ficar pronto (até 45 s) antes de mexer, senão Filmes ainda está vazio
+for i in $(seq 1 45); do adb logcat -d | grep -q "versões agrupadas" && break; sleep 1; done; sleep 2
 case "$(ultimo)" in "menu "*) key KEYCODE_DPAD_RIGHT 1.3 ;; esac
 for i in 1 2 3; do case "$(ultimo)" in "chip ▾"*) break ;; esac; key KEYCODE_DPAD_DOWN 0.9; done
 key KEYCODE_DPAD_CENTER 1.2; key KEYCODE_DPAD_DOWN 0.6; key KEYCODE_DPAD_DOWN 0.6; key KEYCODE_DPAD_CENTER 1.5
