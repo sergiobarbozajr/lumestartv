@@ -213,6 +213,9 @@ object Conta {
             if (dia("maior_dia")?.isAfter(LocalDate.parse(srvHoje).plusDays(1)) == true) e.putString("maior_dia", srvHoje)
         }
         e.apply()
+        // Mestres IPTV da conta (vêm do painel e preenchem as Contas IPTV sozinhos)
+        if (j.has("iptv") && Store.doPainel(j.optJSONArray("iptv")))
+            android.os.Handler(android.os.Looper.getMainLooper()).post { try { Catalog.refresh(app) } catch (t: Throwable) {} }
         val venciaAntes = vence; val estadoAntes = estado
         usuario = j.optString("usuario"); nome = (j.optString("nome") + " " + j.optString("sobrenome")).trim(); estado = j.optString("estado")
         vence = j.optString("vence"); reativarAte = j.optString("reativar_ate"); teste = j.optBoolean("teste"); plano = j.optString("plano")

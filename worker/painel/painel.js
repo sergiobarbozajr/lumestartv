@@ -72,6 +72,19 @@ const roda = (db, sql, ...p) => db.prepare(sql).bind(...p).run();
 async function config(db, chave, padrao = "") { const r = await um(db, "select valor from config where chave=?", chave); return r ? r.valor : padrao; }
 const registrar = (db, acao, usuario = "", detalhe = "") => roda(db, "insert into historico(quando,acao,usuario,detalhe) values(?,?,?,?)", agora(), acao, usuario, String(detalhe).slice(0, 300));
 
+// ---------------- Mestres IPTV (por conta) ----------------
+/** Lista dos 3 Mestres IPTV da conta: [{nome,url,usuario,senha}] (vazios quando não há). */
+async function mestres(db, k) {
+  let l = [];
+  try { if (k && k.iptv) l = JSON.parse(await decifra(db, k.iptv) || "[]"); } catch (e) { l = []; }
+  return [0, 1, 2].map(i => ({ nome: "", url: "", usuario: "", senha: "", ...(l[i] || {}) }));
+}
+/** Resposta ao app com os Mestres preenchidos (só os completos). */
+async function comMestres(db, k, r) {
+  r.iptv = (await mestres(db, k)).map((m, i) => m.url && m.usuario ? { nome: m.nome || `Mestre IPTV ${i + 1}`, url: m.url, usuario: m.usuario, senha: m.senha } : {});
+  return r;
+}
+
 // ---------------- servidores ----------------
 async function servidores(db) { return await todos(db, "select * from servidor order by id"); }
 /** Endereço do servidor ativo ("" = este painel na nuvem). */
@@ -121,7 +134,7 @@ function ir(para, cookie) { const h = new Headers({ Location: para, ...SEG }); i
 
 const CSS = `<meta name=viewport content="width=device-width,initial-scale=1"><style>
 body{margin:0;font-family:system-ui,sans-serif;background:#050816;color:#eef2ff;padding:20px}main{max-width:1150px}
-h1{margin:0 0 14px}h2{font-size:17px;margin:22px 0 8px}a{color:#5aa8ff}
+h1{margin:0 0 14px}fieldset.mestres{border:1px solid #243069;border-radius:10px;padding:8px 10px;margin:6px 0}fieldset.mestres legend{color:#9aa6d6;font-size:13px}.mestre{border-top:1px solid #1a2350;padding-top:6px;margin-top:6px}h2{font-size:17px;margin:22px 0 8px}a{color:#5aa8ff}
 table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:8px;border-bottom:1px solid #243069;text-align:left;vertical-align:top}
 form.box{background:#0e1538;border:1px solid #243069;border-radius:14px;padding:14px;display:flex;gap:8px;flex-wrap:wrap;align-items:end}
 label{display:flex;flex-direction:column;font-size:12px;color:#9aa6d6;gap:4px}
@@ -208,6 +221,13 @@ async function lista(db, msg, mostrar, abrir) {
             <option value="">Padrão: segue o servidor ativo</option>
             ${srvs.map(v => `<option value="${e(v.endereco)}" ${(k.servidor || "").trim() === v.endereco ? "selected" : ""}>${e(v.nome)}</option>`).join("")}
             ${k.servidor && !srvs.some(v => v.endereco === k.servidor.trim()) ? `<option value="${e(k.servidor.trim())}" selected>Endereço antigo (não cadastrado)</option>` : ""}</select></label>
+          <fieldset class=mestres><legend>Mestres IPTV (o app do cliente recebe sozinho)</legend>
+            ${(await mestres(db, k)).map((m, i) => `<div class=mestre><b>Mestre IPTV ${i + 1}</b>
+              <label>Nome<input name=iptv_nome_${i} value="${e(m.nome)}" placeholder="Mestre IPTV ${i + 1}"></label>
+              <label>URL<input name=iptv_url_${i} value="${e(m.url)}" placeholder="http://servidor:porta" autocomplete=off></label>
+              <label>Usuário<input name=iptv_usuario_${i} value="${e(m.usuario)}" autocomplete=off></label>
+              <label>Senha<input name=iptv_senha_${i} type=password value="${e(m.senha)}" autocomplete=new-password onfocus="this.type='text'" onblur="this.type='password'"></label></div>`).join("")}
+            <p class=info>Deixe URL e usuário vazios para tirar um Mestre. O cliente pode trocar no app; ao mudar aqui, o app recebe de novo.</p></fieldset>
           <label>Vence<input type=date name=vence value=${e(k.vence)} required></label>
           <label>Pago em<input type=date name=pago_em value=${e(k.pago_em)}></label>
           <label>Dias p/ reativar<input type=number name=reativar_dias min=0 max=90 value=${k.reativar_dias ?? 0}></label>
@@ -314,6 +334,17 @@ async function postAdmin(db, req, p, ip) {
       const nomes = { usuario: "código", nome: "nome", sobrenome: "sobrenome", whatsapp: "WhatsApp", servidor: "servidor", vence: "vencimento", pago_em: "pagamento", reativar_dias: "prazo de reativação", teste: "tipo", plano: "plano", ativo: "situação" };
       const mud = Object.entries(novo).filter(([k, v]) => String(antes[k] ?? "") !== String(v ?? "")).map(([k, v]) => `${nomes[k]} ${antes[k] ?? "—"} → ${v ?? "—"}`);
       await roda(db, "update conta set " + Object.keys(novo).map(k => k + "=?").join(", ") + " where id=?", ...Object.values(novo), antes.id);
+      const mAntes = await mestres(db, antes);
+      const mNovos = [0, 1, 2].map(i => ({ nome: String(f[`iptv_nome_${i}`] || "").trim().slice(0, 40), url: String(f[`iptv_url_${i}`] || "").trim().replace(/\/+$/, "").slice(0, 300),
+        usuario: String(f[`iptv_usuario_${i}`] || "").trim().slice(0, 120), senha: String(f[`iptv_senha_${i}`] || "").slice(0, 120) }));
+      if ("iptv_url_0" in f && JSON.stringify(mAntes) !== JSON.stringify(mNovos)) {
+        const ruim = mNovos.find(m => m.url && !/^https?:\/\/[^\s]+$/i.test(m.url));
+        if (ruim) msg = `URL do Mestre IPTV inválida (comece com http:// ou https://): ${ruim.url}. Os Mestres não foram salvos.`;
+        else {
+          await roda(db, "update conta set iptv=? where id=?", mNovos.some(m => m.url || m.usuario) ? await cifra(db, JSON.stringify(mNovos)) : null, antes.id);
+          mud.push("Mestres IPTV " + mNovos.map((m, i) => JSON.stringify(m) !== JSON.stringify(mAntes[i]) ? (i + 1) : null).filter(Boolean).join(", ") + " alterados");
+        }
+      }
       if (f.senha) {
         const [h, sal] = await hashSenha(f.senha);
         await roda(db, "update conta set hash=?, sal=?, senha_cifrada=? where id=?", h, sal, await cifra(db, f.senha), antes.id);
@@ -478,7 +509,7 @@ async function api(db, req, p, ip, env) {
     if (ja) await roda(db, "update aparelho set token=?, nome=?, visto=? where id=?", tok, String(d.nome || "").slice(0, 60), agora(), ja.id);
     else await roda(db, "insert into aparelho(conta_id,aparelho,nome,token,visto) values(?,?,?,?,?)", k.id, ap, String(d.nome || "").slice(0, 60), tok, agora());
     await registrar(db, "Entrou no app", k.usuario, `${String(d.nome || "").slice(0, 60)}${ja ? "" : " (novo aparelho)"} · ${estado(k)}`);
-    return json(200, resumo(k, tok, ativo));
+    return json(200, await comMestres(db, k, resumo(k, tok, ativo)));
   }
   if (p === "/api/cadastrar") {
     if ((await contar(db, ip, "cadastro", 86400)) >= 5) return json(429, { ok: false, erro: "Muitos cadastros por esta rede hoje. Tente amanhã ou fale com o suporte." });
@@ -522,7 +553,8 @@ async function api(db, req, p, ip, env) {
   }
   if (p === "/api/estado") {
     await roda(db, "update aparelho set visto=? where id=?", agora(), a.id);
-    return json(200, resumo(await um(db, "select * from conta where id=?", a.conta_id), null, ativo));
+    const kc = await um(db, "select * from conta where id=?", a.conta_id);
+    return json(200, await comMestres(db, kc, resumo(kc, null, ativo)));
   }
   return json(404, { ok: false });
 }
