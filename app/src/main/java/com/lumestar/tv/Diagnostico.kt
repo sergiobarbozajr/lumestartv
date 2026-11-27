@@ -110,7 +110,7 @@ object Diagnostico {
                 val cab = if (prob == 0) "Diagnóstico completo: tudo certo." else "Diagnóstico completo: $prob ponto(s) para corrigir."
                 relatorio = "$cab\n\n$r".trim(); problemas = prob; estado = ""; versao++
                 android.util.Log.i("LumeStar", "diagnóstico: pronto ($prob problema(s))\n$relatorio")
-                try { Reporter.evento(act.applicationContext, "diagnostico", relatorio, null) } catch (e: Throwable) {}
+                if (!BuildConfig.TESTE) try { Reporter.evento(act.applicationContext, "diagnostico", relatorio, null) } catch (e: Throwable) {} // o do teste automático não vai ao suporte
             }
         }
     }
