@@ -265,7 +265,7 @@ private fun MCard(st: AppState, it: Item, caption: String? = null, width: Int = 
             }
             if (live && it.id in PP.offline) Box(Modifier.align(Alignment.TopStart).padding(5.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xE0B0203C)).padding(horizontal = 5.dp, vertical = 2.dp)) { T("FORA DO AR", 8, Color.White, FontWeight.Bold) }
         }
-        T(caption ?: Tmdb.title(it), 11, C.muted, maxLines = 1, modifier = Modifier.padding(top = 5.dp))
+        T(caption ?: (if (infantil(it) && it.year > 0) "${Tmdb.title(it)} · ${it.year}" else Tmdb.title(it)), 11, C.muted, maxLines = 1, modifier = Modifier.padding(top = 5.dp))
     }
 }
 
@@ -637,6 +637,7 @@ private fun MDetail(st: AppState, it: Item) {
                         MBtn(if (p != null) "▶ Continuar" else "▶ Assistir", primary = true, modifier = Modifier.weight(1f)) { st.play(PlayReq(it.id, it.title, it.url, false, p?.pos ?: 0L, it.group, it.ext)) }
                         if (p != null) MBtn("Do início") { st.play(PlayReq(it.id, it.title, it.url, false, 0L, it.group, it.ext)) }
                     }
+                    if (it.kind == MOVIE && Conta.podeBaixar) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { BotoesBaixar(st, it, false, celular = true) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MBtn(if (fav) "♥ Na Minha lista" else "♡ Minha lista", modifier = Modifier.weight(1f)) { Store.toggleFav(it.id) }
                         if (p != null || seen) MBtn("Tirar do histórico", modifier = Modifier.weight(1f)) { Store.forget(it.id); st.say("Saiu do histórico") }

@@ -53,10 +53,18 @@ class Estacao(val id: String, val nome: String, val url: String, val logo: Strin
     var paisNome: String = ""
 }
 
+/** Pasta do cache das buscas de rádio (definida no início do app): com ela a rádio abre na hora a partir da 2ª vez. */
+object RadioCache { @Volatile var dir: java.io.File? = null }
+
 /** Rádio: busca por cidade/estado e toca pelo serviço em segundo plano. */
 @UnstableApi
 object Radio {
+    /** Endereço da busca: o 1º servidor do Radio Browser; [pegar] troca pelos outros se ele falhar. */
     private const val API = "https://de1.api.radio-browser.info/json/stations/search"
+    /** Servidores espelho do Radio Browser (mesmos dados): se um cai, o próximo responde. */
+    private val ESPELHOS = listOf("de1", "de2", "fi1", "nl1")
+    private const val CACHE_FRESCO = 6L * 3600_000     // até 6 h: usa direto, sem internet
+    private const val CACHE_VELHO = 7L * 24 * 3600_000 // até 7 dias: usa se a internet falhar
     private var controller: MediaController? = null
     var tocando by mutableStateOf<Estacao?>(null); private set
     var pausado by mutableStateOf(false); private set
@@ -129,8 +137,32 @@ object Radio {
     /** Para a rádio (ex.: ao abrir um vídeo). */
     fun parar() { controller?.let { it.stop(); it.clearMediaItems() }; tocando = null; pausado = false; estado = "" }
 
+    /**
+     * Resposta da busca: do cache se for recente; senão da internet, tentando os espelhos em ordem
+     * (o último que respondeu vai primeiro); sem internet, o cache antigo (até 7 dias).
+     */
+    private fun pegar(u: String): String {
+        val f = RadioCache.dir?.let { d -> java.io.File(d, "radio_" + Integer.toHexString(u.hashCode()) + "_" + u.length + ".json") }
+        val idade = f?.takeIf { it.exists() }?.let { System.currentTimeMillis() - it.lastModified() } ?: Long.MAX_VALUE
+        if (idade < CACHE_FRESCO) try { return f!!.readText() } catch (e: Throwable) {}
+        var erro: Throwable? = null
+        val ordem = listOf(espelho) + ESPELHOS.filter { it != espelho }
+        for (e in ordem) {
+            try {
+                val t = Net.text(u.replace("://de1.api.", "://$e.api."))
+                if (!t.trimStart().startsWith("[")) throw java.io.IOException("resposta inválida")
+                espelho = e
+                if (f != null) try { f.parentFile?.mkdirs(); f.writeText(t) } catch (x: Throwable) {}
+                return t
+            } catch (x: Throwable) { erro = x }
+        }
+        if (idade < CACHE_VELHO) try { return f!!.readText() } catch (e: Throwable) {}
+        throw erro ?: java.io.IOException("sem resposta")
+    }
+    @Volatile private var espelho = ESPELHOS[0]
+
     private fun ler(u: String, todas: LinkedHashMap<String, Estacao>) {
-        val a = JSONArray(Net.text(u))
+        val a = JSONArray(pegar(u))
         for (i in 0 until a.length()) {
             val o = a.getJSONObject(i)
             val url = o.optString("url_resolved").ifBlank { o.optString("url") }
@@ -147,12 +179,13 @@ object Radio {
     private fun enc(t: String) = URLEncoder.encode(t.trim(), "UTF-8")
 
     // ---------- ordem padrão das listas ----------
-    private val RX_FM = Regex("(?<![\\d.,])(\\d{2,3})[.,](\\d)(?![\\d])")
-    private val RX_AM = Regex("(?i)(?:\\bam\\s*(\\d{3,4})\\b|\\b(\\d{3,4})\\s*(?:am|khz)\\b)")
+    // só algarismos 0-9: "\\d" no Android aceita também 𝟙𝟘𝟞 (letras matemáticas em nomes de rádio) e quebrava a conta
+    private val RX_FM = Regex("(?<![0-9.,])([0-9]{2,3})[.,]([0-9])(?![0-9])")
+    private val RX_AM = Regex("(?i)(?:\\bam\\s*([0-9]{3,4})\\b|\\b([0-9]{3,4})\\s*(?:am|khz)\\b)")
     /** Frequência no nome (FM 87,5–108 MHz ou AM em kHz): é ela que dá a ordem numérica. */
     fun frequencia(nome: String): Double? {
-        RX_FM.find(nome)?.let { m -> val v = m.groupValues[1].toDouble() + m.groupValues[2].toDouble() / 10; if (v in 87.0..108.1) return v }
-        RX_AM.find(nome)?.let { m -> val v = (m.groupValues[1].ifBlank { m.groupValues[2] }).toDouble(); if (v in 530.0..1710.0) return 1000 + v }
+        RX_FM.find(nome)?.let { m -> val v = (m.groupValues[1].toDoubleOrNull() ?: return@let) + (m.groupValues[2].toDoubleOrNull() ?: 0.0) / 10; if (v in 87.0..108.1) return v }
+        RX_AM.find(nome)?.let { m -> val v = (m.groupValues[1].ifBlank { m.groupValues[2] }).toDoubleOrNull() ?: return@let; if (v in 530.0..1710.0) return 1000 + v }
         return null
     }
     private fun chave(t: String) = semAcento(t).lowercase().replace(Regex("[^a-z0-9 ]"), " ").trim()
@@ -439,6 +472,62 @@ private fun OndaRadio(tocando: Boolean, espelhada: Boolean, modifier: Modifier) 
     }
 }
 
+/** Grupos da lista de Estações pela localização (na ordem em que aparecem): o lugar vai só no cabeçalho. */
+private fun agrupar(l: List<Estacao>, cena: Cena): List<Pair<String, List<Estacao>>> {
+    val m = LinkedHashMap<String, ArrayList<Estacao>>()
+    l.forEach { e ->
+        val k = if (cena == Cena.MUNDO) e.paisNome.ifBlank { e.pais } else e.cidade.ifBlank { e.estado }.ifBlank { e.paisNome }
+        m.getOrPut(k.trim()) { ArrayList() }.add(e)
+    }
+    return m.map { it.key to it.value }
+}
+
+/**
+ * Ondas do mar atrás da barra de baixo: três camadas de onda que sobem com o grave (bumbo/surdo) e dão um
+ * "pulso" de brilho na batida. Lê o grave dentro do desenho (só redesenha, não recompõe). Parada: mar calmo.
+ */
+@Composable
+private fun OndasOceano(tocando: Boolean, modifier: Modifier) {
+    val nivel = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val pulso = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val fase = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    LaunchedEffect(tocando) {
+        var v = 0f; var media = 0f; var ult = 0L
+        while (true) {
+            androidx.compose.runtime.withFrameNanos { t ->
+                val dt = if (ult == 0L) 0.016f else ((t - ult) / 1e9f).coerceAtMost(.05f); ult = t
+                val g = if (tocando) Radio.grave else 0f
+                v = if (g > v) v + (g - v) * .5f else v * .92f
+                // batida: o grave passa bem acima da média recente
+                if (g > media * 1.45f + .12f) pulso.floatValue = 1f else pulso.floatValue *= .9f
+                media = media * .96f + g * .04f
+                nivel.floatValue = v
+                fase.floatValue += dt * (0.8f + v * 2.2f)
+            }
+        }
+    }
+    androidx.compose.foundation.Canvas(modifier) {
+        val n = nivel.floatValue; val f = fase.floatValue; val p = pulso.floatValue
+        val cores = arrayOf(Color(0xFF3D8BFF), Color(0xFF5AA8FF), Color(0xFFB48CFF))
+        for (camada in 0 until 3) {
+            val amp = size.height * (.05f + camada * .025f) * (1f + n * 2.4f)
+            val base = size.height * (.62f + camada * .12f)
+            val comp = size.width / (1.2f + camada * .45f)
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(0f, size.height)
+                var x = 0f
+                while (x <= size.width + 8f) {
+                    val y = base - amp * kotlin.math.sin((x / comp) * 6.283f + f * (1f + camada * .35f) + camada)
+                    lineTo(x, y); x += 8f
+                }
+                lineTo(size.width, size.height); close()
+            }
+            drawPath(path, cores[camada].copy(alpha = (.16f + camada * .05f) * (if (tocando) 1f + p * .9f else .6f)))
+        }
+        if (p > .05f) drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xFFB48CFF).copy(alpha = .18f * p)))
+    }
+}
+
 /** Linha de uma rádio na lista de Estações. */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
@@ -451,15 +540,11 @@ private fun LinhaEstacao(ctx: Context, e: Estacao, locked: Boolean) {
             .focusProperties { canFocus = !locked }
             .onFocusChanged { val n = it.isFocused; if (n && !f) Sfx.tick(); f = n }
             .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); Radio.tocar(ctx, e) }
-            .padding(horizontal = 10.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        LogoArte(e.nome, e.logo, Modifier.size(30.dp).clip(RoundedCornerShape(7.dp)), pad = 2.dp, tamanhoNome = 7) { ModeloCard(Modelo.RADIO, e.nome, Modifier.fillMaxSize(), aoVivo = false) }
-        Column(Modifier.weight(1f)) {
-            T(e.nome, 13, if (ativo) Color.White else Color(0xE6FFFFFF), if (ativo) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
-            val sub = listOf(e.cidade, e.estado).filter { it.isNotBlank() }.joinToString(" · ")
-            if (sub.isNotBlank()) T(sub, 10, Color(0xA6FFFFFF), maxLines = 1)
-        }
+        LogoArte(e.nome, e.logo, Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)), pad = 2.dp, tamanhoNome = 6) { ModeloCard(Modelo.RADIO, e.nome, Modifier.fillMaxSize(), aoVivo = false) }
+        T(e.nome, 12, if (ativo) Color.White else Color(0xE6FFFFFF), if (ativo) FontWeight.Bold else FontWeight.Medium, maxLines = 1, modifier = Modifier.weight(1f))
         if (Radio.favorita(e)) T("♥", 11, Color(0xFFFF8FB8), FontWeight.Bold)
         if (ativo) T("NO AR", 9, Color(0xFFF2C14E), FontWeight.Bold)
     }
@@ -574,8 +659,17 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, aoVoltar: () -> Uni
                 Radio.PAISES.filter { it.first.isNotEmpty() }.forEach { (cc, nome) -> Chip(nome, pais == cc, locked) { pais = cc; achadas = null } }
             }
             if (msgLista.isNotBlank()) T(msgLista, 12, Color(0xD9FFFFFF), lineHeight = 17)
-            androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f).focusGroup(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                items((lista ?: emptyList()).size, key = { i -> (lista ?: emptyList())[i].id }) { i -> LinhaEstacao(ctx, (lista ?: emptyList())[i], locked) }
+            // a localização fica só no cabeçalho de cada grupo (cidade, estado ou país); as linhas mostram só a rádio
+            val grupos = remember(lista) { agrupar(lista ?: emptyList(), cena) }
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f).focusGroup(), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                grupos.forEach { (titulo, l) ->
+                    if (titulo.isNotBlank()) item(key = "h:$titulo") {
+                        Row(Modifier.fillMaxWidth().padding(start = 6.dp, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Icon("pin", Color(0xCCFFFFFF), 12.dp); T(titulo, 11, Color(0xCCFFFFFF), FontWeight.Bold, maxLines = 1); T("· ${l.size}", 10, Color(0x99FFFFFF))
+                        }
+                    }
+                    items(l.size, key = { i -> l[i].id }) { i -> LinhaEstacao(ctx, l[i], locked) }
+                }
             }
         } }
 
@@ -599,23 +693,18 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, aoVoltar: () -> Uni
             if (Radio.faixa.isNotBlank() && Radio.tocando != null) TextoCabe("♪ " + Radio.faixa, 12, Color(0xE6FFFFFF))
         } }
 
-        // ---- voltar, volume e sino ----
-        val topo: @Composable (Modifier) -> Unit = { m -> Row(m.focusGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.vidro(14.dp)) { BotaoBarra("prev", if (estreito) null else "Voltar", locked = locked) { aoVoltar() } }
-            if (!estreito) {
-            Row(Modifier.vidro(14.dp).padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                BotaoBarra("volume", null, locked = locked) { Radio.mudarVolume(Radio.volume - .1f) }
-                BarraVolume(Modifier.width(120.dp))
-                BotaoBarra("volume", null, locked = locked) { Radio.mudarVolume(Radio.volume + .1f) }
-            }
-            Box(Modifier.vidro(14.dp)) {
+        // ---- atalhos (antes no canto de cima): voltar, volume − e +, sino — agora na barra de baixo ----
+        val atalhos: @Composable () -> Unit = {
+            Row(Modifier.focusGroup(), verticalAlignment = Alignment.CenterVertically) {
+                BotaoBarra("prev", null, locked = locked) { aoVoltar() }
+                BotaoBarra("vol_menos", null, locked = locked) { Radio.mudarVolume(Radio.volume - .1f); st.say("Volume ${Math.round(Radio.volume * 100)}%") }
+                BotaoBarra("vol_mais", null, locked = locked) { Radio.mudarVolume(Radio.volume + .1f); st.say("Volume ${Math.round(Radio.volume * 100)}%") }
                 BotaoBarra("bell", null, ativo = !avisos, locked = locked) {
                     avisos = !avisos; try { PP.sp.edit().putBoolean("radioAvisos", avisos).apply() } catch (e: Throwable) {}
                     st.say(if (avisos) "Avisos da rádio ligados" else "Avisos da rádio desligados")
                 }
             }
-            }
-        } }
+        }
 
         // ---- controles entre as duas ondas de rádio (pulsam com o grave) ----
         val controles: @Composable () -> Unit = {
@@ -645,7 +734,7 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, aoVoltar: () -> Uni
         val botaoFiltro: @Composable () -> Unit = { BotaoBarra("filtro", if (estreito) null else "Filtro", ativo = filtroAberto, locked = locked) { filtroAberto = !filtroAberto } }
 
         if (estreito) Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            topo(Modifier.align(Alignment.End))
+            Box(Modifier.align(Alignment.End).vidro(14.dp)) { atalhos() }
             noAr(Modifier.fillMaxWidth().vidro(veu = VEU_LEVE).padding(horizontal = 14.dp, vertical = 8.dp))
             painel(Modifier.fillMaxWidth().weight(1f))
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
@@ -659,16 +748,18 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, aoVoltar: () -> Uni
             // TV e tablet deitado (layout do simulador, 22/11): Estações à esquerda, mais estreita e acima da barra;
             // barra de vidro bem transparente na largura toda: no ar | controles entre as ondas | busca e Filtro
             painel(Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 22.dp, bottom = 142.dp).width(285.dp).fillMaxHeight())
-            topo(Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = 24.dp))
             Column(Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 24.dp, bottom = 18.dp).fillMaxWidth(), horizontalAlignment = Alignment.End) {
                 menuFiltro()
+                Box(Modifier.fillMaxWidth().height(112.dp)) {
+                OndasOceano(tocandoAgora, Modifier.matchParentSize().clip(RoundedCornerShape(18.dp)))
                 Row(Modifier.fillMaxWidth().height(112.dp).vidro(18.dp, veu = VEU_LEVE).padding(horizontal = 16.dp, vertical = 8.dp).focusGroup(),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     noAr(Modifier.weight(1f))
                     controles()
-                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        campoBusca(Modifier.weight(1f)); botaoFiltro()
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        campoBusca(Modifier.weight(1f)); botaoFiltro(); atalhos()
                     }
+                }
                 }
             }
         }

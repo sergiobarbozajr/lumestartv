@@ -125,6 +125,8 @@ private val IC = mapOf(
     "filtro" to "M4 6h16M7 12h10M10 18h4",
     "bell" to "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0",
     "volume" to "M4 9.5h3.5L12 6v12l-4.5-3.5H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11",
+    "vol_mais" to "M3 9.5h3.5L11 6v12l-4.5-3.5H3zM15 12h6M18 9v6",
+    "vol_menos" to "M3 9.5h3.5L11 6v12l-4.5-3.5H3zM15 12h6",
     "pin" to "M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11zM12 7.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z",
 )
 
@@ -591,6 +593,9 @@ private val CFG = listOf(
     Cfg("contas", "Contas IPTV", 1, "Até 3 contas com URL do servidor, usuário e senha (padrão Xtream Codes). A senha fica guardada criptografada no aparelho."),
     Cfg("listas", "Listas e formatos", 1, ""),
     Cfg("tmdb", "Capas e sinopses (TMDB)", 1, ""),
+    Cfg("baixados", "Baixados", 1, ""),
+    Cfg("legendas", "Legendas", 1, ""),
+    Cfg("sincronia", "Sincronização", 1, ""),
     Cfg("stream", "Transmissão de rede", 1, "Como o \"Abrir fluxo de rede\" do VLC: 5 endereços salvos, com cache de 300, 1.000 ou 3.000 ms."),
     Cfg("web", "Endereços de navegador", 1, "Até 5 sites para abrir direto no navegador da TV."),
     Cfg("proxy", "Proxy", 1, "HTTP, HTTPS ou SOCKS5, com endereço, porta, usuário e senha."),
@@ -748,6 +753,9 @@ private fun CfgPanel(st: AppState, c: Cfg, locked: Boolean) {
         "clima" -> WeatherPanel(st, locked)
         "controle" -> RemotePanel(st, locked)
         "celular" -> CelularPanel(st, locked)
+        "baixados" -> BaixadosPanel(st, locked)
+        "legendas" -> LegendasPanel(st, locked)
+        "sincronia" -> SincroniaPanel(st, locked)
         else -> {
             T(c.desc, 13, C.muted, lineHeight = 19)
             Box(Modifier.clip(RoundedCornerShape(10.dp)).background(C.a2.copy(alpha = .18f)).padding(horizontal = 12.dp, vertical = 7.dp)) {

@@ -179,7 +179,7 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
             if (f) Box(Modifier.matchParentSize().border(2.dp, C.a1, RoundedCornerShape(10.dp)))
         }
         Box(Modifier.fillMaxWidth().height(13.dp), contentAlignment = Alignment.CenterStart) {
-            T(caption ?: if (wide) Tmdb.title(it) else listOf(it.group, if (it.year > 0) it.year.toString() else "").filter { it.isNotBlank() }.joinToString(" · "), 8, if (f) C.fg else C.muted, maxLines = 1)
+            T(caption ?: if (wide) Tmdb.title(it) else listOf(if (infantil(it)) Tmdb.title(it) else it.group, if (it.year > 0) it.year.toString() else "").filter { it.isNotBlank() }.joinToString(" · "), 8, if (f) C.fg else C.muted, maxLines = 1)
         }
     }
 }
@@ -644,3 +644,6 @@ fun Modifier.rolarComSetas(scroll: androidx.compose.foundation.ScrollState, scop
 fun Modifier.seguraToques(): Modifier = this.pointerInput(Unit) {
     awaitPointerEventScope { while (true) { awaitPointerEvent().changes.forEach { it.consume() } } }
 }
+
+/** Conteúdo infantil (aba Infantil): o cartão mostra só o nome e o ano, e a tela do título um resumo curto. */
+fun infantil(it: Item) = "infantil" in it.tabs
