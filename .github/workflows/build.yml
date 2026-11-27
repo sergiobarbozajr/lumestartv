@@ -98,6 +98,9 @@ jobs:
           gradle :app:assembleRelease -Pteste --no-daemon -q
           cp app/build/outputs/apk/release/app-release.apk LumeStarTV-teste.apk
 
+      - name: Testes de unidade (troca do YouTube para o yout-ube e outros)
+        run: gradle :app:testDebugUnitTest --no-daemon -q
+
       # O APK passa para os outros trabalhos pelo cache (limite próprio de 10 GB por repositório), não pelos
       # "artifacts": com o repositório privado a cota de artifacts da conta (500 MB) enche e travou a 0.12.11.
       - name: Passar o APK para o teste e a publicação

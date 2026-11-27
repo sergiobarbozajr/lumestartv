@@ -327,9 +327,10 @@ fun SearchPage(st: AppState, locked: Boolean) {
 // ---------------- detalhes de filme e série ----------------
 /** Abre o trailer pelo yout-ube.com (sem anúncios); sem trailer no TMDB, abre a busca pelo título. */
 fun openTrailer(ctx: android.content.Context, title: String, year: Int, key: String?): Boolean {
-    // sempre pelo yout-ube.com no navegador (sem anúncios); sem navegador, o app do YouTube
+    // YouTube dentro do app: o trailer abre pelo yout-ube.com (sem anúncios); se falhar, volta sozinho para o YouTube
     val yt = if (!key.isNullOrBlank()) "https://www.youtube.com/watch?v=$key"
     else "https://www.youtube.com/results?search_query=" + android.net.Uri.encode("$title ${if (year > 0) year else ""} trailer oficial".replace("  ", " "))
+    if (YoutubeTela.abrir(ctx, yt)) return true
     val tries = listOf(youtubeSemAnuncio(yt)) + (if (!key.isNullOrBlank()) listOf("vnd.youtube:$key") else emptyList()) + yt
     for (u in tries) try {
         ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); return true

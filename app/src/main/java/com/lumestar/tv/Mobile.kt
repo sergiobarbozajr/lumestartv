@@ -44,6 +44,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -71,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
 /** Este aparelho é celular/tablet (toque) e não TV. */
@@ -140,7 +142,15 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
     val act = ctx as? Activity
     var tab by remember { mutableStateOf("inicio") }
     val stack = remember { mutableStateListOf<String>() } // páginas abertas por cima (Mais › …, pesquisa)
+    // diagnóstico completo do Assistente: no celular ele abre as abas por aqui
+    DisposableEffect(Unit) {
+        Diagnostico.irPara = { p -> stack.clear(); if (MTABS.any { it.first == p }) tab = p else { tab = "mais"; stack.add(p) } }
+        onDispose { Diagnostico.irPara = null }
+    }
     LaunchedEffect(Unit) {
+        if (Diagnostico.automatico) { Diagnostico.automatico = false
+            launch { kotlinx.coroutines.delay(9000)
+                (generateSequence(ctx) { (it as? android.content.ContextWrapper)?.baseContext }.firstOrNull { it is android.app.Activity } as? android.app.Activity)?.let { Diagnostico.iniciar(st, it) } } }
         args.page?.let { p -> if (MTABS.any { it.first == p }) tab = p else stack.add(p) }
         args.url?.let { u -> st.play(PlayReq("teste:" + u.hashCode(), "Teste de reprodução", u, !u.contains(".mp4"), 0L, "Teste")) }
         NewsState.load(); Catalog.refresh(ctx)

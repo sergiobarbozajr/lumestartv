@@ -18,8 +18,8 @@ android {
         applicationId = "com.lumestar.tv"
         minSdk = 21
         targetSdk = 34
-        versionCode = 131
-        versionName = "0.13.1"
+        versionCode = 132
+        versionName = "0.13.2"
         // conversor nativo: FFmpeg só para ARM 32 e 64 bits (TVs e celulares)
         // (-Pteste: também x86_64, só para o APK do teste no emulador, que não roda as instruções ARM do FFmpeg)
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") + (if (project.hasProperty("teste")) listOf("x86_64") else emptyList()) }
@@ -88,6 +88,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
     val composeBom = platform("androidx.compose:compose-bom:2024.09.03")
     implementation(composeBom)

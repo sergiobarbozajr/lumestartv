@@ -22,21 +22,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 // ---------------- YouTube: sempre pelo yout-ube.com (mesmo vídeo, sem anúncios) ----------------
-/** Troca youtube.com / youtu.be pelo yout-ube.com no mesmo caminho. Outros endereços voltam como estão. */
-fun youtubeSemAnuncio(url: String): String {
-    val u = url.trim()
-    Regex("(?i)^https?://(?:www\\.|m\\.)?youtu\\.be/([A-Za-z0-9_-]{6,})").find(u)?.let { return "https://www.yout-ube.com/watch?v=" + it.groupValues[1] }
-    Regex("(?i)^vnd\\.youtube:([A-Za-z0-9_-]{6,})").find(u)?.let { return "https://www.yout-ube.com/watch?v=" + it.groupValues[1] }
-    return Regex("(?i)^(https?://)(?:www\\.|m\\.)?youtube\\.com/").replace(u) { "https://www.yout-ube.com/" }
-}
+/** Endereço de vídeo do YouTube trocado para o yout-ube.com ([LinkRewriter]); o resto volta como está. */
+fun youtubeSemAnuncio(url: String): String = LinkRewriter.reescrever(url).reescrito
 
-/** Abre no navegador da TV pelo yout-ube; sem navegador, cai no app do YouTube. */
+/** Abre o YouTube dentro do app ([YoutubeTela]): ao tocar num vídeo, ele passa para o yout-ube.com sozinho. */
 fun abrirYoutube(ctx: Context, url: String): Boolean {
+    if (YoutubeTela.abrir(ctx, url)) return true
     for (u in listOf(youtubeSemAnuncio(url), url)) try {
         ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true
     } catch (e: Exception) {}
     return false
 }
+
+/** É um endereço do YouTube (abre na tela própria do app). */
+fun ehYoutube(url: String) = Regex("(?i)^(https?://)?((www|m)\\.)?(youtube\\.com|youtu\\.be)(/|$)").containsMatchIn(url.trim())
 
 // ---------------- botões de download na tela do filme ----------------
 /** Botões ⬇ Baixar / ⬇ Baixar em 4K (só filmes, quando o painel libera), ou o estado do download. */
@@ -50,7 +49,13 @@ fun BotoesBaixar(st: AppState, it: Item, locked: Boolean, celular: Boolean = fal
         "pronto" -> botao("▶ Assistir baixado${if (b.q4k && b.aviso.isBlank()) " (4K)" else ""}", false) {
             st.play(PlayReq(it.id, it.title, "file://" + b.arquivo, false, Store.progress[it.id]?.pos ?: 0L, it.group))
         }
-        "baixando" -> botao("Baixando ${b.progresso}% · cancelar", false) { Baixados.cancelar(b); st.say("Download cancelado") }
+        "baixando", "na fila" -> {
+            botao("▶ Assistir enquanto baixa", false) {
+                val motivo = Baixados.podeAssistirParcial(b)
+                if (motivo != null) st.say(motivo) else st.play(PlayReq(it.id, it.title, "file://" + b.arquivo, false, Store.progress[it.id]?.pos ?: 0L, it.group))
+            }
+            botao(if (b.estado == "na fila") "Na fila · cancelar" else "Baixando ${b.progresso}% · cancelar", false) { Baixados.cancelar(b); st.say("Download cancelado e apagado") }
+        }
         "convertendo" -> botao("Convertendo para 4K ${b.progresso}% · cancelar", false) { Baixados.cancelar(b); st.say("Conversão cancelada") }
         else -> {
             botao("⬇ Baixar", false) { val m = Baixados.baixar(it.id, Tmdb.title(it), it.year, it.url, false); st.say(m.ifBlank { "Baixando \"${Tmdb.title(it)}\". Acompanhe em Configurações › Baixados." }) }
@@ -66,7 +71,7 @@ fun BotoesBaixar(st: AppState, it: Item, locked: Boolean, celular: Boolean = fal
 @Composable
 fun BaixadosPanel(st: AppState, locked: Boolean) {
     Baixados.rev.let { }
-    T("Filmes baixados do servidor IPTV para assistir sem internet. Apague quando quiser: o espaço volta na hora.", 13, C.muted, lineHeight = 19)
+    T("Filmes baixados do servidor IPTV para assistir sem internet. O download continua com o app fechado (aparece nas notificações) e dá para assistir enquanto baixa. Apague quando quiser: o espaço volta na hora.", 13, C.muted, lineHeight = 19)
     KV(listOf("Baixados" to "${Baixados.lista.size} filme(s)", "Espaço usado" to Baixados.gb(Baixados.usado()), "Espaço livre" to Baixados.gb(Baixados.livre())))
     if (!Conta.podeBaixar) T("Downloads não liberados para esta conta. Fale com o suporte.", 12, C.bad)
     if (Baixados.lista.isEmpty()) T("Nenhum filme baixado. Abra um filme e use ⬇ Baixar ou ⬇ Baixar em 4K.", 12, C.dim)
@@ -75,11 +80,18 @@ fun BaixadosPanel(st: AppState, locked: Boolean) {
             Column(Modifier.width(300.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 T(b.titulo + if (b.ano > 0) " (${b.ano})" else "", 14, C.fg, FontWeight.Bold, maxLines = 1)
                 val q = if (b.q4k && b.aviso.isBlank()) "4K" else "original"
-                T(when (b.estado) { "baixando" -> "Baixando ${b.progresso}%"; "convertendo" -> "Convertendo para 4K ${b.progresso}%"; "erro" -> "Não terminou"; else -> "$q · ${Baixados.gb(b.tamanho)}" }, 11, C.muted)
+                T(when (b.estado) {
+                    "baixando" -> "Baixando ${b.progresso}%" + (if (b.total > 0) " · ${Baixados.gb(b.feito)} de ${Baixados.gb(b.total)}" else "") + (if (b.velocidade > 0) " · ${"%.1f".format(b.velocidade / 1e6).replace('.', ',')} MB/s" else "")
+                    "na fila" -> "Na fila (até 2 ao mesmo tempo)"
+                    "convertendo" -> "Convertendo para 4K ${b.progresso}%"; "erro" -> "Não terminou"; else -> "$q · ${Baixados.gb(b.tamanho)}" }, 11, C.muted)
                 if (b.aviso.isNotBlank()) T(b.aviso, 11, C.dim, maxLines = 2)
             }
-            if (b.estado == "pronto") Btn("▶ Assistir", locked = locked, primary = true) { st.play(PlayReq(b.id, b.titulo, "file://" + b.arquivo, false, Store.progress[b.id]?.pos ?: 0L, "")) }
-            Btn(if (b.estado == "baixando" || b.estado == "convertendo") "Cancelar" else "🗑 Apagar", locked = locked) { Baixados.apagar(b); st.say("\"${b.titulo}\" apagado") }
+            if (b.estado == "pronto" || b.estado == "baixando") Btn("▶ Assistir", locked = locked, primary = true) {
+                val motivo = Baixados.podeAssistirParcial(b)
+                if (motivo != null) st.say(motivo) else st.play(PlayReq(b.id, b.titulo, "file://" + b.arquivo, false, Store.progress[b.id]?.pos ?: 0L, ""))
+            }
+            if (b.estado == "erro") Btn("Tentar de novo", locked = locked) { Baixados.baixar(b.id, b.titulo, b.ano, b.url, b.q4k) }
+            Btn(if (b.ativo) "Cancelar" else "🗑 Apagar", locked = locked) { Baixados.apagar(b); st.say(if (b.ativo) "Download cancelado e apagado" else "\"${b.titulo}\" apagado") }
         }
     }
     if (Baixados.lista.size > 1) Btn("Apagar todos", locked = locked) { Baixados.apagarTudo(); st.say("Todos os filmes baixados foram apagados") }

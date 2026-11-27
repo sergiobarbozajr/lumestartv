@@ -41,7 +41,7 @@ object Updater {
     /** Pergunta ao painel. null = o painel não respondeu (aí tenta o GitHub). */
     private fun peloPainel(c: Context, local: String): Check? {
         val base = (Reporter.painelAgora(c).ifBlank { BuildConfig.PAINEL_NUVEM }).trim().trimEnd('/')
-        if (base.isBlank()) return null
+        if (base.isBlank() || BuildConfig.TESTE) return null // o APK do teste automático não entra na lista de aparelhos do painel
         return try {
             val corpo = JSONObject().put("aparelho", Conta.aparelho()).put("chave", Conta.chaveAparelho()).put("versao", local)
                 .put("nome", Conta.nomeAparelho()).put("token", Conta.tokenSessao)

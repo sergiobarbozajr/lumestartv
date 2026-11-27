@@ -73,7 +73,8 @@ fun WebPanel(st: AppState, locked: Boolean) {
 }
 
 fun openWeb(ctx: Context, st: AppState, url: String) {
-    val u = youtubeSemAnuncio(if (url.contains("://")) url else "https://$url")
+    val u = if (url.contains("://")) url else "https://$url"
+    if (ehYoutube(u) && YoutubeTela.abrir(ctx, u)) return
     try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     catch (e: Exception) { st.say("Nenhum navegador instalado na TV. Instale um (ex.: TV Bro) pela Play Store.") }
 }

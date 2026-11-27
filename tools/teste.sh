@@ -191,14 +191,23 @@ M3U
 : > teste/cabecalhos.log
 (python3 tools/servidor_cabecalhos.py "$PWD/cab" "$PWD/teste/cabecalhos.log" > /dev/null 2>&1 &) ; sleep 1
 adb reverse tcp:8098 tcp:8098
-abre --es pagina config
-key KEYCODE_DPAD_RIGHT 1
-for i in $(seq 1 14); do key KEYCODE_DPAD_UP 0.3; done
-key KEYCODE_DPAD_DOWN 1   # pula "Minha conta" (1º item) e para em Contas IPTV
-sleep 2
+irContas() {
+  abre --es pagina config
+  key KEYCODE_DPAD_RIGHT 1
+  for i in $(seq 1 14); do key KEYCODE_DPAD_UP 0.3; done
+  key KEYCODE_DPAD_DOWN 1   # pula "Minha conta" (1º item) e para em Contas IPTV
+  sleep 2
+}
+irContas
 adb forward tcp:8765 tcp:8765
 for l in studio.m3u studio.json kodi.m3u; do
-  curl -s -m 15 -d "tipo=lista&nome=Studio+$l&url=http%3A%2F%2F127.0.0.1%3A8098%2Flistas%2F$l" http://127.0.0.1:8765/ > /dev/null; sleep 4
+  for t in 1 2 3; do
+    r=$(curl -s -m 15 -d "tipo=lista&nome=Studio+$l&url=http%3A%2F%2F127.0.0.1%3A8098%2Flistas%2F$l" http://127.0.0.1:8765/)
+    # emulador lento: se a TV ainda não estava em Contas IPTV, volta lá e manda de novo
+    echo "$r" | grep -q "abra Configurações" || break
+    echo "lista $l: a TV não estava em Contas IPTV (tentativa $t)"; irContas
+  done
+  sleep 4
 done
 sleep 10
 for c in "Canal Referer M3U" "Canal UA M3U" "Canal JSON" "Canal Kodi" "Canal Sem Cabecalho"; do
@@ -302,6 +311,8 @@ adb logcat -d | grep -E "LumeStar: (foco|filtro):" > teste/diag_filtro.txt
 if grep -q "filtro: aberto" teste/diag_filtro.txt && grep -q "filtro: escolhido" teste/diag_filtro.txt; then
   echo "ok   diagnóstico: filtro abriu e escolheu $(grep 'filtro: escolhido' teste/diag_filtro.txt | tail -1 | sed 's/.*escolhido //')" >> teste/resumo_extra.txt
 else echo "FALHOU diagnóstico: filtro do catálogo não abriu ou não escolheu" >> teste/resumo_extra.txt; echo "filtro: não abriu ou não escolheu" >> teste/falhou.txt; fi
+# volta o filtro para a 1ª opção (todos): senão a navegação abaixo roda numa categoria pequena (ex.: "Outros · 5", uma fileira só)
+case "$(ultimo)" in "chip ▾"*) key KEYCODE_DPAD_CENTER 1.2; for i in 1 2 3 4 5 6 7 8; do key KEYCODE_DPAD_UP 0.3; done; key KEYCODE_DPAD_CENTER 1.5 ;; esac
 key KEYCODE_BACK 1
 
 etapa "navegação em Filmes: descer várias fileiras não pode levar o"
@@ -379,6 +390,22 @@ shot "celular_series"
 read W H <<< $(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1 | tr x ' ')
 toque $((W/6)) $((H*35/100)) 2
 shot "celular_detalhe"
+for modo in tv celular; do
+etapa "diagnóstico completo do Assistente IA no modo $modo (o app anda sozinho e gera o relatório)"
+adb logcat -c
+adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity --ez sem_abertura true --es modo $modo --ez diagnostico true > /dev/null
+for i in $(seq 1 60); do adb logcat -d | grep -q "diagnóstico: pronto" && break; sleep 5; done
+adb logcat -d -v raw -s LumeStar | sed -n '/diagnóstico: pronto/,$p' > teste/diagnostico_$modo.txt
+shot "diagnostico_assistente_$modo"
+if grep -q "diagnóstico: pronto" teste/diagnostico_$modo.txt && grep -q "FLUIDEZ" teste/diagnostico_$modo.txt && grep -q "REPRODUÇÃO" teste/diagnostico_$modo.txt; then
+  echo "ok   diagnóstico completo do Assistente ($modo): $(head -1 teste/diagnostico_$modo.txt | sed 's/.*pronto //')" >> teste/resumo_extra.txt
+  grep -E "^(⚠|✓)" teste/diagnostico_$modo.txt | head -12 | sed 's/^/     /' >> teste/resumo_extra.txt
+else
+  adb logcat -d -v time -s LumeStar AndroidRuntime | tail -40 > teste/diagnostico_${modo}_log.txt
+  echo "FALHOU diagnóstico completo do Assistente ($modo) não terminou" >> teste/resumo_extra.txt; echo "diagnóstico do Assistente ($modo) não terminou em 5 min" >> teste/falhou.txt
+fi
+done
+
 etapa "rolagem por toque no celular (Filmes e Rádio)"
 # rolagem por toque: arrasta a lista para cima e para baixo e mede os quadros atrasados (só medida: o emulador desenha sem placa de vídeo)
 for pg in filmes radio; do
@@ -392,6 +419,15 @@ for pg in filmes radio; do
   echo "medida rolagem por toque em $pg: quadros atrasados $jk · 90% em até $p90" >> teste/resumo_extra.txt
   shot "rolagem_toque_$pg"
 done
+etapa "rolagem por toque no tablet (tela grande, toque)"
+adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity --ez sem_abertura true --es modo tv --es pagina filmes > /dev/null; sleep 8
+read W H <<< $(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1 | tr x ' ')
+adb shell dumpsys gfxinfo $PKG reset > /dev/null 2>&1
+for i in 1 2 3 4 5 6; do adb shell input swipe $((W/2)) $((H*8/10)) $((W/2)) $((H*3/10)) 250; sleep 0.7; done
+for i in 1 2 3; do adb shell input swipe $((W/2)) $((H*3/10)) $((W/2)) $((H*8/10)) 250; sleep 0.7; done
+g=$(adb shell dumpsys gfxinfo $PKG 2>/dev/null)
+echo "medida rolagem por toque no tablet (Filmes): quadros atrasados $(echo "$g" | grep -m1 "Janky frames:" | sed 's/.*Janky frames: *//') · 90% em até $(echo "$g" | grep -m1 "90th percentile" | sed 's/.*: *//')" >> teste/resumo_extra.txt
+shot "rolagem_toque_tablet"
 cel --es pagina mais
 shot "celular_mais"
 cel --es pagina cfg:listas
