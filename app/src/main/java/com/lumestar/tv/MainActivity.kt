@@ -72,6 +72,8 @@ class MainActivity : ComponentActivity() {
      * Durante a abertura, qualquer tecla (apertada e solta aqui) pula para o buraco de minhoca.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Voltar durante o diagnóstico completo do Assistente: cancela (as teclas do próprio diagnóstico não usam Voltar)
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN && Diagnostico.rodando) { Diagnostico.parar(); return true }
         if (event.action == KeyEvent.ACTION_DOWN) Thumbs.ultimaTecla = android.os.SystemClock.uptimeMillis()
         val code = event.keyCode
         if (event.action == KeyEvent.ACTION_DOWN) {

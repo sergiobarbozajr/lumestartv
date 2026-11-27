@@ -228,6 +228,21 @@ private class Engine(ctx: android.content.Context, cacheMs: Int, live: Boolean =
         avDelay.targetMs = PP.avMs
         player = ExoPlayer.Builder(ctx, rf).setMediaSourceFactory(msf).setLoadControl(load).also { b -> if (PP.fullQuality) b.setBandwidthMeter(Bandwidth.get(ctx)) }.build()
         applyQuality()
+        // diagnóstico: guarda formatos, decodificadores e erros de som/vídeo do vídeo atual (Assistente IA › Diagnóstico completo)
+        player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+            private fun fmt(f: androidx.media3.common.Format) = listOfNotNull(f.sampleMimeType ?: f.containerMimeType, f.codecs,
+                if (f.channelCount > 0) "${f.channelCount} canais" else null, if (f.sampleRate > 0) "${f.sampleRate} Hz" else null,
+                if (f.height > 0) "${f.width}x${f.height}" else null).joinToString(" · ")
+            override fun onAudioInputFormatChanged(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, f: androidx.media3.common.Format, r: androidx.media3.exoplayer.DecoderReuseEvaluation?) { PlayerDiag.somFormato = fmt(f) }
+            override fun onVideoInputFormatChanged(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, f: androidx.media3.common.Format, r: androidx.media3.exoplayer.DecoderReuseEvaluation?) { PlayerDiag.videoFormato = fmt(f) }
+            override fun onAudioDecoderInitialized(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, nome: String, a: Long, b: Long) { PlayerDiag.somDecoder = nome }
+            override fun onVideoDecoderInitialized(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, nome: String, a: Long, b: Long) { PlayerDiag.videoDecoder = nome }
+            override fun onAudioSinkError(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, e: Exception) { PlayerDiag.somErros = (PlayerDiag.somErros + "\nsaída de som: " + PlayerDiag.causas(e)).takeLast(1500) }
+            override fun onAudioCodecError(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, e: Exception) { PlayerDiag.somErros = (PlayerDiag.somErros + "\ndecodificador de som: " + PlayerDiag.causas(e)).takeLast(1500) }
+            override fun onAudioUnderrun(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, b: Int, ms: Long, e: Long) { PlayerDiag.falhasDeSom++ }
+            override fun onDroppedVideoFrames(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, n: Int, ms: Long) { PlayerDiag.perdidos += n }
+            override fun onPlayerError(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, e: androidx.media3.common.PlaybackException) { PlayerDiag.erroCompleto = "${e.errorCodeName}: " + PlayerDiag.causas(e) }
+        })
     }
 
     fun applyQuality() {

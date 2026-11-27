@@ -250,6 +250,17 @@ object PlayerDiag {
     @Volatile var lastTitle = ""
     @Volatile var rebuffers = 0
     @Volatile var lastAt = 0L
+    // detalhes do último vídeo (para o diagnóstico completo do assistente)
+    @Volatile var erroCompleto = ""      // erro do player com as causas (sem endereços)
+    @Volatile var somFormato = ""        // ex.: audio/ac3 · 6 canais · 48000 Hz
+    @Volatile var videoFormato = ""
+    @Volatile var somDecoder = ""
+    @Volatile var videoDecoder = ""
+    @Volatile var somErros = ""          // erros do som (AudioTrack/decodificador) que o player contornou
+    @Volatile var perdidos = 0           // quadros de vídeo perdidos
+    @Volatile var falhasDeSom = 0        // "underruns": o som ficou sem dados
+    fun zerar() { lastError = ""; erroCompleto = ""; somFormato = ""; videoFormato = ""; somDecoder = ""; videoDecoder = ""; somErros = ""; perdidos = 0; falhasDeSom = 0; rebuffers = 0 }
+    fun causas(e: Throwable): String = generateSequence(e) { it.cause }.take(5).joinToString(" ← ") { "${it.javaClass.simpleName}: ${it.message.orEmpty().take(160)}" }
 }
 
 // ---------------- assistente (diagnóstico no próprio aparelho) ----------------
@@ -287,7 +298,23 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
     fun me(t: String) = msgs.add(Msg(true, t))
     fun bot(t: String, a: List<Pair<String, () -> Unit>> = emptyList(), humor: Int = HUMOR_NEUTRO) = msgs.add(Msg(false, t, a, humor))
 
+    // diagnóstico completo: quando um relatório novo fica pronto, ele entra na conversa
+    var vistos by remember { mutableStateOf(Diagnostico.versao) }
+    LaunchedEffect(Diagnostico.versao) {
+        if (Diagnostico.versao != vistos) { vistos = Diagnostico.versao
+            bot(Diagnostico.relatorio + "\n\nO relatório também foi enviado para o suporte do LumeStar (sem endereços nem senhas).", humor = if (Diagnostico.problemas == 0) HUMOR_OK else HUMOR_ERRO) }
+    }
     val quick: List<Pair<String, () -> Unit>> = listOf(
+        "Diagnóstico completo (eu testo o app sozinha)" to {
+            me("Faça um diagnóstico completo")
+            val act = generateSequence(ctx) { (it as? android.content.ContextWrapper)?.baseContext }.firstOrNull { it is android.app.Activity } as? android.app.Activity
+            if (act == null) bot("Não consegui controlar o app agora. Tente de novo.", humor = HUMOR_ERRO)
+            else if (Diagnostico.rodando) bot("Já estou fazendo o diagnóstico: ${Diagnostico.estado}", humor = HUMOR_PENSANDO)
+            else {
+                bot("Vou andar sozinha pelo app (Início, Filmes, Séries, TV ao vivo e Rádio) medindo a fluidez, tocar um canal, um filme e uma rádio favorita, e ler os erros de som e vídeo. Leva uns 2 minutos — não aperte nada; Voltar cancela.", humor = HUMOR_PENSANDO)
+                Diagnostico.iniciar(st, act)
+            }
+        },
         "Limpar o cache do app" to {
             me("Limpar o cache do app"); bot("Limpando imagens e arquivos temporários…", humor = HUMOR_PENSANDO)
             Thread {

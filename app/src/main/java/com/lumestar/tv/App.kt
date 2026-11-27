@@ -271,6 +271,8 @@ fun LumeApp(prefs: Prefs, args: LaunchArgs = LaunchArgs(), finish: () -> Unit) {
         Controle.aviso = { m -> st.say(m) }
         onDispose { Controle.semTeclado = null; Controle.aviso = null }
     }
+    // diagnóstico completo do Assistente: mostra cada passo enquanto o app anda sozinho
+    LaunchedEffect(Diagnostico.estado) { if (Diagnostico.estado.isNotBlank()) st.say("Diagnóstico: ${Diagnostico.estado} (Voltar cancela)") }
     var phase by remember { mutableStateOf(if (prefs.intro && !args.skipIntro) "intro" else "open") }
 
     DesignScale {
