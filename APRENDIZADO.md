@@ -166,6 +166,7 @@ Como investigar um fechamento:
 | 146 | Pedido: assistir com as partes já baixadas | — | ArquivoCrescente: o player lê o arquivo parcial e espera o próximo trecho em vez de terminar. Libera com 5% ou 25 MB (o menor, mínimo 3 MB). MKV/TS tocam do começo; MP4 só se o índice (moov) vem antes dos dados — senão avisa "só depois de terminar". Pulo para trecho não baixado fica carregando até chegar. | 0.13.2 |
 | 147 | Aparelhos de teste do CI ("Android SDK built for x86_64") na lista de atualização do painel | O APK do teste também se apresentava ao painel | O APK de teste não pergunta versão ao painel | 0.13.2 |
 | 148 | Fluidez no tablet sem medida | Só celular e TV eram medidos | Medida de rolagem por toque também na tela grande (tablet) | 0.13.2 |
+| 149 | Teste "navegação em Filmes" falhava às vezes ("5 cartões") | O teste do filtro escolhia a 3ª opção e deixava Filmes filtrado; quando a 3ª era uma categoria pequena ("Outros · 5", uma fileira) não havia fileiras para descer | Depois de testar o filtro, o teste volta para a 1ª opção (todos) antes da navegação | 0.13.2 |
 
 Lições gerais:
 - Regra de navegação em bibliotecas (cartões em fileiras): seta para cima/baixo mantém a coluna e alinha a rolagem das fileiras; esquerda/direita andam na fileira; voltar leva ao item da aba no menu e retornar devolve ao mesmo cartão.

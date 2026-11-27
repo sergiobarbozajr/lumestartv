@@ -302,6 +302,8 @@ adb logcat -d | grep -E "LumeStar: (foco|filtro):" > teste/diag_filtro.txt
 if grep -q "filtro: aberto" teste/diag_filtro.txt && grep -q "filtro: escolhido" teste/diag_filtro.txt; then
   echo "ok   diagnóstico: filtro abriu e escolheu $(grep 'filtro: escolhido' teste/diag_filtro.txt | tail -1 | sed 's/.*escolhido //')" >> teste/resumo_extra.txt
 else echo "FALHOU diagnóstico: filtro do catálogo não abriu ou não escolheu" >> teste/resumo_extra.txt; echo "filtro: não abriu ou não escolheu" >> teste/falhou.txt; fi
+# volta o filtro para a 1ª opção (todos): senão a navegação abaixo roda numa categoria pequena (ex.: "Outros · 5", uma fileira só)
+case "$(ultimo)" in "chip ▾"*) key KEYCODE_DPAD_CENTER 1.2; for i in 1 2 3 4 5 6 7 8; do key KEYCODE_DPAD_UP 0.3; done; key KEYCODE_DPAD_CENTER 1.5 ;; esac
 key KEYCODE_BACK 1
 
 etapa "navegação em Filmes: descer várias fileiras não pode levar o"
