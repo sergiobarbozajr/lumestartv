@@ -379,6 +379,19 @@ shot "celular_series"
 read W H <<< $(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1 | tr x ' ')
 toque $((W/6)) $((H*35/100)) 2
 shot "celular_detalhe"
+etapa "rolagem por toque no celular (Filmes e Rádio)"
+# rolagem por toque: arrasta a lista para cima e para baixo e mede os quadros atrasados (só medida: o emulador desenha sem placa de vídeo)
+for pg in filmes radio; do
+  cel --es pagina $pg; sleep 3
+  read W H <<< $(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1 | tr x ' ')
+  adb shell dumpsys gfxinfo $PKG reset > /dev/null 2>&1
+  for i in 1 2 3 4 5 6; do adb shell input swipe $((W/2)) $((H*8/10)) $((W/2)) $((H*3/10)) 250; sleep 0.7; done
+  for i in 1 2 3; do adb shell input swipe $((W/2)) $((H*3/10)) $((W/2)) $((H*8/10)) 250; sleep 0.7; done
+  g=$(adb shell dumpsys gfxinfo $PKG 2>/dev/null)
+  jk=$(echo "$g" | grep -m1 "Janky frames:" | sed 's/.*Janky frames: *//'); p90=$(echo "$g" | grep -m1 "90th percentile" | sed 's/.*: *//')
+  echo "medida rolagem por toque em $pg: quadros atrasados $jk · 90% em até $p90" >> teste/resumo_extra.txt
+  shot "rolagem_toque_$pg"
+done
 cel --es pagina mais
 shot "celular_mais"
 cel --es pagina cfg:listas

@@ -325,10 +325,12 @@ fun SearchPage(st: AppState, locked: Boolean) {
 }
 
 // ---------------- detalhes de filme e série ----------------
-/** Abre o trailer no YouTube (app da TV); sem trailer no TMDB, abre a busca do YouTube pelo título. */
+/** Abre o trailer pelo yout-ube.com (sem anúncios); sem trailer no TMDB, abre a busca pelo título. */
 fun openTrailer(ctx: android.content.Context, title: String, year: Int, key: String?): Boolean {
-    val tries = if (!key.isNullOrBlank()) listOf("vnd.youtube:$key", "https://www.youtube.com/watch?v=$key")
-    else listOf("https://www.youtube.com/results?search_query=" + android.net.Uri.encode("$title ${if (year > 0) year else ""} trailer oficial".replace("  ", " ")))
+    // sempre pelo yout-ube.com no navegador (sem anúncios); sem navegador, o app do YouTube
+    val yt = if (!key.isNullOrBlank()) "https://www.youtube.com/watch?v=$key"
+    else "https://www.youtube.com/results?search_query=" + android.net.Uri.encode("$title ${if (year > 0) year else ""} trailer oficial".replace("  ", " "))
+    val tries = listOf(youtubeSemAnuncio(yt)) + (if (!key.isNullOrBlank()) listOf("vnd.youtube:$key") else emptyList()) + yt
     for (u in tries) try {
         ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); return true
     } catch (e: Exception) {}
@@ -385,7 +387,7 @@ fun DetailDialog(st: AppState, it: Item) {
                         if (rate.isNotBlank()) T(rate, 12, Color(0xFFFFD579), FontWeight.Bold)
                     }
                     val plot = it.plot.ifBlank { tm?.overview ?: "" }
-                    if (plot.isNotBlank()) T(plot, 13, Color(0xFFCDD6F5), maxLines = if (it.kind == SERIES) 3 else 5, lineHeight = 20, modifier = Modifier.widthIn(max = 560.dp))
+                    if (plot.isNotBlank()) T(plot, 13, Color(0xFFCDD6F5), maxLines = if (infantil(it)) 2 else if (it.kind == SERIES) 3 else 5, lineHeight = 20, modifier = Modifier.widthIn(max = 560.dp))
                     if (!tm?.cast.isNullOrBlank() && it.kind != SERIES) T("Elenco: " + tm!!.cast, 11, C.muted, maxLines = 1, modifier = Modifier.widthIn(max = 560.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (it.kind != SERIES) {
@@ -397,7 +399,8 @@ fun DetailDialog(st: AppState, it: Item) {
                         Box(if (it.kind == SERIES) Modifier.focusRequester(playBtn) else Modifier) {
                             Btn(if (fav) "✓ Na Minha Lista" else "+ Minha Lista", on = fav, locked = locked) { val on = Store.toggleFav(it.id); st.say(if (on) "Adicionado à Minha Lista" else "Removido da Minha Lista") }
                         }
-                        Btn("Trailer", locked = locked) { if (!openTrailer(ctx, it.title, yr, tm?.trailer)) st.say("Instale o YouTube na TV para ver trailers") }
+                        Btn("Trailer", locked = locked) { if (!openTrailer(ctx, it.title, yr, tm?.trailer)) st.say("Instale um navegador na TV para ver trailers") }
+                        BotoesBaixar(st, it, locked)
                         if (p != null || Store.seen.contains(it.id)) Btn("Tirar do histórico", locked = locked) { Store.forget(it.id); st.say("\"${it.title}\" saiu do Visto e do Continuar assistindo") }
                     }
                     val badge = aiBadge()

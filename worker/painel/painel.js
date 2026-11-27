@@ -114,9 +114,11 @@ function estado(k) {
   return "expirada";
 }
 function resumo(k, tok, ativo = "") {
+  const recursos = { baixar: k.pode_baixar !== 0, baixar4k: k.pode_4k !== 0 };
   const v = data(k.vence), st = estado(k);
   const r = { ok: true, usuario: k.usuario, nome: k.nome || "", sobrenome: k.sobrenome || "", estado: st, premium: st === "ativa",
     teste: !!k.teste, plano: k.teste ? "" : (k.plano || "Premium"), servidor: (k.servidor || "").trim() || ativo, hoje: hoje(), vence: v || "", reativar_ate: v ? somaDias(v, k.reativar_dias || 0) : "" };
+  r.recursos = recursos;
   if (tok) r.token = tok;
   return r;
 }
@@ -134,7 +136,7 @@ function ir(para, cookie) { const h = new Headers({ Location: para, ...SEG }); i
 
 const CSS = `<meta name=viewport content="width=device-width,initial-scale=1"><style>
 body{margin:0;font-family:system-ui,sans-serif;background:#050816;color:#eef2ff;padding:20px}main{max-width:1150px}
-h1{margin:0 0 14px}fieldset.mestres{border:1px solid #243069;border-radius:10px;padding:8px 10px;margin:6px 0}fieldset.mestres legend{color:#9aa6d6;font-size:13px}.mestre{border-top:1px solid #1a2350;padding-top:6px;margin-top:6px}h2{font-size:17px;margin:22px 0 8px}a{color:#5aa8ff}
+h1{margin:0 0 14px}label.chk{display:flex;gap:8px;align-items:center;font-size:14px}label.chk input{width:auto}fieldset.mestres{border:1px solid #243069;border-radius:10px;padding:8px 10px;margin:6px 0}fieldset.mestres legend{color:#9aa6d6;font-size:13px}.mestre{border-top:1px solid #1a2350;padding-top:6px;margin-top:6px}h2{font-size:17px;margin:22px 0 8px}a{color:#5aa8ff}
 table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:8px;border-bottom:1px solid #243069;text-align:left;vertical-align:top}
 form.box{background:#0e1538;border:1px solid #243069;border-radius:14px;padding:14px;display:flex;gap:8px;flex-wrap:wrap;align-items:end}
 label{display:flex;flex-direction:column;font-size:12px;color:#9aa6d6;gap:4px}
@@ -176,6 +178,7 @@ async function adminOk(db, req) {
 async function lista(db, msg, mostrar, abrir) {
   const hist = await todos(db, "select * from historico order by id desc limit 300");
   const contas = await todos(db, "select * from conta order by criado desc");
+  const osKey = await config(db, "opensubtitles", "");
   const diasTeste = await config(db, "dias_teste", "1");
   const pedidos = await todos(db, "select recuperacao.id as id, recuperacao.quando as quando, recuperacao.aparelho as ap, conta.usuario as usuario, conta.nome as nome, conta.sobrenome as sobrenome, conta.whatsapp as zap from recuperacao join conta on conta.id=recuperacao.conta_id where recuperacao.enviado is null order by recuperacao.id desc");
   const aps = {};
@@ -221,6 +224,10 @@ async function lista(db, msg, mostrar, abrir) {
             <option value="">Padrão: segue o servidor ativo</option>
             ${srvs.map(v => `<option value="${e(v.endereco)}" ${(k.servidor || "").trim() === v.endereco ? "selected" : ""}>${e(v.nome)}</option>`).join("")}
             ${k.servidor && !srvs.some(v => v.endereco === k.servidor.trim()) ? `<option value="${e(k.servidor.trim())}" selected>Endereço antigo (não cadastrado)</option>` : ""}</select></label>
+          <input type=hidden name=recursos_form value=1>
+          <label class=chk><input type=checkbox name=pode_baixar value=1 ${k.pode_baixar !== 0 ? "checked" : ""}> Pode baixar filmes</label>
+          <label class=chk><input type=checkbox name=pode_4k value=1 ${k.pode_4k !== 0 ? "checked" : ""}> Pode baixar em 4K</label>
+          ${await (async () => { const sy = await um(db, "select atualizado,aparelho,length(diario) as t from sincronia where conta_id=?", k.id); return `<p class=info>Sincronização: ${sy ? `última ${e((sy.atualizado || "").replace("T", " ").slice(0, 16))} (${e(sy.aparelho || "aparelho")})` : "ainda não sincronizou"}</p>`; })()}
           <fieldset class=mestres><legend>Mestres IPTV (o app do cliente recebe sozinho)</legend>
             ${(await mestres(db, k)).map((m, i) => `<div class=mestre><b>Mestre IPTV ${i + 1}</b>
               <label>Nome<input name=iptv_nome_${i} value="${e(m.nome)}" placeholder="Mestre IPTV ${i + 1}"></label>
@@ -260,6 +267,9 @@ async function lista(db, msg, mostrar, abrir) {
     </table>
     <form class=box method=post action=/admin/servidor><input type=hidden name=acao value=novo>
       <label>Nome<input name=nome required placeholder="Ex.: Servidor 2"></label><label>Endereço (https://…)<input name=endereco required></label><button>Cadastrar servidor</button></form>
+    <h2>Legendas online</h2>
+    <form class=box method=post action=/admin/legendas><label>Chave da API do OpenSubtitles${osKey ? " (salva ✓)" : ""}<input name=chave type=password autocomplete=new-password placeholder="${osKey ? "(manter a salva)" : "cole a chave aqui"}"></label><button>Salvar</button>${osKey ? `<button name=apagar value=1 class=perigo>apagar</button>` : ""}</form>
+    <p class=info>Com a chave, o app busca legendas na internet pelo painel (a chave nunca vai para o aparelho). Crie em opensubtitles.com › Perfil › API consumers.</p>
     <h2>Atualização do app</h2>
     <form class=box method=post action=/admin/app><label>Versão publicada<input value="${e(appV || "nenhuma ainda")}" disabled></label>
       <label>Enviar a versão nova para<select name=para><option value=todos ${appPara === "todos" ? "selected" : ""}>todos os aparelhos liberados</option><option value=marcados ${appPara === "marcados" ? "selected" : ""}>só os aparelhos marcados</option></select></label><button>Salvar</button></form>
@@ -308,6 +318,11 @@ async function postAdmin(db, req, p, ip) {
   if (!await adminOk(db, req)) return ir("/admin");
   let msg = "Salvo.", ver = "", abrir = f.volta || "";
   if (p === "/admin/sair") { await roda(db, "delete from sessao"); return ir("/admin", "painel=; Max-Age=0; Path=/; Secure"); }
+  else if (p === "/admin/legendas") {
+    if (f.apagar) { await roda(db, "delete from config where chave='opensubtitles'"); msg = "Chave do OpenSubtitles apagada."; }
+    else if ((f.chave || "").trim()) { await roda(db, "insert or replace into config values('opensubtitles',?)", f.chave.trim().slice(0, 200)); msg = "Chave do OpenSubtitles salva. O app já pode buscar legendas online."; }
+    await registrar(db, "Configuração", "", "legendas online (OpenSubtitles)");
+  }
   else if (p === "/admin/config") {
     const d = Math.max(0, Math.min(30, parseInt(soNumeros(f.dias_teste) || "0")));
     await roda(db, "insert or replace into config values('dias_teste',?)", String(d));
@@ -334,6 +349,13 @@ async function postAdmin(db, req, p, ip) {
       const nomes = { usuario: "código", nome: "nome", sobrenome: "sobrenome", whatsapp: "WhatsApp", servidor: "servidor", vence: "vencimento", pago_em: "pagamento", reativar_dias: "prazo de reativação", teste: "tipo", plano: "plano", ativo: "situação" };
       const mud = Object.entries(novo).filter(([k, v]) => String(antes[k] ?? "") !== String(v ?? "")).map(([k, v]) => `${nomes[k]} ${antes[k] ?? "—"} → ${v ?? "—"}`);
       await roda(db, "update conta set " + Object.keys(novo).map(k => k + "=?").join(", ") + " where id=?", ...Object.values(novo), antes.id);
+      if (f.recursos_form) {
+        const pb = f.pode_baixar ? 1 : 0, p4 = f.pode_4k ? 1 : 0;
+        if (pb !== (antes.pode_baixar === 0 ? 0 : 1) || p4 !== (antes.pode_4k === 0 ? 0 : 1)) {
+          await roda(db, "update conta set pode_baixar=?, pode_4k=? where id=?", pb, p4, antes.id);
+          mud.push(`baixar: ${pb ? "sim" : "não"} · 4K: ${p4 ? "sim" : "não"}`);
+        }
+      }
       const mAntes = await mestres(db, antes);
       const mNovos = [0, 1, 2].map(i => ({ nome: String(f[`iptv_nome_${i}`] || "").trim().slice(0, 40), url: String(f[`iptv_url_${i}`] || "").trim().replace(/\/+$/, "").slice(0, 300),
         usuario: String(f[`iptv_usuario_${i}`] || "").trim().slice(0, 120), senha: String(f[`iptv_senha_${i}`] || "").slice(0, 120) }));
@@ -550,6 +572,41 @@ async function api(db, req, p, ip, env) {
     const k = await um(db, "select usuario from conta where id=?", a.conta_id);
     await roda(db, "delete from aparelho where id=?", a.id); await registrar(db, "Saiu da conta no app", k ? k.usuario : "", a.nome || "");
     return json(200, { ok: true });
+  }
+  if (p === "/api/sync") {
+    // junta o diário do aparelho com o da conta: em cada chave vale a mudança mais nova; devolve o diário completo
+    const k = await um(db, "select id from conta where id=?", a.conta_id);
+    if (!k) return json(401, { ok: false, erro: "Conta não encontrada." });
+    const linha = await um(db, "select diario from sincronia where conta_id=?", a.conta_id);
+    let base = {}; try { base = JSON.parse(linha ? linha.diario : "{}") || {}; } catch (e) { base = {}; }
+    const vem = d.diario && typeof d.diario === "object" ? d.diario : {};
+    let n = 0;
+    for (const [ch, v] of Object.entries(vem)) {
+      if (n++ > 3000 || !/^[fsp]:.{1,300}$/.test(ch) || !Array.isArray(v) || typeof v[0] !== "number") continue;
+      if (!base[ch] || base[ch][0] < v[0]) base[ch] = v.slice(0, 3).map(x => Number(x) || 0);
+    }
+    const chaves = Object.keys(base);
+    if (chaves.length > 4000) chaves.sort((x, y) => base[x][0] - base[y][0]).slice(0, chaves.length - 4000).forEach(c => delete base[c]);
+    await roda(db, "insert or replace into sincronia(conta_id,diario,atualizado,aparelho) values(?,?,?,?)", a.conta_id, JSON.stringify(base), agora(), (a.nome || "").slice(0, 60));
+    await roda(db, "update aparelho set visto=? where id=?", agora(), a.id);
+    return json(200, { ok: true, diario: base });
+  }
+  if (p === "/api/legendas") {
+    // legenda online: a chave do OpenSubtitles fica só no painel; o app pede por aqui
+    const chave = await config(db, "opensubtitles", "");
+    if (!chave) return json(200, { ok: false, erro: "Legendas online ainda não configuradas no painel." });
+    const hd = { "Api-Key": chave, "User-Agent": "LumeStarTV v1", "Accept": "application/json", "Content-Type": "application/json" };
+    if (d.baixar) {
+      const r = await fetch("https://api.opensubtitles.com/api/v1/download", { method: "POST", headers: hd, body: JSON.stringify({ file_id: parseInt(d.baixar), sub_format: "srt" }) });
+      const j = await r.json().catch(() => ({}));
+      return j.link ? json(200, { ok: true, link: j.link }) : json(200, { ok: false, erro: j.message || "Não deu para baixar essa legenda agora." });
+    }
+    const q = String(d.titulo || "").slice(0, 120), ano = parseInt(d.ano) || 0, lang = /^[a-z]{2}(-[a-z]{2})?$/i.test(d.idioma || "") ? d.idioma : "pt-br";
+    if (!q) return json(400, { ok: false, erro: "Sem título." });
+    const u = "https://api.opensubtitles.com/api/v1/subtitles?" + new URLSearchParams({ query: q, languages: lang, ...(ano ? { year: String(ano) } : {}), ...(d.temporada ? { season_number: String(d.temporada), episode_number: String(d.episodio || 1) } : {}) });
+    const r = await fetch(u, { headers: hd }); const j = await r.json().catch(() => ({}));
+    const l = (j.data || []).slice(0, 12).map(x => ({ id: x.attributes?.files?.[0]?.file_id, nome: x.attributes?.release || x.attributes?.feature_details?.title || q, idioma: x.attributes?.language, baixadas: x.attributes?.download_count || 0 })).filter(x => x.id);
+    return json(200, { ok: true, lista: l });
   }
   if (p === "/api/estado") {
     await roda(db, "update aparelho set visto=? where id=?", agora(), a.id);

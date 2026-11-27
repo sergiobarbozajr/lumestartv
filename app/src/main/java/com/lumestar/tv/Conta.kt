@@ -179,6 +179,11 @@ object Conta {
     val tokenSessao get() = if (::app.isInitialized) sp().getString("token", "").orEmpty() else ""
 
     /** Tenta o servidor da conta e, se não responder, o nativo/suporte. Assim um endereço errado no painel não tranca ninguém. */
+    /** Recursos liberados no painel para esta conta (padrão: liberado). */
+    val podeBaixar get() = BuildConfig.TESTE || (::app.isInitialized && premium && sp().getBoolean("pode_baixar", true))
+    val pode4k get() = BuildConfig.TESTE || (podeBaixar && sp().getBoolean("pode_4k", true))
+    /** Chamada ao painel para outros módulos (ex.: [Sincronia]); mesma ordem de endereços do login. */
+    fun postPainel(caminho: String, corpo: JSONObject) = post(caminho, corpo)
     private fun post(caminho: String, corpo: JSONObject): Pair<Int, JSONObject> {
         val lista = candidatos().ifEmpty { throw IllegalStateException("Sem servidor configurado. Fale com o suporte.") }
         var erro: Throwable? = null
@@ -213,6 +218,8 @@ object Conta {
             if (dia("maior_dia")?.isAfter(LocalDate.parse(srvHoje).plusDays(1)) == true) e.putString("maior_dia", srvHoje)
         }
         e.apply()
+        // o que a conta pode usar (marcado no painel)
+        j.optJSONObject("recursos")?.let { r -> sp().edit().putBoolean("pode_baixar", r.optBoolean("baixar", true)).putBoolean("pode_4k", r.optBoolean("baixar4k", true)).apply() }
         // Mestres IPTV da conta (vêm do painel e preenchem as Contas IPTV sozinhos)
         if (j.has("iptv") && Store.doPainel(j.optJSONArray("iptv")))
             android.os.Handler(android.os.Looper.getMainLooper()).post { try { Catalog.refresh(app) } catch (t: Throwable) {} }

@@ -180,7 +180,7 @@ object Xtream {
 object Lists {
     private val VIDEO_RX = Regex("\\.(mp4|mkv|avi|mov)(\\?|$)")
     private val ATTR_RX = HashMap<String, Regex>()
-    private val epRx = Regex("^(.*?)[\\s._-]*[Ss](\\d{1,2})\\s*[Ee](\\d{1,3})")
+    private val epRx = Regex("^(.*?)[\\s._-]*[Ss]([0-9]{1,2})\\s*[Ee]([0-9]{1,3})")
 
     fun load(ls: ListSrc): List<Item> {
         val url = ls.url.trim()

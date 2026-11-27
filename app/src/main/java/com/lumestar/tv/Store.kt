@@ -113,6 +113,22 @@ object Store {
     val progress = HashMap<String, Progress>()
     var adultPin = "0000"
     var adultOpen = false
+    /**
+     * Diário da sincronização: cada mudança de ♥, Visto e Continuar assistindo com a hora em que aconteceu.
+     * Chave "f:<id>" (♥), "s:<id>" (visto) ou "p:<id>" (posição); valor [hora, 1|0] ou [hora, pos, dur] (pos -1 = tirado).
+     * Entre aparelhos vence a mudança mais nova de cada chave ([Sincronia]).
+     */
+    val diario = JSONObject()
+    private fun marca(k: String, v: JSONArray) {
+        diario.put(k, v)
+        if (diario.length() > 1500) { // guarda só as 1200 mais novas
+            val ks = diario.keys().asSequence().toList().sortedBy { diario.optJSONArray(it)?.optLong(0) ?: 0 }
+            ks.take(ks.size - 1200).forEach { diario.remove(it) }
+        }
+        sp.edit().putString("diario", diario.toString()).apply()
+        Sincronia.mudou()
+    }
+    private fun agora() = System.currentTimeMillis()
 
     fun init(c: Context) {
         Secret.init(c)
@@ -137,6 +153,7 @@ object Store {
             o.keys().forEach { k -> val p = o.getJSONArray(k); progress[k] = Progress(p.getLong(0), p.getLong(1), p.getLong(2)) }
         } catch (e: Exception) {}
         adultPin = sp.getString("pinAdulto", "0000") ?: "0000"
+        try { val d = JSONObject(sp.getString("diario", "{}") ?: "{}"); d.keys().forEach { diario.put(it, d.get(it)) } } catch (e: Exception) {}
     }
 
     fun saveAccounts() {
@@ -226,6 +243,7 @@ object Store {
         val on = if (favs.contains(id)) { favs.remove(id); false } else { favs.add(id); true }
         sp.edit().putString("favoritos", favs.joinToString("\n")).apply()
         rev++
+        marca("f:$id", JSONArray().put(agora()).put(if (on) 1 else 0))
         return on
     }
 
@@ -236,8 +254,12 @@ object Store {
             seen.remove(id); seen.add(0, id)
             while (seen.size > 200) seen.removeAt(seen.size - 1)
             sp.edit().putString("vistos", seen.joinToString("\n")).apply()
+            marca("s:$id", JSONArray().put(agora()).put(1)); marca("p:$id", JSONArray().put(agora()).put(-1).put(0))
         } else if (pos > 15_000) {
             progress[id] = Progress(pos, dur, System.currentTimeMillis())
+            // a posição muda a cada poucos segundos: anota no diário no máximo a cada 20 s por título
+            val ult = diario.optJSONArray("p:$id")?.optLong(0) ?: 0
+            if (agora() - ult > 20_000) marca("p:$id", JSONArray().put(agora()).put(pos).put(dur))
         } else return
         val o = JSONObject()
         progress.entries.sortedByDescending { it.value.at }.take(100).forEach { (k, p) -> o.put(k, JSONArray().put(p.pos).put(p.dur).put(p.at)) }
@@ -253,11 +275,36 @@ object Store {
     private fun saveSeen() = sp.edit().putString("vistos", seen.joinToString("\n")).apply()
 
     /** Limpa a fileira "Visto". */
-    fun clearSeen() { seen.clear(); saveSeen(); rev++ }
+    fun clearSeen() { seen.forEach { marca("s:$it", JSONArray().put(agora()).put(0)) }; seen.clear(); saveSeen(); rev++ }
     /** Limpa a fileira "Continuar assistindo" (os vídeos voltam a começar do início). */
-    fun clearProgress() { progress.clear(); saveProgress(); rev++ }
+    fun clearProgress() { progress.keys.forEach { marca("p:$it", JSONArray().put(agora()).put(-1).put(0)) }; progress.clear(); saveProgress(); rev++ }
     /** Tira um título só do histórico (visto e continuar). */
-    fun forget(id: String) { seen.remove(id); progress.remove(id); saveSeen(); saveProgress(); rev++ }
+    fun forget(id: String) { seen.remove(id); progress.remove(id); saveSeen(); saveProgress(); marca("s:$id", JSONArray().put(agora()).put(0)); marca("p:$id", JSONArray().put(agora()).put(-1).put(0)); rev++ }
+
+    /**
+     * Aplica o diário que veio do painel: para cada chave, se a mudança de lá é mais nova que a daqui, vale a de lá.
+     * Devolve true se algo mudou na tela.
+     */
+    fun aplicarDiario(remoto: JSONObject): Boolean {
+        var mudou = false
+        remoto.keys().forEach { k ->
+            val r = remoto.optJSONArray(k) ?: return@forEach
+            val t = r.optLong(0); if (t <= (diario.optJSONArray(k)?.optLong(0) ?: 0)) return@forEach
+            diario.put(k, r); val id = k.substring(2)
+            when (k[0]) {
+                'f' -> if (r.optInt(1) == 1) favs.add(id) else favs.remove(id)
+                's' -> if (r.optInt(1) == 1) { seen.remove(id); seen.add(0, id) } else seen.remove(id)
+                'p' -> if (r.optLong(1) < 0) progress.remove(id) else progress[id] = Progress(r.optLong(1), r.optLong(2), t)
+            }
+            mudou = true
+        }
+        if (mudou) {
+            while (seen.size > 200) seen.removeAt(seen.size - 1)
+            sp.edit().putString("favoritos", favs.joinToString("\n")).putString("diario", diario.toString()).apply()
+            saveSeen(); saveProgress(); rev++
+        }
+        return mudou
+    }
 
     fun setPin(p: String) { adultPin = p; sp.edit().putString("pinAdulto", p).apply() }
 }

@@ -89,6 +89,8 @@ object PP {
     var subSize by IntP("legTamanho", 1)
     var subColor by IntP("legCor", 0)
     var subBg by IntP("legFundo", 1)
+    var subLang by StrP("legIdioma", "pt-br")      // idioma da busca online (pt-br | en | es)
+    var subFonte by StrP("legFonte", "video")      // preferida: video (do próprio vídeo) | online | off
     // rede
     var cacheMs by IntP("cache", 1000)
     var proxyType by StrP("proxyTipo", "off")  // off | http | socks
