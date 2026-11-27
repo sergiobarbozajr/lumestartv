@@ -208,7 +208,7 @@ private class Engine(ctx: android.content.Context, cacheMs: Int, live: Boolean =
         ok = OkHttpDataSource.Factory(b.build()).setUserAgent(UA_APP)
         ds = DefaultDataSource.Factory(ctx, ok)
         // mais paciência com servidores instáveis: cada pedaço de vídeo tenta de novo até 6 vezes antes de dar erro
-        msf = DefaultMediaSourceFactory(ds).setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(6))
+        msf = DefaultMediaSourceFactory(FonteComBaixados(ds)).setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(6))
         val cache = cacheMs.coerceIn(300, 10000)
         // ao vivo começa com metade do pedaço carregado (troca de canal mais rápida); filme e série seguem o configurado
         val inicio = if (live) maxOf(300, cache / 2) else cache
@@ -537,6 +537,8 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
         return true
     }
     DisposableEffect(Unit) { VideoOut.tocando = true; onDispose { VideoOut.tocando = false } }
+    // vendo vídeo pela internet: os downloads cedem banda (o filme baixado que está tocando continua no máximo)
+    DisposableEffect(Unit) { Baixados.devagar = !req.url.startsWith("file:"); onDispose { Baixados.devagar = false } }
     DisposableEffect(Unit) {
         val l = object : Player.Listener {
             override fun onPlaybackStateChanged(s: Int) {

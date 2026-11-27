@@ -102,8 +102,8 @@ fun appIntent(c: Context, a: TvApp): Intent? = a.pkgs.firstNotNullOfOrNull { p -
 }
 
 fun openApp(c: Context, st: AppState, a: TvApp) {
-    // YouTube sempre pelo yout-ube.com no navegador (sem anúncios); sem navegador, segue para o app abaixo
-    if (a.name == "YouTube" && abrirYoutube(c, "https://www.youtube.com/")) return
+    // YouTube dentro do app (abre normal; o vídeo tocado passa para o yout-ube.com sozinho)
+    if (a.name == "YouTube" && YoutubeTela.abrir(c, "https://m.youtube.com/")) return
     val i = appIntent(c, a)
     try {
         if (i != null) c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

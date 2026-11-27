@@ -113,8 +113,9 @@ function estado(k) {
   if (h <= somaDias(v, k.reativar_dias || 0)) return "vencida";
   return "expirada";
 }
+let youtubeLigado = true; // liga/desliga remoto da troca do YouTube para o yout-ube (lido a cada pedido em api())
 function resumo(k, tok, ativo = "") {
-  const recursos = { baixar: k.pode_baixar !== 0, baixar4k: k.pode_4k !== 0 };
+  const recursos = { baixar: k.pode_baixar !== 0, baixar4k: k.pode_4k !== 0, youtube: youtubeLigado };
   const v = data(k.vence), st = estado(k);
   const r = { ok: true, usuario: k.usuario, nome: k.nome || "", sobrenome: k.sobrenome || "", estado: st, premium: st === "ativa",
     teste: !!k.teste, plano: k.teste ? "" : (k.plano || "Premium"), servidor: (k.servidor || "").trim() || ativo, hoje: hoje(), vence: v || "", reativar_ate: v ? somaDias(v, k.reativar_dias || 0) : "" };
@@ -267,6 +268,10 @@ async function lista(db, msg, mostrar, abrir) {
     </table>
     <form class=box method=post action=/admin/servidor><input type=hidden name=acao value=novo>
       <label>Nome<input name=nome required placeholder="Ex.: Servidor 2"></label><label>Endereço (https://…)<input name=endereco required></label><button>Cadastrar servidor</button></form>
+    <h2>YouTube sem anúncios</h2>
+    <form class=box method=post action=/admin/youtube><p style="margin:0">Troca automática do vídeo para o yout-ube.com: <b>${(await config(db, "youtube_reescrita", "1")) !== "0" ? "ligada" : "desligada"}</b></p>
+      <button name=on value=${(await config(db, "youtube_reescrita", "1")) !== "0" ? "0" : "1"}>${(await config(db, "youtube_reescrita", "1")) !== "0" ? "Desligar (se o yout-ube cair)" : "Ligar"}</button></form>
+    <p class=info>Desligada, o YouTube do app toca normal (com anúncios). Vale para todos os aparelhos na próxima conferência (até 5 min ou ao abrir o app).</p>
     <h2>Legendas online</h2>
     <form class=box method=post action=/admin/legendas><label>Chave da API do OpenSubtitles${osKey ? " (salva ✓)" : ""}<input name=chave type=password autocomplete=new-password placeholder="${osKey ? "(manter a salva)" : "cole a chave aqui"}"></label><button>Salvar</button>${osKey ? `<button name=apagar value=1 class=perigo>apagar</button>` : ""}</form>
     <p class=info>Com a chave, o app busca legendas na internet pelo painel (a chave nunca vai para o aparelho). Crie em opensubtitles.com › Perfil › API consumers.</p>
@@ -318,6 +323,12 @@ async function postAdmin(db, req, p, ip) {
   if (!await adminOk(db, req)) return ir("/admin");
   let msg = "Salvo.", ver = "", abrir = f.volta || "";
   if (p === "/admin/sair") { await roda(db, "delete from sessao"); return ir("/admin", "painel=; Max-Age=0; Path=/; Secure"); }
+  else if (p === "/admin/youtube") {
+    const on = f.on === "1" ? "1" : "0";
+    await roda(db, "insert or replace into config values('youtube_reescrita',?)", on);
+    msg = on === "1" ? "Troca para o yout-ube ligada." : "Troca para o yout-ube desligada: o YouTube do app toca normal.";
+    await registrar(db, "Configuração", "", "YouTube sem anúncios " + (on === "1" ? "ligado" : "desligado"));
+  }
   else if (p === "/admin/legendas") {
     if (f.apagar) { await roda(db, "delete from config where chave='opensubtitles'"); msg = "Chave do OpenSubtitles apagada."; }
     else if ((f.chave || "").trim()) { await roda(db, "insert or replace into config values('opensubtitles',?)", f.chave.trim().slice(0, 200)); msg = "Chave do OpenSubtitles salva. O app já pode buscar legendas online."; }
@@ -510,6 +521,7 @@ async function baixarApk(db, url, env, ctx) {
 async function api(db, req, p, ip, env) {
   let d; try { d = JSON.parse(await req.text() || "{}"); } catch { return json(400, { ok: false, erro: "Pedido inválido." }); }
   if (p === "/api/versao") return await versao(db, d, ip, env, req);
+  youtubeLigado = (await config(db, "youtube_reescrita", "1")) !== "0";
   const ativo = await servidorAtivo(db);
   if (p === "/api/entrar") {
     if (await bloqueado(db, ip)) return json(429, { ok: false, erro: "Muitas tentativas. Espere 15 minutos." });

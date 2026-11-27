@@ -392,6 +392,15 @@ for pg in filmes radio; do
   echo "medida rolagem por toque em $pg: quadros atrasados $jk · 90% em até $p90" >> teste/resumo_extra.txt
   shot "rolagem_toque_$pg"
 done
+etapa "rolagem por toque no tablet (tela grande, toque)"
+adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity --ez sem_abertura true --es modo tv --es pagina filmes > /dev/null; sleep 8
+read W H <<< $(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1 | tr x ' ')
+adb shell dumpsys gfxinfo $PKG reset > /dev/null 2>&1
+for i in 1 2 3 4 5 6; do adb shell input swipe $((W/2)) $((H*8/10)) $((W/2)) $((H*3/10)) 250; sleep 0.7; done
+for i in 1 2 3; do adb shell input swipe $((W/2)) $((H*3/10)) $((W/2)) $((H*8/10)) 250; sleep 0.7; done
+g=$(adb shell dumpsys gfxinfo $PKG 2>/dev/null)
+echo "medida rolagem por toque no tablet (Filmes): quadros atrasados $(echo "$g" | grep -m1 "Janky frames:" | sed 's/.*Janky frames: *//') · 90% em até $(echo "$g" | grep -m1 "90th percentile" | sed 's/.*: *//')" >> teste/resumo_extra.txt
+shot "rolagem_toque_tablet"
 cel --es pagina mais
 shot "celular_mais"
 cel --es pagina cfg:listas
