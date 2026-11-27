@@ -292,6 +292,8 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
     var triedVlc by remember { mutableStateOf(false) }
     var url by remember { mutableStateOf(req.url) }
     var subUrl by remember { mutableStateOf<String?>(null) }
+    var legBusca by remember { mutableStateOf<List<LegendasOnline.Achada>?>(null) }
+    var legAviso by remember { mutableStateOf("") }
     var audioUrl by remember { mutableStateOf<String?>(null) }
     var triedTs by remember { mutableStateOf(false) }
     var rapidas by remember { mutableIntStateOf(0) }
@@ -384,7 +386,7 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
         val bg = if (PP.subBg == 2) 0xB0000000.toInt() else 0
         val edge = if (PP.subBg == 1) CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW else if (PP.subBg == 0) CaptionStyleCompat.EDGE_TYPE_NONE else CaptionStyleCompat.EDGE_TYPE_NONE
         sv.setStyle(CaptionStyleCompat(fg, bg, 0, edge, 0xFF000000.toInt(), null))
-        sv.setFractionalTextSize(when (PP.subSize) { 0 -> .045f; 2 -> .075f; else -> .058f })
+        sv.setFractionalTextSize(when (PP.subSize) { 0 -> .045f; 2 -> .075f; 3 -> .095f; else -> .058f })
     }
 
     /** IA de imagem (só filmes e séries): nitidez leve + realce de cor por cena, na resolução do vídeo. Ao vivo vai direto. */
@@ -972,10 +974,19 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
                         Btn("Carregar legenda por endereço (.srt / .vtt)", locked = false) {
                             st.kb = KbTarget("Legenda (.srt ou .vtt)", subUrl ?: "", hint = "https://site.com/legenda.srt") { v -> if (v.contains("://")) { startAt = player.currentPosition; subUrl = v.trim(); say("Carregando legenda…") } }
                         }
-                        Opts("Tamanho", linkedMapOf("0" to "Pequena", "1" to "Média", "2" to "Grande"), PP.subSize.toString()) { v -> PP.subSize = v.toInt() }
+                        Btn(if (legBusca == null) "Buscar legenda na internet" else "Buscar de novo", locked = false) {
+                            legBusca = emptyList(); legAviso = "Buscando…"
+                            LegendasOnline.buscar(req.title) { l, erro -> legBusca = l; legAviso = erro.ifBlank { if (l.isEmpty()) "Nenhuma legenda encontrada." else "" } }
+                        }
+                        if (legAviso.isNotBlank()) T(legAviso, 11, C.dim)
+                        legBusca?.take(6)?.forEach { lg -> Btn("${lg.nome.take(42)} · ${lg.idioma}", locked = false) {
+                            legAviso = "Baixando a legenda…"
+                            LegendasOnline.link(lg.id) { u, erro -> if (u != null) { startAt = player.currentPosition; subUrl = u; legAviso = ""; say("Carregando legenda…") } else legAviso = erro }
+                        } }
+                        Opts("Tamanho", linkedMapOf("0" to "Pequena", "1" to "Média", "2" to "Grande", "3" to "Muito grande"), PP.subSize.toString()) { v -> PP.subSize = v.toInt() }
                         Opts("Cor", linkedMapOf("0" to "Branca", "1" to "Amarela"), PP.subColor.toString()) { v -> PP.subColor = v.toInt() }
                         Opts("Fundo", linkedMapOf("0" to "Sem fundo", "1" to "Sombra", "2" to "Caixa escura"), PP.subBg.toString()) { v -> PP.subBg = v.toInt() }
-                        T("Busca automática de legendas na internet precisa de um serviço com cadastro (OpenSubtitles); por isso fica para depois.", 11, C.dim)
+                        T("Legenda da internet: OpenSubtitles, pelo painel LumeStar (idioma em Configurações › Legendas).", 11, C.dim)
                     }
                     "sync" -> {
                         T("⏱ Sincronia de som e imagem", 16, C.fg, FontWeight.Bold)

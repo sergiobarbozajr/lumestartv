@@ -40,7 +40,7 @@ class Item(
 class Episode(val id: String, val season: Int, val num: Int, val title: String, val url: String, val plot: String)
 
 private val MARKS = Regex("\\p{M}+")
-private val YEAR_RX = Regex("[(\\[](\\d{4})[)\\]]")
+private val YEAR_RX = Regex("[(\\[]([0-9]{4})[)\\]]")
 
 /** Texto sem acentos e em minúsculas, para ordenar e pesquisar (padrão compilado uma vez só). */
 fun norm(s: String): String = MARKS.replace(Normalizer.normalize(s, Normalizer.Form.NFD), "").lowercase()

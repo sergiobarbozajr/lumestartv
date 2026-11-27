@@ -166,6 +166,17 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # o teste gera vídeos de exemplo com o ffmpeg do computador do CI; a imagem nova do runner não traz mais
+      # o ffmpeg e o índice do apt pode estar velho (404): atualiza e instala; se o apt falhar, usa o ffmpeg estático do pip
+      - name: FFmpeg para gerar os vídeos de teste
+        run: |
+          which ffmpeg && exit 0
+          (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg) || true
+          if ! which ffmpeg; then
+            pip install -q imageio-ffmpeg
+            sudo ln -sf "$(python3 -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" /usr/local/bin/ffmpeg
+          fi
+          ffmpeg -version | head -1
       - name: Abrir no emulador (abertura, menu e fluidez)
         uses: reactivecircus/android-emulator-runner@v2
         with:
