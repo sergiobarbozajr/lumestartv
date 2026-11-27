@@ -390,16 +390,21 @@ shot "celular_series"
 read W H <<< $(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | tail -1 | tr x ' ')
 toque $((W/6)) $((H*35/100)) 2
 shot "celular_detalhe"
-etapa "diagnóstico completo do Assistente IA (o app anda sozinho e gera o relatório)"
+for modo in tv celular; do
+etapa "diagnóstico completo do Assistente IA no modo $modo (o app anda sozinho e gera o relatório)"
 adb logcat -c
-adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity --ez sem_abertura true --ez diagnostico true > /dev/null
+adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity --ez sem_abertura true --es modo $modo --ez diagnostico true > /dev/null
 for i in $(seq 1 60); do adb logcat -d | grep -q "diagnóstico: pronto" && break; sleep 5; done
-adb logcat -d -v raw -s LumeStar | sed -n '/diagnóstico: pronto/,$p' > teste/diagnostico.txt
-shot "diagnostico_assistente"
-if grep -q "diagnóstico: pronto" teste/diagnostico.txt && grep -q "FLUIDEZ" teste/diagnostico.txt && grep -q "REPRODUÇÃO" teste/diagnostico.txt; then
-  echo "ok   diagnóstico completo do Assistente: $(head -1 teste/diagnostico.txt | sed 's/.*pronto //')" >> teste/resumo_extra.txt
-  grep -E "^(⚠|✓)" teste/diagnostico.txt | head -12 | sed 's/^/     /' >> teste/resumo_extra.txt
-else echo "FALHOU diagnóstico completo do Assistente não terminou" >> teste/resumo_extra.txt; echo "diagnóstico do Assistente não terminou em 5 min" >> teste/falhou.txt; fi
+adb logcat -d -v raw -s LumeStar | sed -n '/diagnóstico: pronto/,$p' > teste/diagnostico_$modo.txt
+shot "diagnostico_assistente_$modo"
+if grep -q "diagnóstico: pronto" teste/diagnostico_$modo.txt && grep -q "FLUIDEZ" teste/diagnostico_$modo.txt && grep -q "REPRODUÇÃO" teste/diagnostico_$modo.txt; then
+  echo "ok   diagnóstico completo do Assistente ($modo): $(head -1 teste/diagnostico_$modo.txt | sed 's/.*pronto //')" >> teste/resumo_extra.txt
+  grep -E "^(⚠|✓)" teste/diagnostico_$modo.txt | head -12 | sed 's/^/     /' >> teste/resumo_extra.txt
+else
+  adb logcat -d -v time -s LumeStar AndroidRuntime | tail -40 > teste/diagnostico_${modo}_log.txt
+  echo "FALHOU diagnóstico completo do Assistente ($modo) não terminou" >> teste/resumo_extra.txt; echo "diagnóstico do Assistente ($modo) não terminou em 5 min" >> teste/falhou.txt
+fi
+done
 
 etapa "rolagem por toque no celular (Filmes e Rádio)"
 # rolagem por toque: arrasta a lista para cima e para baixo e mede os quadros atrasados (só medida: o emulador desenha sem placa de vídeo)

@@ -34,6 +34,8 @@ object Diagnostico {
     val rodando get() = job?.isActive == true
     /** Pedido pelo teste automático (intent "diagnostico"): começa sozinho depois de abrir o app. */
     @Volatile var automatico = false
+    /** No celular a navegação é por abas próprias: o MobileShell registra aqui como abrir uma página. Null = TV/tablet. */
+    var irPara: ((String) -> Unit)? = null
 
     fun iniciar(st: AppState, act: Activity) {
         if (rodando) return
@@ -57,11 +59,16 @@ object Diagnostico {
                 linha("\nFLUIDEZ (o app andou sozinho pelas abas)")
                 for ((pg, nome) in listOf("inicio" to "Início", "filmes" to "Filmes", "series" to "Séries", "aovivo" to "TV ao vivo", "radio" to "Rádio")) {
                     estado = "Testando a fluidez: $nome…"
-                    st.page = pg; delay(2500)
+                    val cel = irPara
+                    if (cel != null) cel(pg) else st.page = pg
+                    delay(2500)
                     val tremAntes = Fluidez.tremores
                     val quadros = medirQuadros {
-                        tecla(act, KeyEvent.KEYCODE_DPAD_RIGHT); repeat(6) { tecla(act, KeyEvent.KEYCODE_DPAD_DOWN, 280) }
-                        repeat(4) { tecla(act, KeyEvent.KEYCODE_DPAD_RIGHT, 220) }; repeat(6) { tecla(act, KeyEvent.KEYCODE_DPAD_UP, 280) }
+                        if (cel != null) { repeat(4) { arrastar(act, .78f, .30f) }; repeat(3) { arrastar(act, .30f, .78f) } } // celular: rola com o dedo
+                        else {
+                            tecla(act, KeyEvent.KEYCODE_DPAD_RIGHT); repeat(6) { tecla(act, KeyEvent.KEYCODE_DPAD_DOWN, 280) }
+                            repeat(4) { tecla(act, KeyEvent.KEYCODE_DPAD_RIGHT, 220) }; repeat(6) { tecla(act, KeyEvent.KEYCODE_DPAD_UP, 280) }
+                        }
                     }
                     val lentos = quadros.count { it > 34 }; val pior = quadros.maxOrNull() ?: 0
                     val pct = if (quadros.isEmpty()) 0.0 else 100.0 * (quadros.size - lentos) / quadros.size
@@ -72,7 +79,7 @@ object Diagnostico {
 
                 // ---- 3. reprodução: canal ao vivo, filme e rádio ----
                 linha("\nREPRODUÇÃO")
-                st.page = "assistente"; delay(800)
+                irPara?.invoke("assistente") ?: run { st.page = "assistente" }; delay(800)
                 val canal = Catalog.items.firstOrNull { it.kind == LIVE }
                 val filme = Catalog.items.firstOrNull { it.kind == MOVIE } ?: Catalog.items.firstOrNull { it.kind == SERIES }
                 for ((it, tipo) in listOfNotNull(canal?.let { c -> c to "Canal ao vivo" }, filme?.let { f -> f to "Filme/série" })) {
@@ -106,7 +113,7 @@ object Diagnostico {
             } catch (e: Throwable) { ruim("O diagnóstico parou: ${PlayerDiag.causas(e)}") }
             finally {
                 try { if (st.player != null) st.closePlayer() } catch (e: Throwable) {}
-                st.page = "assistente"
+                try { irPara?.invoke("assistente") ?: run { st.page = "assistente" } } catch (e: Throwable) {}
                 val cab = if (prob == 0) "Diagnóstico completo: tudo certo." else "Diagnóstico completo: $prob ponto(s) para corrigir."
                 relatorio = "$cab\n\n$r".trim(); problemas = prob; estado = ""; versao++
                 android.util.Log.i("LumeStar", "diagnóstico: pronto ($prob problema(s))\n$relatorio")
@@ -123,6 +130,18 @@ object Diagnostico {
     private suspend fun tecla(act: Activity, codigo: Int, ms: Long = 400) {
         try { act.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, codigo)); act.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, codigo)) } catch (e: Throwable) {}
         delay(ms)
+    }
+
+    /** Arrasta o dedo na tela (de [de] a [ate] da altura) como o usuário faria no celular. */
+    private suspend fun arrastar(act: Activity, de: Float, ate: Float) {
+        try {
+            val v = act.window.decorView; val x = v.width / 2f; val h = v.height.toFloat(); val t0 = android.os.SystemClock.uptimeMillis()
+            fun ev(a: Int, t: Long, y: Float) = android.view.MotionEvent.obtain(t0, t, a, x, y, 0).also { e -> act.dispatchTouchEvent(e); e.recycle() }
+            ev(android.view.MotionEvent.ACTION_DOWN, t0, h * de)
+            for (i in 1..12) { delay(16); ev(android.view.MotionEvent.ACTION_MOVE, t0 + i * 16L, h * (de + (ate - de) * i / 12f)) }
+            ev(android.view.MotionEvent.ACTION_UP, t0 + 13 * 16L, h * ate)
+        } catch (e: Throwable) {}
+        delay(700)
     }
 
     /** Mede o tempo de cada quadro (ms) enquanto [acao] roda. */
