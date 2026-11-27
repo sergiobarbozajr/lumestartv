@@ -191,14 +191,23 @@ M3U
 : > teste/cabecalhos.log
 (python3 tools/servidor_cabecalhos.py "$PWD/cab" "$PWD/teste/cabecalhos.log" > /dev/null 2>&1 &) ; sleep 1
 adb reverse tcp:8098 tcp:8098
-abre --es pagina config
-key KEYCODE_DPAD_RIGHT 1
-for i in $(seq 1 14); do key KEYCODE_DPAD_UP 0.3; done
-key KEYCODE_DPAD_DOWN 1   # pula "Minha conta" (1º item) e para em Contas IPTV
-sleep 2
+irContas() {
+  abre --es pagina config
+  key KEYCODE_DPAD_RIGHT 1
+  for i in $(seq 1 14); do key KEYCODE_DPAD_UP 0.3; done
+  key KEYCODE_DPAD_DOWN 1   # pula "Minha conta" (1º item) e para em Contas IPTV
+  sleep 2
+}
+irContas
 adb forward tcp:8765 tcp:8765
 for l in studio.m3u studio.json kodi.m3u; do
-  curl -s -m 15 -d "tipo=lista&nome=Studio+$l&url=http%3A%2F%2F127.0.0.1%3A8098%2Flistas%2F$l" http://127.0.0.1:8765/ > /dev/null; sleep 4
+  for t in 1 2 3; do
+    r=$(curl -s -m 15 -d "tipo=lista&nome=Studio+$l&url=http%3A%2F%2F127.0.0.1%3A8098%2Flistas%2F$l" http://127.0.0.1:8765/)
+    # emulador lento: se a TV ainda não estava em Contas IPTV, volta lá e manda de novo
+    echo "$r" | grep -q "abra Configurações" || break
+    echo "lista $l: a TV não estava em Contas IPTV (tentativa $t)"; irContas
+  done
+  sleep 4
 done
 sleep 10
 for c in "Canal Referer M3U" "Canal UA M3U" "Canal JSON" "Canal Kodi" "Canal Sem Cabecalho"; do
