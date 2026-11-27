@@ -124,7 +124,7 @@ fun HomePage(st: AppState, locked: Boolean) {
         }
         item(key = "noticias") {
             // altura reservada: "Carregando notícias…" e a fileira de notícias ocupam o mesmo espaço
-            Column(Modifier.padding(start = 28.dp, top = 10.dp).heightIn(min = 196.dp)) {
+            Column(Modifier.padding(start = 28.dp, top = 10.dp)) {
                 Row(Modifier.fillMaxWidth().padding(end = 28.dp), verticalAlignment = Alignment.CenterVertically) {
                     T("Notícias", 14, C.fg, FontWeight.Bold, modifier = Modifier.weight(1f))
                 }
@@ -132,9 +132,12 @@ fun HomePage(st: AppState, locked: Boolean) {
                     items(listOf("Tudo") + NewsFeed.feeds.map { it.first }) { c -> Chip(c, c == ncat, locked) { ncat = c } }
                 }
                 val shown = news.filter { ncat == "Tudo" || it.cat == ncat }
-                if (shown.isEmpty()) T(if (NewsState.loaded) "Sem notícias agora. Confira a internet." else "Carregando notícias…", 12, C.dim, modifier = Modifier.padding(top = 10.dp))
-                else LazyRow(contentPadding = PaddingValues(top = 12.dp, bottom = 12.dp, end = 40.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    items(shown) { n -> NewsCard(st, n, locked) }
+                // altura FIXA (cartão 118 + 24): carregar, trocar ou esvaziar as notícias nunca mexe nas fileiras de baixo
+                Box(Modifier.fillMaxWidth().height(142.dp)) {
+                    if (shown.isEmpty()) T(if (NewsState.loaded) "Sem notícias agora. Confira a internet." else "Carregando notícias…", 12, C.dim, modifier = Modifier.padding(top = 10.dp))
+                    else LazyRow(contentPadding = PaddingValues(top = 12.dp, bottom = 12.dp, end = 40.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        items(shown) { n -> NewsCard(st, n, locked) }
+                    }
                 }
             }
         }
