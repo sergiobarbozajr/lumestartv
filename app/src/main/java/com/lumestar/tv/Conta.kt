@@ -219,7 +219,10 @@ object Conta {
         }
         e.apply()
         // o que a conta pode usar (marcado no painel)
-        j.optJSONObject("recursos")?.let { r -> sp().edit().putBoolean("pode_baixar", r.optBoolean("baixar", true)).putBoolean("pode_4k", r.optBoolean("baixar4k", true)).apply() }
+        j.optJSONObject("recursos")?.let { r ->
+            sp().edit().putBoolean("pode_baixar", r.optBoolean("baixar", true)).putBoolean("pode_4k", r.optBoolean("baixar4k", true)).apply()
+            YoutubeTela.definir(app, r.optBoolean("youtube", true)) // liga/desliga remoto da troca para o yout-ube
+        }
         // Mestres IPTV da conta (vêm do painel e preenchem as Contas IPTV sozinhos)
         if (j.has("iptv") && Store.doPainel(j.optJSONArray("iptv")))
             android.os.Handler(android.os.Looper.getMainLooper()).post { try { Catalog.refresh(app) } catch (t: Throwable) {} }
