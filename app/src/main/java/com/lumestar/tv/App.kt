@@ -273,6 +273,11 @@ fun LumeApp(prefs: Prefs, args: LaunchArgs = LaunchArgs(), finish: () -> Unit) {
     }
     // diagnóstico completo do Assistente: mostra cada passo enquanto o app anda sozinho
     LaunchedEffect(Diagnostico.estado) { if (Diagnostico.estado.isNotBlank()) st.say("Diagnóstico: ${Diagnostico.estado} (Voltar cancela)") }
+    val ctxDiag = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) {
+        if (Diagnostico.automatico) { Diagnostico.automatico = false; kotlinx.coroutines.delay(9000)
+            (generateSequence(ctxDiag) { (it as? android.content.ContextWrapper)?.baseContext }.firstOrNull { it is android.app.Activity } as? android.app.Activity)?.let { Diagnostico.iniciar(st, it) } }
+    }
     var phase by remember { mutableStateOf(if (prefs.intro && !args.skipIntro) "intro" else "open") }
 
     DesignScale {

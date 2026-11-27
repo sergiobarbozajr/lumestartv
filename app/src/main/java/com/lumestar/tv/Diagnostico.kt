@@ -32,6 +32,8 @@ object Diagnostico {
     var problemas by mutableStateOf(0); private set
     var versao by mutableStateOf(0); private set            // muda a cada relatório novo
     val rodando get() = job?.isActive == true
+    /** Pedido pelo teste automático (intent "diagnostico"): começa sozinho depois de abrir o app. */
+    @Volatile var automatico = false
 
     fun iniciar(st: AppState, act: Activity) {
         if (rodando) return
@@ -107,6 +109,7 @@ object Diagnostico {
                 st.page = "assistente"
                 val cab = if (prob == 0) "Diagnóstico completo: tudo certo." else "Diagnóstico completo: $prob ponto(s) para corrigir."
                 relatorio = "$cab\n\n$r".trim(); problemas = prob; estado = ""; versao++
+                android.util.Log.i("LumeStar", "diagnóstico: pronto ($prob problema(s))\n$relatorio")
                 try { Reporter.evento(act.applicationContext, "diagnostico", relatorio, null) } catch (e: Throwable) {}
             }
         }
