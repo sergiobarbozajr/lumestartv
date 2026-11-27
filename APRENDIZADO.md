@@ -160,6 +160,7 @@ Como investigar um fechamento:
 | 140 | Pedido: tela de reprodução do rádio mais limpa | — | Canto de cima vazio; Voltar, Volume −/+ e sino na barra de baixo. Lista agrupada por local (cidade/estado/país só no cabeçalho), linhas menores (mais rádios na tela). Ondas do mar atrás da barra, subindo com o grave e com pulso na batida. | 0.13.1 |
 | 141 | Pedido: o cartão infantil simples | — | Na aba Infantil o cartão mostra só nome e ano; a sinopse fica curta (2 linhas). | 0.13.1 |
 | 142 | Rolagem por toque no celular "travando" sem número | Nunca tinha sido medida | Teste novo: arrasta Filmes e Rádio e registra os quadros atrasados (medida, ainda sem limite: o emulador desenha sem placa de vídeo). | 0.13.1 |
+| 143 | Teste: cabeçalhos por canal e conversor "não tocou" (404 no servidor de teste) | A máquina nova do CI não tem mais o ffmpeg e o apt falhou (índice velho, 404): os vídeos de teste nem foram gerados | Passo próprio no CI: `apt-get update` + instalar ffmpeg; se falhar, ffmpeg estático pelo pip (imageio-ffmpeg) | 0.13.1 |
 
 Lições gerais:
 - Regra de navegação em bibliotecas (cartões em fileiras): seta para cima/baixo mantém a coluna e alinha a rolagem das fileiras; esquerda/direita andam na fileira; voltar leva ao item da aba no menu e retornar devolve ao mesmo cartão.
