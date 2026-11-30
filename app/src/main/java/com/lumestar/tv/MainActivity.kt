@@ -11,6 +11,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CrashLog.init(applicationContext)
+        Capacidades.init(applicationContext)
+        // abertura a frio (Fase 0): mede até o primeiro quadro desenhado
+        window.decorView.post { android.view.Choreographer.getInstance().postFrameCallback { Capacidades.primeiroQuadro() } }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         @Suppress("DEPRECATION")
         // atalho de teste: --es modo tv | celular

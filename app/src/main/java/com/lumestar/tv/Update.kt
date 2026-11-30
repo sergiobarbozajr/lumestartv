@@ -45,6 +45,7 @@ object Updater {
         return try {
             val corpo = JSONObject().put("aparelho", Conta.aparelho()).put("chave", Conta.chaveAparelho()).put("versao", local)
                 .put("nome", Conta.nomeAparelho()).put("token", Conta.tokenSessao)
+            val cap = Capacidades.retrato(); if (cap != null) corpo.put("cap", cap) // Fase 0: linha de base no painel
             val conn = (URL("$base/api/versao").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"; doOutput = true; connectTimeout = 10000; readTimeout = 12000
                 setRequestProperty("Content-Type", "application/json; charset=utf-8"); setRequestProperty("User-Agent", "LumeStarTV/$local")
@@ -53,6 +54,7 @@ object Updater {
             if (conn.responseCode !in 200..299) return null
             val o = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
             if (!o.optBoolean("ok")) return null
+            if (cap != null) Capacidades.enviado(cap)
             val remota = o.optString("versao").removePrefix("v")
             val link = o.optString("link")
             when {
