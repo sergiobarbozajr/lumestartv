@@ -222,6 +222,7 @@ object Conta {
         j.optJSONObject("recursos")?.let { r ->
             sp().edit().putBoolean("pode_baixar", r.optBoolean("baixar", true)).putBoolean("pode_4k", r.optBoolean("baixar4k", true)).apply()
             YoutubeTela.definir(app, r.optBoolean("youtube", true)) // liga/desliga remoto da troca para o yout-ube
+            Gate.aplicarFlags(app, r) // flags remotas por nível (regra de anúncio: Fase 3)
         }
         // Mestres IPTV da conta (vêm do painel e preenchem as Contas IPTV sozinhos)
         if (j.has("iptv") && Store.doPainel(j.optJSONArray("iptv")))
