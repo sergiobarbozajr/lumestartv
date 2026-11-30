@@ -37,8 +37,8 @@ tam() { unzip -v "$APKT" | awk -v d="lib/$1/" 'index($8,d)==1{s+=$3} END{print s
 TOT=$(stat -c%s "$APKT"); A64=$(tam arm64-v8a); V7=$(tam armeabi-v7a); X64=$(tam x86_64)
 mb() { awk -v b="$1" 'BEGIN{printf "%.1f MB", b/1048576}'; }
 { echo "linha de base: APK $(mb $TOT) (arm64 $(mb $A64) · armeabi-v7a $(mb $V7)$( [ "$X64" -gt 0 ] && echo " · x86_64 de teste $(mb $X64)"))"
-  NIVEL=$( [ "$A64" -gt 0 ] && [ "$V7" -eq 0 ] && echo full || ([ "$V7" -gt 0 ] && [ "$A64" -eq 0 ] && echo lite || echo único) )
-  echo "linha de base: APK publicável deste nível ($NIVEL) ≈ $(mb $((TOT - X64))) (orçamento do lite: 25 MB)"; } >> teste/resumo_extra.txt
+  NIVEL=$( [ "$A64" -gt 0 ] && [ "$V7" -eq 0 ] && echo full || echo lite )
+  echo "linha de base: APK publicável deste nível ($NIVEL) ≈ $(mb $((TOT - X64)))"; } >> teste/resumo_extra.txt
 PRIMEIRA=$(adb logcat -d -s LumeStar:I | grep -m1 "abertura a frio" | sed 's/.*abertura a frio: //')
 FRIAS=""
 for i in 1 2 3; do

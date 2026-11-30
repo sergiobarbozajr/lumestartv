@@ -69,7 +69,10 @@
         <package android:name="com.amazon.avod.thirdpartyclient" />
     </queries>
 
+    <!-- largeHeap: o LumeStarTV substitui vários apps (IPTV, YouTube, rádio, downloads, IA de imagem);
+         não limitamos a memória: o Android dá ao app o máximo que o aparelho permite -->
     <application
+        android:largeHeap="true"
         android:allowBackup="true"
         android:banner="@drawable/banner"
         android:icon="@mipmap/ic_launcher"

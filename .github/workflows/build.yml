@@ -88,12 +88,11 @@ jobs:
           cp app/build/outputs/apk/full/release/app-full-release.apk LumeStarTV-full.apk
           cp LumeStarTV-lite.apk LumeStarTV.apk # nome antigo (reserva pelo GitHub): a lite instala em qualquer aparelho
 
-      # Guardas da Fase 1 (senão o lite piora em silêncio): tamanho do lite e nada exclusivo do full dentro dele
-      - name: Guardas do lite (tamanho e dependências)
+      # Guarda da Fase 1: nada exclusivo do full dentro do lite. O tamanho só é medido (sem limite: o app é para uso amplo).
+      - name: Guardas do lite (dependências; tamanho só medido)
         run: |
           T=$(stat -c%s LumeStarTV-lite.apk); F=$(stat -c%s LumeStarTV-full.apk)
-          echo "lite: $((T/1048576)) MB · full: $((F/1048576)) MB"
-          [ "$T" -le 26214400 ] || { echo "::error title=Lite grande demais::APK lite com $((T/1048576)) MB (orçamento 25 MB)"; exit 1; }
+          echo "::notice title=Tamanho::lite $((T/1048576)) MB · full $((F/1048576)) MB"
           gradle :app:dependencies --configuration liteReleaseRuntimeClasspath --no-daemon -q > deps-lite.txt
           PROIBIDO='com.google.mlkit|whisper|tensorflow|onnxruntime|com.google.android.gms:play-services-mlkit'
           if grep -Ei "$PROIBIDO" deps-lite.txt; then echo "::error title=Dependência do full no lite::o lite puxou uma biblioteca que é só do full"; exit 1; fi

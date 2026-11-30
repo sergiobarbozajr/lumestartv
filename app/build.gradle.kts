@@ -41,8 +41,8 @@ android {
     productFlavors {
         create("lite") {
             dimension = "nivel"
-            // só 32 bits: aparelho de 64 bits roda 32 bits, e o APK fica abaixo de 25 MB (o FFmpeg é metade do tamanho)
-            ndk { abiFilters += listOf("armeabi-v7a") + abiTeste }
+            // 32 e 64 bits: sem limite de tamanho; aparelho de 64 bits abaixo do Android 8 roda o nativo de 64 bits
+            ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") + abiTeste }
             versionNameSuffix = "-lite"
             buildConfigField("boolean", "TIER_FULL", "false")
         }
