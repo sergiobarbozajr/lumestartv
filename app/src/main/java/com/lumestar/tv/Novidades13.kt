@@ -27,7 +27,7 @@ fun youtubeSemAnuncio(url: String): String = LinkRewriter.reescrever(url).reescr
 
 /** Abre o YouTube dentro do app ([YoutubeTela]): ao tocar num vídeo, ele passa para o yout-ube.com sozinho. */
 fun abrirYoutube(ctx: Context, url: String): Boolean {
-    if (YoutubeTela.abrir(ctx, url)) return true
+    if (Stream.abrir(ctx, url)) return true
     for (u in listOf(youtubeSemAnuncio(url), url)) try {
         ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true
     } catch (e: Exception) {}

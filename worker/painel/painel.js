@@ -113,9 +113,10 @@ function estado(k) {
   if (h <= somaDias(v, k.reativar_dias || 0)) return "vencida";
   return "expirada";
 }
+let anuncioFull = true, anuncioLite = false; // Fase 1: flags da regra de anúncio por nível (a regra entra na Fase 3)
 let youtubeLigado = true; // liga/desliga remoto da troca do YouTube para o yout-ube (lido a cada pedido em api())
 function resumo(k, tok, ativo = "") {
-  const recursos = { baixar: k.pode_baixar !== 0, baixar4k: k.pode_4k !== 0, youtube: youtubeLigado };
+  const recursos = { baixar: k.pode_baixar !== 0, baixar4k: k.pode_4k !== 0, youtube: youtubeLigado, anuncios_full: anuncioFull, anuncios_lite: anuncioLite };
   const v = data(k.vence), st = estado(k);
   const r = { ok: true, usuario: k.usuario, nome: k.nome || "", sobrenome: k.sobrenome || "", estado: st, premium: st === "ativa",
     teste: !!k.teste, plano: k.teste ? "" : (k.plano || "Premium"), servidor: (k.servidor || "").trim() || ativo, hoje: hoje(), vence: v || "", reativar_ate: v ? somaDias(v, k.reativar_dias || 0) : "" };
@@ -271,6 +272,9 @@ async function lista(db, msg, mostrar, abrir) {
     <h2>YouTube sem anúncios</h2>
     <form class=box method=post action=/admin/youtube><p style="margin:0">Troca automática do vídeo para o yout-ube.com: <b>${(await config(db, "youtube_reescrita", "1")) !== "0" ? "ligada" : "desligada"}</b></p>
       <button name=on value=${(await config(db, "youtube_reescrita", "1")) !== "0" ? "0" : "1"}>${(await config(db, "youtube_reescrita", "1")) !== "0" ? "Desligar (se o yout-ube cair)" : "Ligar"}</button></form>
+    <form class=box method=post action=/admin/anuncio><p style="margin:0">Regra de anúncio (acelerar/pular; entra na Fase 3) — full: <b>${(await config(db, "anuncio_full", "1")) !== "0" ? "ligada" : "desligada"}</b> · lite: <b>${(await config(db, "anuncio_lite", "0")) === "1" ? "ligada" : "desligada"}</b></p>
+      <button name=full value=${(await config(db, "anuncio_full", "1")) !== "0" ? "0" : "1"}>${(await config(db, "anuncio_full", "1")) !== "0" ? "Desligar no full" : "Ligar no full"}</button>
+      <button name=lite value=${(await config(db, "anuncio_lite", "0")) === "1" ? "0" : "1"} class=sec>${(await config(db, "anuncio_lite", "0")) === "1" ? "Desligar no lite" : "Ligar no lite"}</button></form>
     <p class=info>Desligada, o YouTube do app toca normal (com anúncios). Vale para todos os aparelhos na próxima conferência (até 5 min ou ao abrir o app).</p>
     <h2>Legendas online</h2>
     <form class=box method=post action=/admin/legendas><label>Chave da API do OpenSubtitles${osKey ? " (salva ✓)" : ""}<input name=chave type=password autocomplete=new-password placeholder="${osKey ? "(manter a salva)" : "cole a chave aqui"}"></label><button>Salvar</button>${osKey ? `<button name=apagar value=1 class=perigo>apagar</button>` : ""}</form>
@@ -285,6 +289,11 @@ async function lista(db, msg, mostrar, abrir) {
         <td class=acoes>${[["aceitar", "aceitar chave nova", !!i.chave_nova], ["marcar", "marcar", i.liberado !== 2 && !i.chave_nova], ["normal", "normal", i.liberado !== 1 && !i.chave_nova], ["bloquear", "bloquear", i.liberado !== 0]].filter(x => x[2]).map(([a, n]) =>
           `<form method=post action=/admin/instalacao><input type=hidden name=id value=${i.id}><input type=hidden name=acao value=${a}><button class=${a === "bloquear" ? "perigo" : "sec"}>${n}</button></form>`).join("")}</td></tr>`).join("") || "<tr><td colspan=6>Nenhum aparelho consultou atualização ainda.</td></tr>"}
     </table>
+    <h2>Aparelhos: linha de base (Fase 0)</h2>
+    ${linhaDeBase(inst)}
+    <form class=box method=post action=/admin/nivel><p style="margin:0">Versão completa (full) para Android 8+ de 64 bits: <b>${(await config(db, "nivel_full", "1")) !== "0" ? "ligada" : "desligada (todos recebem a lite)"}</b></p>
+      <button name=on value=${(await config(db, "nivel_full", "1")) !== "0" ? "0" : "1"}>${(await config(db, "nivel_full", "1")) !== "0" ? "Desligar (todos recebem a lite)" : "Ligar"}</button></form>
+    <p class=info>Lite: Android 5.1+, 32 bits, o app de sempre. Full: Android 8+ e 64 bits, com os recursos novos. Vale na próxima atualização de cada aparelho.</p>
     <h2>Nova conta pelo painel</h2><form class=box method=post action=/admin/nova>
     <label>Código (vazio = automático)<input name=usuario></label><label>Senha (vazio = automática)<input name=senha></label>
     <label>Nome<input name=nome></label><label>Sobrenome<input name=sobrenome></label><label>WhatsApp<input name=whatsapp inputmode=numeric></label>
@@ -328,6 +337,19 @@ async function postAdmin(db, req, p, ip) {
     await roda(db, "insert or replace into config values('youtube_reescrita',?)", on);
     msg = on === "1" ? "Troca para o yout-ube ligada." : "Troca para o yout-ube desligada: o YouTube do app toca normal.";
     await registrar(db, "Configuração", "", "YouTube sem anúncios " + (on === "1" ? "ligado" : "desligado"));
+  }
+  else if (p === "/admin/anuncio") {
+    for (const n of ["full", "lite"]) if (f[n] === "0" || f[n] === "1") {
+      await roda(db, `insert or replace into config values('anuncio_${n}',?)`, f[n]);
+      await registrar(db, "Configuração", "", `Regra de anúncio no ${n} ` + (f[n] === "1" ? "ligada" : "desligada"));
+      msg = `Regra de anúncio no ${n} ${f[n] === "1" ? "ligada" : "desligada"}.`;
+    }
+  }
+  else if (p === "/admin/nivel") {
+    const on = f.on === "1" ? "1" : "0";
+    await roda(db, "insert or replace into config values('nivel_full',?)", on);
+    msg = on === "1" ? "Versão completa ligada para os aparelhos capazes." : "Versão completa desligada: todos recebem a lite.";
+    await registrar(db, "Configuração", "", "Versão completa (full) " + (on === "1" ? "ligada" : "desligada"));
   }
   else if (p === "/admin/legendas") {
     if (f.apagar) { await roda(db, "delete from config where chave='opensubtitles'"); msg = "Chave do OpenSubtitles apagada."; }
@@ -465,6 +487,40 @@ function maisNova(a, b) {
   return false;
 }
 async function bilhete(db, aparelho, versao, exp) { return hex((await hmac(await chaveCifra(db), enc.encode(`apk|${aparelho}|${versao}|${exp}`))).slice(0, 16)); }
+// Fase 0: capacidades do aparelho (só números e nomes técnicos; nada pessoal). aberturas/quedas/anrs chegam como
+// "desde o último envio" e somam aqui, para o painel calcular a taxa sem fechamento (crash-free) e de travamento (ANR).
+const inteiro = (x, max) => { const n = Math.floor(Number(x)); return Number.isFinite(n) && n >= 0 ? Math.min(n, max) : 0; };
+async function guardarCap(db, id, c) {
+  if (!c || typeof c !== "object") return;
+  const cap = {
+    api: inteiro(c.api, 99), abis: (Array.isArray(c.abis) ? c.abis : []).map(x => String(x).replace(/[^a-z0-9_-]/gi, "").slice(0, 16)).slice(0, 4),
+    ram: inteiro(c.ram, 65536), webview: inteiro(c.webview, 999), pip: !!c.pip, tv: !!c.tv,
+    abertura: inteiro(c.abertura, 120000), nivel: c.nivel === "full" ? "full" : c.nivel === "lite" ? "lite" : "",
+  };
+  await roda(db, "update instalacao set cap=?, aberturas=coalesce(aberturas,0)+?, quedas=coalesce(quedas,0)+?, anrs=coalesce(anrs,0)+? where id=?",
+    JSON.stringify(cap), inteiro(c.aberturas, 1000), inteiro(c.quedas, 1000), inteiro(c.anrs, 1000), id);
+}
+/** Resumo da base instalada para decidir lite/full e acompanhar os orçamentos (Fase 0). */
+function linhaDeBase(inst) {
+  const l = inst.map(i => { try { return { i, c: JSON.parse(i.cap || "null") }; } catch { return { i, c: null }; } }).filter(x => x.c);
+  if (!l.length) return "<p class=info>Ainda sem dados: os aparelhos mandam as capacidades a partir da próxima versão do app, ao conferir atualização.</p>";
+  const conta = f => { const m = {}; for (const x of l) { const k = f(x.c); m[k] = (m[k] || 0) + 1; } return Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${e(k)}: <b>${n}</b>`).join(" · "); };
+  const pct = (a, b) => b ? (100 * a / b).toFixed(1) + "%" : "—";
+  const ab = l.map(x => x.c.abertura).filter(n => n > 0).sort((a, b) => a - b), q = p => ab.length ? ab[Math.min(ab.length - 1, Math.floor(p * ab.length))] + " ms" : "—";
+  const tot = l.reduce((s, x) => s + (x.i.aberturas || 0), 0), qd = l.reduce((s, x) => s + (x.i.quedas || 0), 0), an = l.reduce((s, x) => s + (x.i.anrs || 0), 0);
+  const full = c => c.api >= 26 && c.abis.includes("arm64-v8a");
+  return `<table><tr><th>Medida</th><th>Base instalada (${l.length} aparelho(s) com dados)</th></tr>
+    <tr><td>Nível que receberiam</td><td>${conta(c => full(c) ? "full (Android 8+ e 64 bits)" : "lite")}</td></tr>
+    <tr><td>Android (API)</td><td>${conta(c => "API " + c.api)}</td></tr>
+    <tr><td>Arquitetura</td><td>${conta(c => c.abis.includes("arm64-v8a") ? "64 bits (arm64)" : (c.abis[0] || "?") + " (só 32 bits)")}</td></tr>
+    <tr><td>Memória</td><td>${conta(c => c.ram < 1536 ? "até 1,5 GB" : c.ram < 3072 ? "1,5 a 3 GB" : "3 GB ou mais")}</td></tr>
+    <tr><td>WebView</td><td>${conta(c => !c.webview ? "desconhecido" : c.webview < 80 ? "abaixo de 80 (sem embed)" : "80 ou mais")}</td></tr>
+    <tr><td>Picture-in-Picture</td><td>${conta(c => c.pip ? "tem" : "não tem")}</td></tr>
+    <tr><td>Abertura a frio</td><td>mediana <b>${q(.5)}</b> · 90% em até <b>${q(.9)}</b> (meta: lite < 1500 ms, full < 1200 ms)</td></tr>
+    <tr><td>Sem fechar sozinho</td><td><b>${pct(tot - qd, tot)}</b> das ${tot} aberturas (meta ≥ 99,5%)</td></tr>
+    <tr><td>Travamentos (ANR)</td><td><b>${pct(an, tot)}</b> (meta < 0,3%; só Android 11+ informa)</td></tr></table>`;
+}
+
 async function versao(db, d, ip, env, req) {
   const ap = String(d.aparelho || "").toLowerCase(), chave = String(d.chave || "");
   if (!/^[0-9a-f]{16,64}$/.test(ap) || chave.length < 32) return json(400, { ok: false, erro: "Aparelho sem identificação." });
@@ -479,19 +535,29 @@ async function versao(db, d, ip, env, req) {
     r = await um(db, "select * from instalacao where aparelho=?", ap);
   } else if (!igual(r.chave || "", h)) {
     // código conhecido com chave diferente: guarda o pedido e espera o administrador aceitar
+    await guardarCap(db, r.id, d.cap);
     if (!igual(r.chave_nova || "", h)) { await roda(db, "update instalacao set chave_nova=?, visto=? where id=?", h, agora(), r.id); await registrar(db, "Aparelho com chave nova (aguardando aceitar)", conta ? conta.u : "", `${nome} · versão ${sua}`); }
     return json(200, { ok: true, versao: await config(db, "app_versao", ""), nova: false, liberado: false, aviso: "Aparelho aguardando liberação no painel." });
   } else {
     await roda(db, "update instalacao set nome=?, versao=?, visto=?, ip=?, conta=coalesce(?,conta) where id=?", nome || r.nome, sua, agora(), ip, conta ? conta.u : null, r.id);
   }
+  await guardarCap(db, r.id, d.cap);
   const v = await config(db, "app_versao", ""), para = await config(db, "app_para", "todos");
-  const nova = !!v && maisNova(v, sua);
+  // Fase 1: o nível sai das capacidades (Android 8+ e 64 bits = full), com interruptor geral no painel.
+  // Sem capacidades (versões até 0.13.2) = lite, que instala em todo aparelho a partir do Android 5.1.
+  const cap = d.cap && typeof d.cap === "object" ? d.cap : null;
+  const api = cap ? inteiro(cap.api, 99) : 0;
+  const nivel = cap && api >= 26 && Array.isArray(cap.abis) && cap.abis.includes("arm64-v8a") && (await config(db, "nivel_full", "1")) !== "0" ? "full" : "lite";
+  const semSuporte = api > 0 && api < 22; // Android 5.0: o app novo não instala mais
+  const nova = !!v && maisNova(v, sua) && !semSuporte;
   const liberado = r.liberado === 2 || (r.liberado === 1 && para === "todos");
-  const resp = { ok: true, versao: v, nova, liberado };
+  const resp = { ok: true, versao: v, nova, liberado, nivel };
+  if (semSuporte) resp.aviso = "Este aparelho (Android 5.0) não recebe mais atualizações. A versão instalada continua funcionando.";
   if (nova && liberado) {
     const exp = Math.floor(Date.now() / 1000) + 30 * 60;
-    resp.link = `/app/apk?a=${ap}&v=${encodeURIComponent(v)}&x=${exp}&t=${await bilhete(db, ap, v, exp)}`;
-    resp.tamanho = parseInt(await config(db, "app_tamanho", "0")) || 0;
+    resp.link = `/app/apk?a=${ap}&v=${encodeURIComponent(v)}&n=${nivel}&x=${exp}&t=${await bilhete(db, ap, v, exp)}`;
+    const m = env && env.APK ? await env.APK.get(`apk:${v}:${nivel}`, { type: "json" }) : null;
+    resp.tamanho = (m && m.tamanho) || parseInt(await config(db, "app_tamanho", "0")) || 0;
   }
   return json(200, resp);
 }
@@ -500,13 +566,17 @@ async function baixarApk(db, url, env, ctx) {
   if (!q.a || !q.v || !exp || exp < Date.now() / 1000 || !igual(String(q.t || ""), await bilhete(db, q.a, q.v, exp))) return json(403, { ok: false, erro: "Link de atualização vencido. Abra Atualização do app de novo." });
   const r = await um(db, "select liberado from instalacao where aparelho=?", q.a);
   if (!r || r.liberado === 0) return json(403, { ok: false, erro: "Este aparelho não está liberado para atualizar." });
-  const meta = env.APK ? await env.APK.get("apk:" + q.v, { type: "json" }) : null;
+  // arquivo do nível pedido (apk:VER:lite / apk:VER:full); versões publicadas antes da Fase 1 têm um arquivo só (apk:VER)
+  const nivel = q.n === "full" || q.n === "lite" ? q.n : "";
+  let pre = nivel ? `apk:${q.v}:${nivel}` : `apk:${q.v}`;
+  let meta = env.APK ? await env.APK.get(pre, { type: "json" }) : null;
+  if (!meta && nivel && env.APK) { pre = `apk:${q.v}`; meta = await env.APK.get(pre, { type: "json" }); }
   if (meta && meta.partes) {
     // junta as partes guardadas no KV num fluxo só, sem carregar o arquivo inteiro na memória
     const { readable, writable } = new TransformStream();
     ctx.waitUntil((async () => {
       for (let i = 0; i < meta.partes; i++) {
-        const parte = await env.APK.get(`apk:${q.v}:${i}`, { type: "stream" });
+        const parte = await env.APK.get(`${pre}:${i}`, { type: "stream" });
         if (!parte) { await writable.abort("parte faltando"); return; }
         await parte.pipeTo(writable, { preventClose: i < meta.partes - 1 });
       }
@@ -522,6 +592,7 @@ async function api(db, req, p, ip, env) {
   let d; try { d = JSON.parse(await req.text() || "{}"); } catch { return json(400, { ok: false, erro: "Pedido inválido." }); }
   if (p === "/api/versao") return await versao(db, d, ip, env, req);
   youtubeLigado = (await config(db, "youtube_reescrita", "1")) !== "0";
+  anuncioFull = (await config(db, "anuncio_full", "1")) !== "0"; anuncioLite = (await config(db, "anuncio_lite", "0")) === "1";
   const ativo = await servidorAtivo(db);
   if (p === "/api/entrar") {
     if (await bloqueado(db, ip)) return json(429, { ok: false, erro: "Muitas tentativas. Espere 15 minutos." });
