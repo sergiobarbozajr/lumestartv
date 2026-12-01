@@ -388,7 +388,7 @@ fun Chip(label: String, on: Boolean, locked: Boolean, onClick: () -> Unit) {
 @Composable
 fun EmptySources(st: AppState, locked: Boolean) {
     Column(
-        Modifier.width(620.dp).clip(RoundedCornerShape(16.dp)).background(C.panel).border(1.dp, C.line, RoundedCornerShape(16.dp)).padding(22.dp),
+        Modifier.width(620.dp).clip(RoundedCornerShape(16.dp)).vidro(RoundedCornerShape(16.dp), borda = C.line).padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         T("COMECE POR AQUI", 10, C.a1, FontWeight.Bold)
@@ -428,7 +428,7 @@ fun SuggestBox(st: AppState, locked: Boolean, modifier: Modifier = Modifier) {
     }
     val (texto, cfg) = SUGESTOES[i]
     Column(
-        modifier.width(400.dp).clip(RoundedCornerShape(16.dp)).background(C.panel).border(1.dp, C.line, RoundedCornerShape(16.dp)).padding(18.dp),
+        modifier.width(400.dp).clip(RoundedCornerShape(16.dp)).vidro(RoundedCornerShape(16.dp), borda = C.line).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

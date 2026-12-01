@@ -178,9 +178,13 @@ fun GradientText(text: String, style: TextStyle, modifier: Modifier = Modifier, 
 
 @Composable
 fun T(text: String, size: Int, color: Color = C.fg, weight: FontWeight = FontWeight.Medium, modifier: Modifier = Modifier, lineHeight: Int = 0, maxLines: Int = Int.MAX_VALUE) {
+    // tema Neon: títulos (texto grande e forte) na fonte do Stream, em maiúsculas e um pouco maiores (a Rajdhani é estreita)
+    val titulo = C.pal.neon && size >= 15 && weight >= FontWeight.SemiBold
     BasicText(
-        text, modifier = modifier, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
-        style = TextStyle(fontFamily = F.body, fontSize = size.sp, fontWeight = weight, color = color, lineHeight = if (lineHeight > 0) lineHeight.sp else (size * 1.4f).sp)
+        if (titulo) text.uppercase() else text, modifier = modifier, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+        style = if (titulo) TextStyle(fontFamily = F.titulo, fontSize = (size * 1.12f).sp, fontWeight = if (weight >= FontWeight.Bold) FontWeight.Bold else FontWeight.SemiBold,
+            color = color, letterSpacing = (size * .04f).sp, lineHeight = if (lineHeight > 0) (lineHeight * 1.05f).sp else (size * 1.3f).sp)
+        else TextStyle(fontFamily = F.body, fontSize = size.sp, fontWeight = weight, color = color, lineHeight = if (lineHeight > 0) lineHeight.sp else (size * 1.4f).sp)
     )
 }
 
@@ -437,7 +441,8 @@ private fun Sidebar(st: AppState, locked: Boolean) {
     val center = with(d) { Offset(480.dp.toPx(), 270.dp.toPx()) }
     Column(
         Modifier.fillMaxHeight().width(w)
-            .drawBehind { drawRect(Brush.horizontalGradient(if (st.navHasFocus) listOf(C.bg.copy(alpha = .96f), C.bg.copy(alpha = .90f)) else listOf(C.bg.copy(alpha = .55f), C.bg.copy(alpha = .30f))), alpha = Opening.block(st.openT, 0)) }
+            .then(if (Vidro.ativo) Modifier.vidro(androidx.compose.ui.graphics.RectangleShape, borda = C.a1.copy(alpha = .22f), alfa = { Opening.block(st.openT, 0) })
+                else Modifier.drawBehind { drawRect(Brush.horizontalGradient(if (st.navHasFocus) listOf(C.bg.copy(alpha = .96f), C.bg.copy(alpha = .90f)) else listOf(C.bg.copy(alpha = .55f), C.bg.copy(alpha = .30f))), alpha = Opening.block(st.openT, 0)) })
             .onFocusChanged { st.navHasFocus = it.hasFocus }
             // ao voltar do conteúdo para o menu, o foco vai para a aba aberta (não para a opção mais próxima)
             .focusProperties { enter = { st.navReq[st.page] ?: FocusRequester.Default } }
@@ -642,7 +647,7 @@ private fun Settings(st: AppState, locked: Boolean) {
             Block(st, 3) {
                 val rolPainel = remember(sel) { ScrollState(0) }; val esc2 = rememberCoroutineScope()
                 Column(
-                    Modifier.fillMaxWidth().fillMaxHeight().padding(bottom = 18.dp).clip(RoundedCornerShape(16.dp)).background(C.panel).border(1.dp, C.line, RoundedCornerShape(16.dp))
+                    Modifier.fillMaxWidth().fillMaxHeight().padding(bottom = 18.dp).clip(RoundedCornerShape(16.dp)).vidro(RoundedCornerShape(16.dp), borda = C.line)
                         .rolarComSetas(rolPainel, esc2).verticalScroll(rolPainel).padding(20.dp).focusGroup(),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) { CfgPanel(st, CFG.first { it.id == sel }, locked) }
@@ -891,7 +896,7 @@ fun UpdateDialog(st: AppState) {
     LaunchedEffect(Unit) { delay(80); try { agora.requestFocus() } catch (e: Exception) {} }
     Box(Modifier.fillMaxSize().seguraToques().background(Color(0xBF02040C)), contentAlignment = Alignment.Center) {
         Column(
-            Modifier.width(440.dp).clip(RoundedCornerShape(20.dp)).background(C.panel).border(1.dp, C.a1, RoundedCornerShape(20.dp)).padding(26.dp).focusGroup(),
+            Modifier.width(440.dp).clip(RoundedCornerShape(20.dp)).vidro(RoundedCornerShape(20.dp), borda = C.a1).padding(26.dp).focusGroup(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             T("ATUALIZAÇÃO", 11, C.a1, FontWeight.Bold)
@@ -922,7 +927,7 @@ private fun ExitDialog(st: AppState, finish: () -> Unit) {
     LaunchedEffect(Unit) { delay(50); try { stay.requestFocus() } catch (e: Exception) {} }
     Box(Modifier.fillMaxSize().background(Color(0xBF02040C)), contentAlignment = Alignment.Center) {
         Column(
-            Modifier.width(420.dp).clip(RoundedCornerShape(20.dp)).background(C.panel).border(1.dp, C.line, RoundedCornerShape(20.dp)).padding(26.dp).focusGroup(),
+            Modifier.width(420.dp).clip(RoundedCornerShape(20.dp)).vidro(RoundedCornerShape(20.dp), borda = C.line).padding(26.dp).focusGroup(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             T("SAIR", 11, C.a1, FontWeight.Bold)
