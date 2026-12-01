@@ -43,7 +43,7 @@ fun TemaVivo(anim: Int) {
     val tubo = if (anim == ANIM_DNA) ImageBitmap.imageResource(R.drawable.tema_doutor_tubo) else null
     Canvas(Modifier.fillMaxSize()) {
         val t = tempo.floatValue
-        val q = Quadro(size)
+        val q = QuadroTema(size)
         when (anim) {
             ANIM_FUMACA -> fumaca(q, t)
             ANIM_DNA -> dna(q, t, tubo)
@@ -53,7 +53,7 @@ fun TemaVivo(anim: Int) {
 }
 
 /** Quadro do canvas (1280×720) dentro da imagem 1920×1080 cortada para a tela, encostada à direita. */
-private class Quadro(s: Size) {
+private class QuadroTema(s: Size) {
     val f: Float          // px da tela por px do quadro
     val ox: Float; val oy: Float
     init {
@@ -94,7 +94,7 @@ private val nuvemCor = Brush.radialGradient(
     1f to Color.Transparent, center = Offset.Zero, radius = 34f)
 private val fioCor = Brush.verticalGradient(0f to Color.Transparent, .45f to Color.White.copy(alpha = .85f), 1f to Color.Transparent, startY = -35f, endY = 35f)
 
-private fun DrawScope.fumaca(q: Quadro, t: Float) {
+private fun DrawScope.fumaca(q: QuadroTema, t: Float) {
     translate(q.x(FX), q.y(FY)) {
         scale(F_LARG * q.f, F_ALT * q.f, Offset.Zero) {
             for (i in 0 until F_N) {
@@ -134,7 +134,7 @@ private const val PERSP = 560f
 private val ciano = Color(0xFF8CE6FF); private val azul = Color(0xFF4696FF)
 private val brilhoBase = Brush.radialGradient(0f to Color(0xFFD8F6FF), .35f to Color(0xFF46C8FF).copy(alpha = .9f), 1f to Color.Transparent, center = Offset.Zero, radius = 14f)
 
-private fun DrawScope.dna(q: Quadro, t: Float, tubo: ImageBitmap?) {
+private fun DrawScope.dna(q: QuadroTema, t: Float, tubo: ImageBitmap?) {
     // o tubo pintado, bem borrado, cobre a hélice pintada; por cima, o líquido pulsando
     if (tubo != null) drawImage(tubo, dstOffset = IntOffset(q.x(TX).toInt(), q.y(TY).toInt()),
         dstSize = IntSize((TW * q.f).toInt(), (TH * q.f).toInt()))
@@ -177,7 +177,7 @@ private val CHAMA_OP = floatArrayOf(.55f, .75f, .5f, .82f, .6f, .78f, .55f)
 private val CHAMA_SC = floatArrayOf(1f, 1.06f, 1.08f, 1.1f, .97f, .985f, 1f)
 private const val RAIO_CHAMA = 127f   // círculo de 180 px: o degradê vai até o canto (raio 90·√2)
 
-private fun DrawScope.chama(q: Quadro, t: Float) {
+private fun DrawScope.chama(q: QuadroTema, t: Float) {
     val p = (t / 1.7f) % 1f
     val a = chave(p, T_CHAMA, CHAMA_OP, ::entraSai); val k = chave(p, T_CHAMA, CHAMA_SC, ::entraSai)
     val c = Offset(q.x(650f), q.y(200f)); val r = RAIO_CHAMA * k * q.f
