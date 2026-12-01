@@ -27,23 +27,25 @@ import androidx.compose.ui.unit.Density
 class Pal(val name: String, val bg: Color, val panel: Color, val panel2: Color, val line: Color, val muted: Color, val dim: Color, val a1: Color, val a2: Color, val glow: Color, val img: Int = 0, val custom: Boolean = false,
           /** personagem recortado em camada própria (fica à direita, com profundidade) */ val figura: Int = 0,
           /** cena pronta (personagem já no cenário, à direita): ANIM_DERIVA = cenário se move; ANIM_PARADO = tudo parado;
-           *  ANIM_FUMACA = tudo parado, só a fumaça sobe do ponto [fumaca] (x, y de 0 a 1 na imagem) */
+           *  ANIM_FUMACA, ANIM_DNA e ANIM_CHAMA = tudo parado, só o efeito vivo do tema se mexe (TemaVivo.kt) */
           val anim: Int = ANIM_DERIVA, val fumaca: Pair<Float, Float>? = null)
 
 const val ANIM_DERIVA = 0
 const val ANIM_PARADO = 1
 const val ANIM_FUMACA = 2
+const val ANIM_DNA = 3
+const val ANIM_CHAMA = 4
 
 val THEMES = linkedMapOf(
     "cosmos" to Pal("Cosmos", Color(0xFF050816), Color(0xFF0E1538), Color(0xFF151E4E), Color(0xFF243069), Color(0xFF9AA6D6), Color(0xFF5F6AA0), Color(0xFF5AA8FF), Color(0xFFB48CFF), Color(0x8C6E96FF)),
     // temas de personagem: cenário + personagem (recortado quando o desenho veio com fundo liso)
     // cenas prontas (personagem no cenário, à direita; a esquerda fica escura atrás do menu)
     "samurai" to space("Samurai na Casa de Chá", R.drawable.tema_samurai, 0xFFFFB067, 0xFF2A1E16, 0xFF38281D, 0xFF231912, 0xFFFBEBDD, 0xFFE4CDB5,
-        anim = ANIM_FUMACA, fumaca = .747f to .318f),
+        anim = ANIM_FUMACA),
     "doutor" to space("Doutor da Peste no Laboratório", R.drawable.tema_doutor, 0xFF4FC3F7, 0xFF141B24, 0xFF1C2633, 0xFF0F141B, 0xFFDDEBF5, 0xFFB5C8D8,
-        anim = ANIM_PARADO),
+        anim = ANIM_DNA),
     "cacador" to space("Caçador na Cabana", R.drawable.tema_cacador, 0xFFFFA94D, 0xFF241811, 0xFF322218, 0xFF1C130D, 0xFFFBE9D8, 0xFFE2C8AE,
-        anim = ANIM_PARADO),
+        anim = ANIM_CHAMA),
     "elfa" to space("Elfa da Biblioteca", R.drawable.tema_elfa, 0xFFE0B36A, 0xFF231A12, 0xFF30241A, 0xFF1A130D, 0xFFF6EBDD, 0xFFDCC9B2),
     "goblin" to space("Goblin da Floresta", R.drawable.tema_goblin, 0xFF9CCB6A, 0xFF18201A, 0xFF222D24, 0xFF121813, 0xFFE4EEDF, 0xFFC2D0BC),
     "cogumelo" to space("Cogumelo Encantado", R.drawable.tema_cogumelo, 0xFFFF7B5A, 0xFF1A2216, 0xFF25301F, 0xFF131A10, 0xFFF1EDDF, 0xFFCFD4BE),
@@ -173,7 +175,7 @@ fun ThemeBackdrop() {
         // cena pronta: parada, encostada à direita (onde está o personagem), mais visível que os fundos de paisagem
         androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(img), null, Modifier.fillMaxSize(), contentScale = crop,
             alignment = androidx.compose.ui.Alignment.CenterEnd, alpha = .9f)
-        if (C.pal.anim == ANIM_FUMACA && !Perf.lite) C.pal.fumaca?.let { FumacaCha(it) }
+        if (C.pal.anim >= ANIM_FUMACA && !Perf.lite) TemaVivo(C.pal.anim)
     }
     else if (cb != null) androidx.compose.foundation.Image(cb, null, cena, contentScale = crop, alpha = .6f)
     else androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(img), null, cena, contentScale = crop, alpha = if (C.pal.figura != 0) .62f else .58f)
@@ -191,35 +193,6 @@ fun ThemeBackdrop() {
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.horizontalGradient(
         0f to C.bg.copy(alpha = .82f), (if (cenaPronta) .4f else .45f) to C.bg.copy(alpha = if (cenaPronta) .35f else .5f), 1f to C.bg.copy(alpha = if (cenaPronta) 0f else .12f))))
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(C.bg.copy(alpha = .1f), C.bg.copy(alpha = .55f)))))
-}
-
-/**
- * Fumaça do chá (tema Samurai): três fios que sobem da xícara, balançam e somem. É a única coisa que se mexe no tema.
- * O ponto vem em fração da imagem (1920×1080) e é convertido pelo mesmo corte da imagem (preenche a tela, encostada à direita).
- */
-@androidx.compose.runtime.Composable
-private fun FumacaCha(ponto: Pair<Float, Float>) {
-    val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "fumaca")
-    val t by inf.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(
-        androidx.compose.animation.core.tween(5200, easing = androidx.compose.animation.core.LinearEasing)), label = "sobe")
-    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-        val esc = maxOf(size.width / 1920f, size.height / 1080f)
-        val larg = 1920f * esc; val alt = 1080f * esc
-        val x0 = (size.width - larg) + ponto.first * larg; val y0 = (size.height - alt) / 2f + ponto.second * alt
-        val subida = 150f * esc
-        for (fio in 0 until 3) {
-            val fase = (t + fio / 3f) % 1f
-            for (k in 0 until 14) {
-                val p = (fase + k / 14f * .35f) % 1f                  // 0 = saindo da xícara, 1 = sumiu
-                val y = y0 - p * subida
-                val x = x0 + (fio - 1) * 6f * esc + kotlin.math.sin((p * 2.6f + fio) * 3.1416f) * 14f * esc * p
-                val raio = (5f + p * 16f) * esc
-                val a = (1f - p) * (if (p < .12f) p / .12f else 1f) * .10f
-                drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.White.copy(alpha = a), Color.Transparent),
-                    center = androidx.compose.ui.geometry.Offset(x, y), radius = raio), raio, androidx.compose.ui.geometry.Offset(x, y))
-            }
-        }
-    }
 }
 
 /** Pontos de luz flutuando na frente do cenário (a terceira camada da profundidade). */
