@@ -29,6 +29,26 @@ abre() { adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity 
 cel() { adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity --ez sem_abertura true --es modo celular "$@" > /dev/null; sleep 7; }
 toque() { adb shell input tap "$1" "$2"; sleep "${3:-1.2}"; }
 
+# ---- linha de base (Fase 0): tamanho por arquitetura e abertura a frio. Só medida (o emulador não tem placa de vídeo);
+#      os números de verdade vêm dos aparelhos, no painel. Serve para comparar uma versão com a outra.
+etapa "linha de base (Fase 0): tamanho do APK por arquitetura e abertura a frio"
+APKT=$( [ -f LumeStarTV-teste.apk ] && echo LumeStarTV-teste.apk || echo LumeStarTV.apk )
+tam() { unzip -v "$APKT" | awk -v d="lib/$1/" 'index($8,d)==1{s+=$3} END{print s+0}'; }
+TOT=$(stat -c%s "$APKT"); A64=$(tam arm64-v8a); V7=$(tam armeabi-v7a); X64=$(tam x86_64)
+mb() { awk -v b="$1" 'BEGIN{printf "%.1f MB", b/1048576}'; }
+{ echo "linha de base: APK $(mb $TOT) (arm64 $(mb $A64) · armeabi-v7a $(mb $V7)$( [ "$X64" -gt 0 ] && echo " · x86_64 de teste $(mb $X64)"))"
+  NIVEL=$( [ "$A64" -gt 0 ] && [ "$V7" -eq 0 ] && echo full || echo lite )
+  echo "linha de base: APK publicável deste nível ($NIVEL) ≈ $(mb $((TOT - X64)))"; } >> teste/resumo_extra.txt
+PRIMEIRA=$(adb logcat -d -s LumeStar:I | grep -m1 "abertura a frio" | sed 's/.*abertura a frio: //')
+FRIAS=""
+for i in 1 2 3; do
+  adb shell am force-stop $PKG; sleep 1; adb logcat -c
+  W=$(adb shell am start -W -n $PKG/.MainActivity --ez sem_abertura true --es modo tv | tr -d '\r' | sed -n 's/^TotalTime: //p')
+  sleep 4; Q=$(adb logcat -d -s LumeStar:I | grep -m1 "abertura a frio" | sed 's/.*abertura a frio: //')
+  FRIAS="$FRIAS ${Q:-?}(sistema ${W:-?} ms)"
+done
+echo "linha de base: abertura a frio no emulador: primeira após instalar ${PRIMEIRA:-?} ·$FRIAS (meta em aparelho: lite < 1500 ms, full < 1200 ms)" >> teste/resumo_extra.txt
+
 etapa "'Enviar pelo celular': abre Configurações › Contas IPTV (lig"
 # "Enviar pelo celular": abre Configurações › Contas IPTV (liga a página na rede) e envia a lista de teste
 abre --es pagina config
@@ -371,7 +391,7 @@ sleep 1; shot "tema_galaxia_config"
 abre --es abrir "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_1MB.mp4"
 sleep 7; key KEYCODE_DPAD_CENTER 1; shot "filme_ia_cena"
 adb logcat -d | grep -iE "VideoFrameProcessingException|AiSharpen|GlUtil" | tail -5 > teste/ia_cena.txt
-for t in samurai doutor elfa goblin cogumelo; do abre --es tema $t --es pagina filmes; sleep 3; shot "tema_${t}_filmes"; done
+for t in samurai doutor cacador elfa goblin cogumelo; do abre --es tema $t --es pagina filmes; sleep 3; shot "tema_${t}_filmes"; done
 abre --es tema cosmos --es pagina inicio
 
 etapa "versão de celular (toque) ----"

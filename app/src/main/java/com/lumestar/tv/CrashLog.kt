@@ -24,6 +24,7 @@ object CrashLog {
                 val v = try { c.packageManager.getPackageInfo(c.packageName, 0).versionName } catch (x: Exception) { "?" }
                 f.writeText("Versão $v · " + SimpleDateFormat("dd/MM HH:mm:ss", Locale.US).format(Date()) + " · linha ${t.name}\n" + android.util.Log.getStackTraceString(e).take(6000))
             } catch (x: Throwable) {}
+            Capacidades.anotarQueda()
             prev?.uncaughtException(t, e)
         }
     }
