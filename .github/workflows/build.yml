@@ -70,7 +70,8 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: gradle :app:assembleRelease --no-daemon 2>&1 | tee build.log; test ${PIPESTATUS[0]} -eq 0
+        # dois níveis, mesmo pacote: lite (Android 5.1+, 32 bits) e full (Android 8+, 64 bits)
+        run: gradle :app:assembleLiteRelease :app:assembleFullRelease --no-daemon 2>&1 | tee build.log; test ${PIPESTATUS[0]} -eq 0
 
       - name: Mostrar erros de compilacao
         if: failure()
@@ -83,7 +84,19 @@ jobs:
         run: |
           V=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
           echo "name=$V" >> "$GITHUB_OUTPUT"
-          cp app/build/outputs/apk/release/app-release.apk LumeStarTV.apk
+          cp app/build/outputs/apk/lite/release/app-lite-release.apk LumeStarTV-lite.apk
+          cp app/build/outputs/apk/full/release/app-full-release.apk LumeStarTV-full.apk
+          cp LumeStarTV-lite.apk LumeStarTV.apk # nome antigo (reserva pelo GitHub): a lite instala em qualquer aparelho
+
+      # Guarda da Fase 1: nada exclusivo do full dentro do lite. O tamanho só é medido (sem limite: o app é para uso amplo).
+      - name: Guardas do lite (dependências; tamanho só medido)
+        run: |
+          T=$(stat -c%s LumeStarTV-lite.apk); F=$(stat -c%s LumeStarTV-full.apk)
+          echo "::notice title=Tamanho::lite $((T/1048576)) MB · full $((F/1048576)) MB"
+          gradle :app:dependencies --configuration liteReleaseRuntimeClasspath --no-daemon -q > deps-lite.txt
+          PROIBIDO='com.google.mlkit|whisper|tensorflow|onnxruntime|com.google.android.gms:play-services-mlkit'
+          if grep -Ei "$PROIBIDO" deps-lite.txt; then echo "::error title=Dependência do full no lite::o lite puxou uma biblioteca que é só do full"; exit 1; fi
+          echo "lite sem dependências do full ✓"
 
       - name: APK de teste (com x86_64 para o emulador; não é publicado)
         env:
@@ -95,11 +108,12 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          gradle :app:assembleRelease -Pteste --no-daemon -q
-          cp app/build/outputs/apk/release/app-release.apk LumeStarTV-teste.apk
+          gradle :app:assembleLiteRelease :app:assembleFullRelease -Pteste --no-daemon -q
+          cp app/build/outputs/apk/lite/release/app-lite-release.apk LumeStarTV-teste-lite.apk
+          cp app/build/outputs/apk/full/release/app-full-release.apk LumeStarTV-teste-full.apk
 
       - name: Testes de unidade (troca do YouTube para o yout-ube e outros)
-        run: gradle :app:testDebugUnitTest --no-daemon -q
+        run: gradle :app:testLiteDebugUnitTest :app:testFullDebugUnitTest --no-daemon -q
 
       # O APK passa para os outros trabalhos pelo cache (limite próprio de 10 GB por repositório), não pelos
       # "artifacts": com o repositório privado a cota de artifacts da conta (500 MB) enche e travou a 0.12.11.
@@ -109,7 +123,10 @@ jobs:
           key: apk-${{ github.run_id }}
           path: |
             LumeStarTV.apk
-            LumeStarTV-teste.apk
+            LumeStarTV-lite.apk
+            LumeStarTV-full.apk
+            LumeStarTV-teste-lite.apk
+            LumeStarTV-teste-full.apk
 
       - name: Guardar o APK (para baixar pela página do CI, se houver cota)
         continue-on-error: true
@@ -118,7 +135,10 @@ jobs:
           name: LumeStarTV-apk
           path: |
             LumeStarTV.apk
-            LumeStarTV-teste.apk
+            LumeStarTV-lite.apk
+            LumeStarTV-full.apk
+            LumeStarTV-teste-lite.apk
+            LumeStarTV-teste-full.apk
           if-no-files-found: error
           # repositório privado: o GitHub grátis guarda só 500 MB de arquivos de teste; 3 dias basta (a versão publicada fica nas Releases e no painel)
           retention-days: 3
@@ -140,8 +160,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: mkdir -p app/libs && gh release download ffmpeg-kit-lume-6.0-2 -p ffmpeg-kit-lume.aar -D app/libs --clobber --repo ${{ github.repository }} || true
-      - name: Verificar compatibilidade com Android 5 (lint NewApi)
-        run: gradle :app:lintDebug --no-daemon || true
+      - name: Verificar compatibilidade com Android 5.1 (lint NewApi no lite, o nível mais antigo)
+        run: gradle :app:lintLiteDebug --no-daemon || true
       - name: Enviar relatorio para o ramo "lint"
         if: always()
         run: |
@@ -154,6 +174,11 @@ jobs:
   teste:
     needs: build
     runs-on: ubuntu-latest
+    # os dois níveis passam pelo mesmo teste, em paralelo (o emulador é Android 11, x86_64: instala os dois)
+    strategy:
+      fail-fast: false
+      matrix:
+        nivel: [ lite, full ]
     timeout-minutes: 60 # o emulador às vezes trava; sem limite seguraria a publicação por até 6 h
     steps:
       - uses: actions/checkout@v4
@@ -163,7 +188,12 @@ jobs:
           fail-on-cache-miss: true
           path: |
             LumeStarTV.apk
-            LumeStarTV-teste.apk
+            LumeStarTV-lite.apk
+            LumeStarTV-full.apk
+            LumeStarTV-teste-lite.apk
+            LumeStarTV-teste-full.apk
+      - name: Escolher o APK do nível
+        run: cp LumeStarTV-teste-${{ matrix.nivel }}.apk LumeStarTV-teste.apk
       - name: Ativar KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -195,7 +225,7 @@ jobs:
         continue-on-error: true # também vão para o ramo "capturas" logo abaixo
         uses: actions/upload-artifact@v4
         with:
-          name: teste-capturas
+          name: teste-capturas-${{ matrix.nivel }}
           path: teste/
           retention-days: 3
       - name: Enviar capturas para o ramo "capturas" (para conferir as telas)
@@ -203,8 +233,9 @@ jobs:
         run: |
           cd teste || exit 0
           git init -q -b capturas && git add -A
-          git -c user.name=ci -c user.email=ci@lumestar commit -q -m "capturas ${{ github.sha }}"
-          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" capturas || true
+          git -c user.name=ci -c user.email=ci@lumestar commit -q -m "capturas ${{ matrix.nivel }} ${{ github.sha }}"
+          R=capturas; [ "${{ matrix.nivel }}" = full ] && R=capturas-full
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" HEAD:$R || true
       - name: Resultado
         if: always()
         run: |
@@ -222,13 +253,19 @@ jobs:
           fail-on-cache-miss: true
           path: |
             LumeStarTV.apk
-            LumeStarTV-teste.apk
+            LumeStarTV-lite.apk
+            LumeStarTV-full.apk
+            LumeStarTV-teste-lite.apk
+            LumeStarTV-teste-full.apk
       - name: Publicar a versao para a atualizacao dentro do app
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ needs.build.outputs.version }}
           name: LumeStarTV ${{ needs.build.outputs.version }}
-          files: LumeStarTV.apk
+          files: |
+            LumeStarTV.apk
+            LumeStarTV-lite.apk
+            LumeStarTV-full.apk
       - uses: actions/checkout@v4
         with:
           path: src
@@ -245,11 +282,16 @@ jobs:
         run: |
           KV=$(grep -A2 'binding = "APK"' src/worker/painel/wrangler.toml | sed -nE 's/^id = "([0-9a-f]+)".*/\1/p')
           [ -n "$KV" ] || { echo "::error::sem o KV do APK no wrangler.toml"; exit 1; }
-          tam=$(stat -c %s LumeStarTV.apk)
-          split -b 20000000 -d -a 1 LumeStarTV.apk parte_
-          n=0
-          for f in parte_*; do npx --yes wrangler@3 kv key put "apk:$VER:$n" --path "$f" --namespace-id "$KV"; n=$((n+1)); done
-          npx --yes wrangler@3 kv key put "apk:$VER" "{\"partes\":$n,\"tamanho\":$tam}" --namespace-id "$KV"
+          # um arquivo por nível (apk:VER:lite / apk:VER:full); o painel entrega o certo para cada aparelho
+          for NV in lite full; do
+            tam=$(stat -c %s LumeStarTV-$NV.apk); rm -f parte_*
+            split -b 20000000 -d -a 1 LumeStarTV-$NV.apk parte_
+            n=0
+            for f in parte_*; do npx --yes wrangler@3 kv key put "apk:$VER:$NV:$n" --path "$f" --namespace-id "$KV"; n=$((n+1)); done
+            npx --yes wrangler@3 kv key put "apk:$VER:$NV" "{\"partes\":$n,\"tamanho\":$tam}" --namespace-id "$KV"
+            echo "$NV: $n parte(s), $tam bytes"
+          done
+          tam=$(stat -c %s LumeStarTV-lite.apk)
           cd src/worker/painel
           npx --yes wrangler@3 d1 execute lumestar-painel --remote --command "insert or replace into config values('app_versao','$VER'); insert or replace into config values('app_tamanho','$tam');"
           echo "versão $VER entregue pelo painel em $n parte(s), $tam bytes"

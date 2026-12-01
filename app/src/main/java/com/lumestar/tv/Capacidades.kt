@@ -70,6 +70,9 @@ object Capacidades {
         e.apply()
     }
 
+    /** Versão maior do WebView (0 = não deu para saber). Lida uma vez por abertura (o gate usa a todo momento). */
+    val webviewMaior: Int by lazy { if (::app.isInitialized) webview() else 0 }
+
     /** Versão maior do WebView instalado (0 = não deu para saber). */
     private fun webview(): Int = try {
         val pkg = if (Build.VERSION.SDK_INT >= 26) android.webkit.WebView.getCurrentWebViewPackage()?.versionName
@@ -93,7 +96,8 @@ object Capacidades {
             .put("api", Build.VERSION.SDK_INT)
             .put("abis", JSONArray(Build.SUPPORTED_ABIS.toList()))
             .put("ram", ramMb())
-            .put("webview", webview())
+            .put("webview", webviewMaior)
+            .put("nivel", if (BuildConfig.TIER_FULL) "full" else "lite")
             .put("pip", Build.VERSION.SDK_INT >= 26 && pm.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE))
             .put("tv", pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK))
             .put("abertura", p.getLong("abertura", 0L))

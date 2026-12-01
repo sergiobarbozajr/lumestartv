@@ -16,13 +16,10 @@ android {
 
     defaultConfig {
         applicationId = "com.lumestar.tv"
-        minSdk = 21
+        minSdk = 22 // Android 5.1 (Fire TV Stick 2); o 5.0 deixou de receber atualização na Fase 1
         targetSdk = 34
         versionCode = 132
         versionName = "0.13.2"
-        // conversor nativo: FFmpeg só para ARM 32 e 64 bits (TVs e celulares)
-        // (-Pteste: também x86_64, só para o APK do teste no emulador, que não roda as instruções ARM do FFmpeg)
-        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") + (if (project.hasProperty("teste")) listOf("x86_64") else emptyList()) }
         // chave padrão do TMDB: vem do segredo TMDB_KEY do GitHub na hora de compilar (nunca fica no código)
         // APK do teste automático no emulador: conta já liberada (pula o login)
         buildConfigField("boolean", "TESTE", if (project.hasProperty("teste")) "true" else "false")
@@ -34,6 +31,28 @@ android {
         // Assim o app acha o painel de qualquer rede, sem depender do arquivo do GitHub (repositório privado).
         buildConfigField("String", "PAINEL_NUVEM", "\"" + (System.getenv("PAINEL_NUVEM") ?: "").filter { it.isLetterOrDigit() || it in ":/.-_" } + "\"")
         buildConfigField("String", "ERROS_URL", "\"" + (System.getenv("ERROS_URL") ?: "").filter { it.isLetterOrDigit() || it in ":/.-_" } + "\"")
+    }
+
+    // Dois níveis, mesmo pacote (com.lumestar.tv): a atualização passa de um para o outro sem reinstalar e sem perder nada.
+    // O painel escolhe pelo que o aparelho consegue (Capacidades): Android 8+ e 64 bits = full; o resto = lite.
+    // A versão de teste no emulador (-Pteste) leva também x86_64, porque o emulador não roda as instruções ARM do FFmpeg.
+    val abiTeste = if (project.hasProperty("teste")) listOf("x86_64") else emptyList()
+    flavorDimensions += "nivel"
+    productFlavors {
+        create("lite") {
+            dimension = "nivel"
+            // 32 e 64 bits: sem limite de tamanho; aparelho de 64 bits abaixo do Android 8 roda o nativo de 64 bits
+            ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") + abiTeste }
+            versionNameSuffix = "-lite"
+            buildConfigField("boolean", "TIER_FULL", "false")
+        }
+        create("full") {
+            dimension = "nivel"
+            minSdk = 26
+            ndk { abiFilters += listOf("arm64-v8a") + abiTeste }
+            versionNameSuffix = "-full"
+            buildConfigField("boolean", "TIER_FULL", "true")
+        }
     }
 
     signingConfigs {
