@@ -285,6 +285,8 @@ async function lista(db, msg, mostrar, abrir) {
         <td class=acoes>${[["aceitar", "aceitar chave nova", !!i.chave_nova], ["marcar", "marcar", i.liberado !== 2 && !i.chave_nova], ["normal", "normal", i.liberado !== 1 && !i.chave_nova], ["bloquear", "bloquear", i.liberado !== 0]].filter(x => x[2]).map(([a, n]) =>
           `<form method=post action=/admin/instalacao><input type=hidden name=id value=${i.id}><input type=hidden name=acao value=${a}><button class=${a === "bloquear" ? "perigo" : "sec"}>${n}</button></form>`).join("")}</td></tr>`).join("") || "<tr><td colspan=6>Nenhum aparelho consultou atualização ainda.</td></tr>"}
     </table>
+    <h2>Aparelhos: linha de base (Fase 0)</h2>
+    ${linhaDeBase(inst)}
     <h2>Nova conta pelo painel</h2><form class=box method=post action=/admin/nova>
     <label>Código (vazio = automático)<input name=usuario></label><label>Senha (vazio = automática)<input name=senha></label>
     <label>Nome<input name=nome></label><label>Sobrenome<input name=sobrenome></label><label>WhatsApp<input name=whatsapp inputmode=numeric></label>
@@ -465,6 +467,40 @@ function maisNova(a, b) {
   return false;
 }
 async function bilhete(db, aparelho, versao, exp) { return hex((await hmac(await chaveCifra(db), enc.encode(`apk|${aparelho}|${versao}|${exp}`))).slice(0, 16)); }
+// Fase 0: capacidades do aparelho (só números e nomes técnicos; nada pessoal). aberturas/quedas/anrs chegam como
+// "desde o último envio" e somam aqui, para o painel calcular a taxa sem fechamento (crash-free) e de travamento (ANR).
+const inteiro = (x, max) => { const n = Math.floor(Number(x)); return Number.isFinite(n) && n >= 0 ? Math.min(n, max) : 0; };
+async function guardarCap(db, id, c) {
+  if (!c || typeof c !== "object") return;
+  const cap = {
+    api: inteiro(c.api, 99), abis: (Array.isArray(c.abis) ? c.abis : []).map(x => String(x).replace(/[^a-z0-9_-]/gi, "").slice(0, 16)).slice(0, 4),
+    ram: inteiro(c.ram, 65536), webview: inteiro(c.webview, 999), pip: !!c.pip, tv: !!c.tv,
+    abertura: inteiro(c.abertura, 120000), nivel: c.nivel === "full" ? "full" : c.nivel === "lite" ? "lite" : "",
+  };
+  await roda(db, "update instalacao set cap=?, aberturas=coalesce(aberturas,0)+?, quedas=coalesce(quedas,0)+?, anrs=coalesce(anrs,0)+? where id=?",
+    JSON.stringify(cap), inteiro(c.aberturas, 1000), inteiro(c.quedas, 1000), inteiro(c.anrs, 1000), id);
+}
+/** Resumo da base instalada para decidir lite/full e acompanhar os orçamentos (Fase 0). */
+function linhaDeBase(inst) {
+  const l = inst.map(i => { try { return { i, c: JSON.parse(i.cap || "null") }; } catch { return { i, c: null }; } }).filter(x => x.c);
+  if (!l.length) return "<p class=info>Ainda sem dados: os aparelhos mandam as capacidades a partir da próxima versão do app, ao conferir atualização.</p>";
+  const conta = f => { const m = {}; for (const x of l) { const k = f(x.c); m[k] = (m[k] || 0) + 1; } return Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${e(k)}: <b>${n}</b>`).join(" · "); };
+  const pct = (a, b) => b ? (100 * a / b).toFixed(1) + "%" : "—";
+  const ab = l.map(x => x.c.abertura).filter(n => n > 0).sort((a, b) => a - b), q = p => ab.length ? ab[Math.min(ab.length - 1, Math.floor(p * ab.length))] + " ms" : "—";
+  const tot = l.reduce((s, x) => s + (x.i.aberturas || 0), 0), qd = l.reduce((s, x) => s + (x.i.quedas || 0), 0), an = l.reduce((s, x) => s + (x.i.anrs || 0), 0);
+  const full = c => c.api >= 26 && c.abis.includes("arm64-v8a");
+  return `<table><tr><th>Medida</th><th>Base instalada (${l.length} aparelho(s) com dados)</th></tr>
+    <tr><td>Nível que receberiam</td><td>${conta(c => full(c) ? "full (Android 8+ e 64 bits)" : "lite")}</td></tr>
+    <tr><td>Android (API)</td><td>${conta(c => "API " + c.api)}</td></tr>
+    <tr><td>Arquitetura</td><td>${conta(c => c.abis.includes("arm64-v8a") ? "64 bits (arm64)" : (c.abis[0] || "?") + " (só 32 bits)")}</td></tr>
+    <tr><td>Memória</td><td>${conta(c => c.ram < 1536 ? "até 1,5 GB" : c.ram < 3072 ? "1,5 a 3 GB" : "3 GB ou mais")}</td></tr>
+    <tr><td>WebView</td><td>${conta(c => !c.webview ? "desconhecido" : c.webview < 80 ? "abaixo de 80 (sem embed)" : "80 ou mais")}</td></tr>
+    <tr><td>Picture-in-Picture</td><td>${conta(c => c.pip ? "tem" : "não tem")}</td></tr>
+    <tr><td>Abertura a frio</td><td>mediana <b>${q(.5)}</b> · 90% em até <b>${q(.9)}</b> (meta: lite < 1500 ms, full < 1200 ms)</td></tr>
+    <tr><td>Sem fechar sozinho</td><td><b>${pct(tot - qd, tot)}</b> das ${tot} aberturas (meta ≥ 99,5%)</td></tr>
+    <tr><td>Travamentos (ANR)</td><td><b>${pct(an, tot)}</b> (meta < 0,3%; só Android 11+ informa)</td></tr></table>`;
+}
+
 async function versao(db, d, ip, env, req) {
   const ap = String(d.aparelho || "").toLowerCase(), chave = String(d.chave || "");
   if (!/^[0-9a-f]{16,64}$/.test(ap) || chave.length < 32) return json(400, { ok: false, erro: "Aparelho sem identificação." });
@@ -479,11 +515,13 @@ async function versao(db, d, ip, env, req) {
     r = await um(db, "select * from instalacao where aparelho=?", ap);
   } else if (!igual(r.chave || "", h)) {
     // código conhecido com chave diferente: guarda o pedido e espera o administrador aceitar
+    await guardarCap(db, r.id, d.cap);
     if (!igual(r.chave_nova || "", h)) { await roda(db, "update instalacao set chave_nova=?, visto=? where id=?", h, agora(), r.id); await registrar(db, "Aparelho com chave nova (aguardando aceitar)", conta ? conta.u : "", `${nome} · versão ${sua}`); }
     return json(200, { ok: true, versao: await config(db, "app_versao", ""), nova: false, liberado: false, aviso: "Aparelho aguardando liberação no painel." });
   } else {
     await roda(db, "update instalacao set nome=?, versao=?, visto=?, ip=?, conta=coalesce(?,conta) where id=?", nome || r.nome, sua, agora(), ip, conta ? conta.u : null, r.id);
   }
+  await guardarCap(db, r.id, d.cap);
   const v = await config(db, "app_versao", ""), para = await config(db, "app_para", "todos");
   const nova = !!v && maisNova(v, sua);
   const liberado = r.liberado === 2 || (r.liberado === 1 && para === "todos");
