@@ -175,7 +175,7 @@ fun StreamingEscolha(st: AppState, a: TvApp) {
     LaunchedEffect(Unit) { delay(60); try { primeiro.requestFocus() } catch (e: Exception) {} }
     Box(Modifier.fillMaxSize().background(Color(0xBF02040C)), contentAlignment = Alignment.Center) {
         Column(
-            Modifier.width(480.dp).clip(RoundedCornerShape(20.dp)).background(C.panel).border(1.dp, C.line, RoundedCornerShape(20.dp)).padding(26.dp).focusGroup(),
+            Modifier.width(480.dp).clip(RoundedCornerShape(20.dp)).vidro(RoundedCornerShape(20.dp), borda = C.line).padding(26.dp).focusGroup(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             T("STREAMING", 11, C.a1, FontWeight.Bold)
@@ -283,7 +283,7 @@ private fun SeletorCatalogo(atual: String, pres: List<Pair<String, Int>>, locked
                 val primeiro = remember { FocusRequester() }
                 LaunchedEffect(Unit) { delay(60); try { primeiro.requestFocus() } catch (e: Exception) {} }
                 Column(
-                    Modifier.width(280.dp).heightIn(max = 340.dp).clip(RoundedCornerShape(14.dp)).background(C.panel)
+                    Modifier.width(280.dp).heightIn(max = 340.dp).clip(RoundedCornerShape(14.dp)).vidro(RoundedCornerShape(14.dp), borda = Color.Transparent)
                         .border(1.dp, C.line, RoundedCornerShape(14.dp)).padding(8.dp)
                         .verticalScroll(androidx.compose.foundation.rememberScrollState()).focusGroup(),
                     verticalArrangement = Arrangement.spacedBy(4.dp)

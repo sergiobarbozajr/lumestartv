@@ -463,7 +463,7 @@ fun LoginDialog(st: AppState) {
                     }
                 }
                 else -> Column(
-                    Modifier.width(560.dp).clip(RoundedCornerShape(20.dp)).background(C.panel).border(1.dp, Brush.linearGradient(listOf(C.a1, C.a2)), RoundedCornerShape(20.dp)).padding(24.dp),
+                    Modifier.width(560.dp).clip(RoundedCornerShape(20.dp)).vidro(RoundedCornerShape(20.dp), borda = Brush.linearGradient(listOf(C.a1, C.a2))).padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     when (r.etapa) {
@@ -549,7 +549,7 @@ fun MinhaConta(st: AppState, locked: Boolean) {
         return
     }
     Column(
-        Modifier.fillMaxWidth().widthIn(max = 620.dp).clip(RoundedCornerShape(16.dp)).background(C.panel).border(1.dp, Brush.linearGradient(listOf(C.a1, C.a2)), RoundedCornerShape(16.dp)).padding(18.dp),
+        Modifier.fillMaxWidth().widthIn(max = 620.dp).clip(RoundedCornerShape(16.dp)).vidro(RoundedCornerShape(16.dp), borda = Brush.linearGradient(listOf(C.a1, C.a2))).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         T("MINHA CONTA" + if (Conta.nome.isNotBlank()) " · ${Conta.nome}" else "", 11, C.a1, FontWeight.Bold)
