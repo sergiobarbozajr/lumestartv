@@ -28,7 +28,8 @@ class Pal(val name: String, val bg: Color, val panel: Color, val panel2: Color, 
           /** personagem recortado em camada própria (fica à direita, com profundidade) */ val figura: Int = 0,
           /** cena pronta (personagem já no cenário, à direita): ANIM_DERIVA = cenário se move; ANIM_PARADO = tudo parado;
            *  ANIM_FUMACA, ANIM_DNA e ANIM_CHAMA = tudo parado, só o efeito vivo do tema se mexe (TemaVivo.kt) */
-          val anim: Int = ANIM_DERIVA, val fumaca: Pair<Float, Float>? = null)
+          val anim: Int = ANIM_DERIVA, val fumaca: Pair<Float, Float>? = null,
+          /** painéis em vidro fosco (Vidro.kt) e títulos na fonte do Stream (Neon) */ val vidro: Boolean = false, val neon: Boolean = false)
 
 const val ANIM_DERIVA = 0
 const val ANIM_PARADO = 1
@@ -38,6 +39,9 @@ const val ANIM_CHAMA = 4
 
 val THEMES = linkedMapOf(
     "cosmos" to Pal("Cosmos", Color(0xFF050816), Color(0xFF0E1538), Color(0xFF151E4E), Color(0xFF243069), Color(0xFF9AA6D6), Color(0xFF5F6AA0), Color(0xFF5AA8FF), Color(0xFFB48CFF), Color(0x8C6E96FF)),
+    // Neon: o estilo do LumeStar Stream (vidro fosco, ciano e vermelho neon) aplicado no app todo
+    "neon" to Pal("Neon", Color(0xFF060A12), Color(0x75121C2E), Color(0x991A2740), Color(0x33A0DCFF), Color(0xFFA9B7CC), Color(0xFF7A8AA6),
+        Color(0xFF34E2D6), Color(0xFFFF3B5C), Color(0x8C34E2D6), R.drawable.tema_neon, anim = ANIM_PARADO, vidro = true, neon = true),
     // temas de personagem: cenário + personagem (recortado quando o desenho veio com fundo liso)
     // cenas prontas (personagem no cenário, à direita; a esquerda fica escura atrás do menu)
     "samurai" to space("Samurai na Casa de Chá", R.drawable.tema_samurai, 0xFFFFB067, 0xFF2A1E16, 0xFF38281D, 0xFF231912, 0xFFFBEBDD, 0xFFE4CDB5,
@@ -97,6 +101,10 @@ object F {
         Font(R.font.inter_extrabold, FontWeight.ExtraBold),
     )
     val logo = FontFamily(Font(R.font.nanum_brush, FontWeight.Normal))
+    /** títulos do tema Neon (Rajdhani, só os caracteres latinos) */
+    val titulo = FontFamily(Font(R.font.rajdhani_semibold, FontWeight.SemiBold), Font(R.font.rajdhani_bold, FontWeight.Bold))
+    /** fonte dos títulos no tema atual */
+    val destaque get() = if (C.pal.neon) titulo else body
 }
 
 /**
@@ -161,6 +169,8 @@ fun ThemeBackdrop() {
     val img = C.pal.img
     CustomTheme.rev.let { }
     val cb = if (C.pal.custom) CustomTheme.bmp else null
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(C.pal) { Vidro.preparar(ctx) }
     if (img == 0 && cb == null) return
     val cenaPronta = C.pal.anim != ANIM_DERIVA
     val mexe = !Perf.lite && !cenaPronta
