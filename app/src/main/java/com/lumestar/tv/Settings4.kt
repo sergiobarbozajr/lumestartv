@@ -186,7 +186,7 @@ fun ThemePanel(st: AppState, locked: Boolean) {
     T("TEMA ANIME (SUA IMAGEM)", 10, C.muted, FontWeight.Bold)
     T(if (CustomTheme.has) "Sua imagem está salva só neste aparelho. Para trocar, mande outra pelo celular." else "Mande uma imagem do celular (anime, filme, paisagem…) e ela vira o fundo do app. As cores do tema saem da própria imagem. Ela fica só neste aparelho.", 12, C.muted, lineHeight = 17)
     PhoneBox(st)
-    if (CustomTheme.has) Btn("Remover minha imagem", locked = locked) { CustomTheme.remove(); if (C.pal.custom) { C.pal = THEMES.getValue("cosmos"); st.prefs.theme = "cosmos" }; st.say("Imagem removida") }
+    if (CustomTheme.has) Btn("Remover minha imagem", locked = locked) { CustomTheme.remove(); if (C.pal.custom) { C.pal = THEMES.getValue(TEMA_PADRAO); st.prefs.theme = TEMA_PADRAO }; st.say("Imagem removida") }
 }
 
 // ---------------- Clima ----------------
