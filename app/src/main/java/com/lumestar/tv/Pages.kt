@@ -412,7 +412,7 @@ fun DetailDialog(st: AppState, it: Item) {
                         T(badge, 11, Color(0xFFD7C6FF), FontWeight.SemiBold, maxLines = 1)
                     }
                 }
-                if (it.kind == SERIES) Column(Modifier.width(330.dp).fillMaxHeight().clip(RoundedCornerShape(14.dp)).background(C.panel.copy(alpha = .82f)).border(1.dp, C.line, RoundedCornerShape(14.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (it.kind == SERIES) Column(Modifier.width(330.dp).fillMaxHeight().clip(RoundedCornerShape(14.dp)).vidro(RoundedCornerShape(14.dp), tom = C.panel.copy(alpha = .82f), borda = C.line).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     T("EPISÓDIOS", 10, C.a1, FontWeight.Bold)
                     val l = eps
                     when {
@@ -458,7 +458,7 @@ fun NewsDialog(st: AppState, n: News) {
     LaunchedEffect(n) { delay(60); try { btn.requestFocus() } catch (e: Exception) {} }
     BackHandler { st.newsOpen = null; st.refocus++ }
     Box(Modifier.fillMaxSize().background(Color(0xD902040C)), contentAlignment = Alignment.Center) {
-        Column(Modifier.width(560.dp).clip(RoundedCornerShape(20.dp)).background(C.panel).border(1.dp, C.line, RoundedCornerShape(20.dp)).padding(24.dp).focusGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.width(560.dp).clip(RoundedCornerShape(20.dp)).vidro(RoundedCornerShape(20.dp), borda = C.line).padding(24.dp).focusGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             T("NOTÍCIAS · ${n.cat.uppercase()} · LEITURA RESUMIDA", 10, C.a1, FontWeight.Bold)
             Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(12.dp)).background(coverBrush(n.title))) { Img(n.img, 1040, 300, Modifier.fillMaxSize()) }
             T(n.title, 20, C.fg, FontWeight.ExtraBold, lineHeight = 25)

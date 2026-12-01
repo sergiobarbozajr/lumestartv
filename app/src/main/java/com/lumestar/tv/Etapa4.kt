@@ -379,7 +379,7 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
 
     val chat: @Composable (Modifier) -> Unit = { mod ->
         LazyColumn(
-            mod.clip(RoundedCornerShape(16.dp)).background(C.panel.copy(alpha = .84f)).border(1.dp, C.a1.copy(alpha = .5f), RoundedCornerShape(16.dp)),
+            mod.clip(RoundedCornerShape(16.dp)).vidro(RoundedCornerShape(16.dp), tom = C.panel.copy(alpha = .84f), borda = C.a1.copy(alpha = .5f)),
             state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(msgs) { m ->
@@ -416,7 +416,7 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
         }
         // caixa da conversa com a assistente dentro, à esquerda, sobre uma luz de chão
         Row(
-            Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(16.dp)).background(C.panel.copy(alpha = .84f)).border(1.dp, C.a1.copy(alpha = .5f), RoundedCornerShape(16.dp))
+            Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(16.dp)).vidro(RoundedCornerShape(16.dp), tom = C.panel.copy(alpha = .84f), borda = C.a1.copy(alpha = .5f))
         ) {
             Box(Modifier.width(170.dp).fillMaxHeight().padding(bottom = 12.dp), contentAlignment = Alignment.BottomCenter) {
                 Box(Modifier.width(150.dp).height(22.dp).clip(androidx.compose.foundation.shape.CircleShape)
