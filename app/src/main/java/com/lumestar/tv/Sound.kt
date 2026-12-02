@@ -321,27 +321,127 @@ object Synth {
         }
     }
 
+    // ---------------- abertura nova (0.16.3): vídeo de fragmentos violeta → LumeStarTV, som calculado e sombrio ----------------
+    private fun nz(r: Random) = r.nextDouble() * 2 - 1
+
+    /** Tempestade cósmica no buraco negro: ronco grave que vai e vem, vento escuro e trovões rolando ao longe. */
+    private fun tempestade(b: Buf, t0: Double, len: Double, r: Random) {
+        val s = (t0 * SR).toInt(); val ronco = Bq().lp(110.0, 0.8); val vento = Bq(); val trov = Bq()
+        var marrom = 0.0; var ph = 0.0
+        val rolos = listOf(Triple(0.35, 1.0, 0.9), Triple(1.15, 0.95, 1.0), Triple(1.7, 0.5, 0.6))
+        for (i in 0 until (len * SR).toInt()) {
+            val t = i.toDouble() / SR; val env = ramp(t, 0.0, 0.5, 0.0, 1.0) * ramp(t, len - 0.35, len, 1.0, 0.0)
+            marrom = (marrom + 0.02 * nz(r)) / 1.02
+            if (i % 32 == 0) { vento.bp(420 + 260 * sin(2 * PI * 0.6 * t) + 140 * sin(2 * PI * 1.7 * t + 1), 1.4); trov.lp(260 + 180 * sin(2 * PI * 2.3 * t), 0.9) }
+            val onda = 0.65 + 0.35 * sin(2 * PI * 0.9 * t) * sin(2 * PI * 0.37 * t + 0.7)
+            var v = ronco.run(marrom * 14) * 0.9 * onda + vento.run(nz(r)) * 0.22 * (0.6 + 0.4 * sin(2 * PI * 0.45 * t))
+            ph += (38 + 3 * sin(2 * PI * 0.2 * t)) / SR; v += sin(2 * PI * ph) * 0.28
+            for ((a, d, g) in rolos) if (t >= a && t < a + d) {
+                val u = t - a; val rolar = (0.55 + 0.45 * sin(2 * PI * (7 + 5 * u) * u)) * (if (u < 0.04) u / 0.04 else expDecay(u - 0.04, d))
+                v += trov.run(nz(r)) * g * rolar * 1.3
+            }
+            b.add(s + i, v * env)
+        }
+    }
+
+    /** Clarão sem explosão: um fole grave que cresce devagar e se apaga, sem ataque seco. */
+    private fun fole(b: Buf, t0: Double, r: Random) {
+        val s = (t0 * SR).toInt(); val lp = Bq(); var ph = 0.0
+        for (i in 0 until (3.2 * SR).toInt()) {
+            val t = i.toDouble() / SR; val sobe = if (t < 0.35) (t / 0.35).pow(2) else expDecay(t - 0.35, 2.8)
+            ph += expSweep(t, 2.2, 68.0, 34.0) / SR
+            if (i % 32 == 0) lp.lp(if (t < 0.35) 300 + 900 * t / 0.35 else expSweep(t - 0.35, 2.4, 1200.0, 110.0), 0.7)
+            b.add(s + i, sin(2 * PI * ph) * 0.55 * sobe + lp.run(nz(r)) * 0.5 * sobe)
+        }
+    }
+
+    /** Manto sombrio: acorde de ré menor bem grave, filtro fechado que respira. */
+    private fun manto(b: Buf, t0: Double, len: Double) {
+        val s = (t0 * SR).toInt(); val fr = doubleArrayOf(36.71, 73.42, 87.31, 110.0, 130.81); val ph = DoubleArray(10); val lp = Bq()
+        for (i in 0 until (len * SR).toInt()) {
+            val t = i.toDouble() / SR
+            if (i % 32 == 0) lp.lp(170 + 120 * sin(2 * PI * 0.13 * t) + 260 * ramp(t, len - 3.2, len - 1.2, 0.0, 1.0), 1.1)
+            var v = 0.0
+            for (k in 0 until 10) { ph[k] += fr[k shr 1] * 2.0.pow((if (k % 2 == 1) 6.0 else -6.0) / 1200) / SR; v += saw(ph[k]) }
+            b.add(s + i, lp.run(v / 10) * 1.5 * ramp(t, 0.0, 1.6, 0.0, 1.0) * ramp(t, len - 0.9, len, 1.0, 0.0))
+        }
+    }
+
+    /** Fragmentos líquidos: gotas de vidro graves e lentas, cada vez mais juntas conforme se atraem. */
+    private fun gotas(b: Buf, t0: Double, len: Double, r: Random) {
+        val bus = DoubleArray(((len + 1) * SR).toInt()); val lp = Bq().lp(1500.0); var t = 0.0
+        while (t < len) {
+            val u = t / len; val f0 = 170 + r.nextDouble() * 260 + u * 140; val d = 0.07 + r.nextDouble() * 0.07
+            val a = 0.1 * (0.5 + u * 0.7) * (0.6 + r.nextDouble() * 0.4); val si = (t * SR).toInt(); var p = 0.0
+            for (i in 0 until (d * 2.2 * SR).toInt()) {
+                val tt = i.toDouble() / SR; p += f0 * (1 + 0.7 * min(1.0, tt / d)) / SR
+                if (si + i < bus.size) bus[si + i] += sin(2 * PI * p) * a * (if (tt < 0.01) tt / 0.01 else expDecay(tt - 0.01, d * 2))
+            }
+            t += 0.22 - u * 0.14 + r.nextDouble() * 0.12
+        }
+        val wet = reverb(bus); val s = (t0 * SR).toInt()
+        for (i in bus.indices) b.add(s + i, lp.run(bus[i] * 0.6 + wet[i] * 0.8))
+    }
+
+    /** Atração: sopro escuro que sobe devagar até as letras se formarem. */
+    private fun atracao(b: Buf, t0: Double, len: Double, r: Random) {
+        val s = (t0 * SR).toInt(); val bp = Bq(); val lp = Bq().lp(1800.0)
+        for (i in 0 until (len * SR).toInt()) {
+            val t = i.toDouble() / SR; if (i % 32 == 0) bp.bp(expSweep(t, len, 150.0, 1100.0), 1.6)
+            b.add(s + i, lp.run(bp.run(nz(r))) * 0.55 * (t / len).pow(1.6))
+        }
+    }
+
+    /** Feixe de luz atravessando o nome: sopro que sobe de tom e termina num brilho curto e limpo. */
+    private fun feixe(b: Buf, t0: Double, len: Double, r: Random) {
+        val s = (t0 * SR).toInt(); val bp = Bq(); var p = 0.0; var q = 0.0
+        for (i in 0 until ((len + 1.2) * SR).toInt()) {
+            val t = i.toDouble() / SR; var v = 0.0
+            if (t < len) {
+                if (i % 32 == 0) bp.bp(expSweep(t, len, 420.0, 3200.0), 2.2)
+                val g = sin(PI * min(1.0, t / len)) * 0.32
+                v += bp.run(nz(r)) * g * 2.4; p += expSweep(t, len, 110.0, 440.0) / SR; v += tri(p) * g * 0.25
+            }
+            if (t >= len - 0.05) { val tt = t - (len - 0.05); q += 1318.5 / SR; v += sin(2 * PI * q) * 0.09 * (if (tt < 0.02) tt / 0.02 else expDecay(tt - 0.02, 1.1)) }
+            b.add(s + i, v)
+        }
+    }
+
+    /** Estrondo sombrio no fim (impacto de cinema): pancada grave, corpo que desce e cauda escura longa. Som próprio, não é o da Netflix. */
+    private fun estrondo(b: Buf, t0: Double, r: Random) {
+        val bus = DoubleArray((2.4 * SR).toInt()); val lp = Bq(); val corpo = Bq(); var ph = 0.0; var p2 = 0.0; var p3 = 0.0
+        for (i in bus.indices) {
+            val t = i.toDouble() / SR
+            ph += expSweep(t, 0.9, 58.0, 27.0) / SR; p2 += 36.71 / SR; p3 += 73.42 * 2.0.pow(4.0 / 1200) / SR
+            if (i % 32 == 0) { lp.lp(expSweep(t, 0.7, 2400.0, 120.0), 0.8); corpo.lp(expSweep(t, 1.4, 700.0, 90.0), 1.2) }
+            val at = if (t < 0.012) t / 0.012 else 1.0
+            bus[i] = sin(2 * PI * ph) * at * expDecay(t, 2.6) + lp.run(nz(r)) * 1.1 * at * expDecay(t, 0.75) +
+                corpo.run(saw(p2) * 0.6 + saw(p3) * 0.4) * 0.7 * ramp(t, 0.0, 0.05, 0.0, 1.0) * expDecay(t, 2.3)
+        }
+        val wet = reverb(bus); val dark = Bq().lp(500.0); val s = (t0 * SR).toInt()
+        for (i in bus.indices) b.add(s + i, bus[i] + dark.run(wet[i]) * 0.9)
+    }
+
     /**
-     * Trilha da abertura em vídeo (0.16): o mesmo som de antes (buraco abafado, subida, big bang,
-     * acorde do nome, eletricidade surda, apagão), agora nos tempos do que aparece hoje na tela.
-     * A abertura termina no apagão (13,45 s). Tempos em Abertura3D.
+     * Trilha da abertura (0.16.3), calculada no aparelho, sombria e sem estrondo até o fim:
+     * tempestade cósmica no buraco negro → fole grave no clarão → manto em ré menor → gotas líquidas e sopro de atração
+     * → acorde quando as letras se formam → descarga elétrica → feixe → estrondo final com o logotipo. Tempos em Abertura3D.
      */
     fun introTrack3D(): ShortArray {
-        val A = Abertura3D; val rnd = Random(17)
-        val b = Buf(A.END + 0.4)
-        val e = Buf(A.END + 0.4)
-        hole(b, 0.0, A.BANG + 0.1, rnd)
-        riser(b, A.BANG - 1.15, 1.15, rnd)
-        boom(b, A.BANG, rnd)
-        zap(e, A.BANG + 0.14, rnd); zap(e, A.BANG + 0.32, rnd)
-        reveal(b, A.NOME - 0.1, 10, rnd)
-        faisca(b, A.NOME + 0.15, A.LUZ_FIM - A.NOME - 0.15, rnd)
-        for (i in 0 until 9) zap(e, A.INTERF + i * 0.11, rnd, 0.7)
-        buzz(e, A.INTERF, A.APAGA - A.INTERF)
+        val A = Abertura3D; val r = Random(23)
+        val b = Buf(A.END + 0.4); val e = Buf(A.END + 0.4)
+        tempestade(b, 0.0, A.FLASH + 0.25, r)
+        fole(b, A.FLASH - 0.3, r)
+        manto(b, A.ESTRELA, A.ESTRONDO - A.ESTRELA + 0.2)
+        gotas(b, A.FRAG, A.FORMA - A.FRAG, r)
+        atracao(b, A.ATRAI, A.FORMA - A.ATRAI, r)
+        reveal(b, A.FORMA - 0.45, 6, r)
+        faisca(b, A.DESCARGA, A.FEIXE - A.DESCARGA, r)
+        for (i in 0 until 4) zap(e, A.DESCARGA + 0.25 + i * 0.32, r, 0.35)
         muffle(e, b)
-        powerDown(b, A.APAGA, rnd)
-        // a abertura termina no apagão depois da interferência: o som some junto
-        val f0 = (A.END * SR).toInt(); val f1 = b.d.size
+        feixe(b, A.FEIXE - 0.1, 0.38, r)
+        estrondo(b, A.ESTRONDO, r)
+        val f0 = ((A.END - 0.35) * SR).toInt(); val f1 = b.d.size
         for (i in f0 until f1) b.d[i] *= max(0.0, 1.0 - (i - f0).toDouble() / (f1 - f0)).toFloat()
         return toPcm(b.d)
     }
@@ -467,14 +567,17 @@ object Sfx {
  * Trilhas da abertura prontas antes de precisar delas. Na primeira vez são geradas
  * em segundo plano e guardadas no aparelho; nas próximas aberturas só são lidas do arquivo.
  */
-/** Tempos (em segundos) do que aparece no vídeo da abertura, para o som cair junto com a imagem. */
+/** Tempos (em segundos) do que aparece no vídeo da abertura (0.16.3), para o som cair junto com a imagem. */
 object Abertura3D {
-    const val BANG = 5.2        // flash do big bang
-    const val NOME = 6.9        // gotas começam a formar o nome
-    const val LUZ_FIM = 11.75   // luz que sai do L chega ao fim do nome
-    const val INTERF = 12.2     // interferência no nome
-    const val APAGA = 13.2      // tela totalmente preta
-    const val END = 13.45       // fim da abertura, já no escuro
+    const val FLASH = 1.95      // clarão (amaciado no vídeo)
+    const val ESTRELA = 2.7     // estrela de luz
+    const val FRAG = 3.0        // fragmentos líquidos flutuando
+    const val ATRAI = 5.0       // fragmentos sendo atraídos
+    const val FORMA = 8.1       // letras formadas
+    const val DESCARGA = 8.3    // descarga elétrica nas letras
+    const val FEIXE = 9.85      // feixe de luz revela o logotipo
+    const val ESTRONDO = 10.25  // estrondo final
+    const val END = 12.4        // fim: logotipo some no escuro com o eco
 }
 
 object Tracks {
@@ -492,7 +595,7 @@ object Tracks {
         pasta = dir; versao = ver
         kotlin.concurrent.thread(name = "sons-abertura", priority = if (comAbertura) Thread.MAX_PRIORITY else Thread.MIN_PRIORITY) {
             // só a trilha da abertura em vídeo, que é a que toca hoje (a antiga, em código, é gerada só se precisar)
-            if (comAbertura) intro3d = load(dir, "abertura3d-$ver") ?: try { Synth.introTrack3D().also { save(dir, "abertura3d-$ver", it) } } catch (e: Throwable) { null }
+            if (comAbertura) intro3d = load(dir, "abertura4-$ver") ?: try { Synth.introTrack3D().also { save(dir, "abertura4-$ver", it) } } catch (e: Throwable) { null }
             opening = load(dir, "buraco-$ver") ?: try { Synth.openingTrack().also { save(dir, "buraco-$ver", it) } } catch (e: Throwable) { null }
             dir.listFiles()?.forEach { if (!it.name.endsWith("-$ver.pcm")) it.delete() }
         }
