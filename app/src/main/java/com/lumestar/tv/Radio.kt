@@ -412,8 +412,9 @@ private val VIDRO_BORDA = Color(0x40FFFFFF)
 private val VIDRO_ESCURO = Color(0x99101420)
 // véus mais transparentes (pedido no simulador: "opacidade mais transparente, mas as fontes vivas e nítidas"):
 // só o fundo do vidro fica mais claro; o texto continua branco cheio
-private val VEU_MEDIO = Color(0x80101420)
-private val VEU_LEVE = Color(0x55101420)
+// blocos em vidro bem transparente (nota de 27/11): o cenário aparece por trás, as letras continuam nítidas
+private val VEU_MEDIO = Color(0x4D101420)
+private val VEU_LEVE = Color(0x30101420)
 
 /** Painel de vidro (glassmorphism): fundo claro translúcido sobre um véu escuro, borda fina e cantos redondos. */
 private fun Modifier.vidro(r: androidx.compose.ui.unit.Dp = 18.dp, veu: Color = VIDRO_ESCURO) = this.clip(RoundedCornerShape(r)).background(veu).background(VIDRO).border(1.dp, VIDRO_BORDA, RoundedCornerShape(r))
@@ -508,11 +509,12 @@ private fun OndasOceano(tocando: Boolean, modifier: Modifier) {
     }
     androidx.compose.foundation.Canvas(modifier) {
         val n = nivel.floatValue; val f = fase.floatValue; val p = pulso.floatValue
-        val cores = arrayOf(Color(0xFF3D8BFF), Color(0xFF5AA8FF), Color(0xFFB48CFF))
-        for (camada in 0 until 3) {
-            val amp = size.height * (.05f + camada * .025f) * (1f + n * 2.4f)
-            val base = size.height * (.62f + camada * .12f)
-            val comp = size.width / (1.2f + camada * .45f)
+        val cores = arrayOf(Color(0xFF3D8BFF), Color(0xFF5AA8FF), Color(0xFFB48CFF), Color(0xFF7FE3FF))
+        for (camada in 0 until 4) {
+            // o grave levanta as ondas: a da frente responde mais forte e volta macio
+            val amp = size.height * (.05f + camada * .022f) * (1f + n * (3.2f - camada * .4f))
+            val base = size.height * (.6f + camada * .1f)
+            val comp = size.width / (1.1f + camada * .4f)
             val path = androidx.compose.ui.graphics.Path().apply {
                 moveTo(0f, size.height)
                 var x = 0f
@@ -522,7 +524,7 @@ private fun OndasOceano(tocando: Boolean, modifier: Modifier) {
                 }
                 lineTo(size.width, size.height); close()
             }
-            drawPath(path, cores[camada].copy(alpha = (.16f + camada * .05f) * (if (tocando) 1f + p * .9f else .6f)))
+            drawPath(path, cores[camada].copy(alpha = ((.14f + camada * .045f) * (if (tocando) 1f + p * 1.2f else .6f)).coerceAtMost(1f)))
         }
         if (p > .05f) drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0xFFB48CFF).copy(alpha = .18f * p)))
     }
@@ -569,6 +571,8 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, aoVoltar: () -> Uni
     var mundoMsg by remember { mutableStateOf("") }
     var soFavoritas by remember { mutableStateOf(false) }
     var filtroAberto by remember { mutableStateOf(false) }
+    // nota do simulador (27/11): botão para ocultar a lista de Estações; um botão pequeno "Estações" traz de volta
+    var estOculta by remember { mutableStateOf(false) }
     var regiaoTitulo by remember { mutableStateOf("") }
     var avisos by remember { mutableStateOf(try { PP.sp.getBoolean("radioAvisos", true) } catch (e: Throwable) { true }) }
     LaunchedEffect(cena, pais) {
@@ -649,7 +653,10 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, aoVoltar: () -> Uni
         // ---- Estações (só a lista: a busca foi para a barra de baixo) ----
         val painel: @Composable (Modifier) -> Unit = { m -> Column(m.vidro(if (estreito) 18.dp else 4.dp, veu = if (estreito) VEU_LEVE else VEU_MEDIO).padding(if (estreito) 10.dp else 14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            T(if (soFavoritas) "Favoritas" else if (regiaoTitulo.isNotBlank() && achadas != null) "Estações · $regiaoTitulo" else "Estações", 20, Color.White, FontWeight.Bold, maxLines = 1)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                T(if (soFavoritas) "Favoritas" else if (regiaoTitulo.isNotBlank() && achadas != null) "Estações · $regiaoTitulo" else "Estações", 20, Color.White, FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+                BotaoBarra("olho_off", "Ocultar", locked = locked) { estOculta = true }
+            }
             if (buscaMsg.isNotBlank() && achadas == null) T(buscaMsg, 11, Color(0xD9FFFFFF))
             if (opcoes.isNotEmpty()) Column(Modifier.focusGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 opcoes.take(4).forEach { p -> Btn(p.label, locked = locked) { PP.radioCidade = p.name + ", " + p.region; PP.radioEstado = p.region; PP.radioPos = "${p.lat},${p.lon}"; opcoes = emptyList(); busca = ""; st.say("Rádios de ${p.name}") } }
@@ -673,6 +680,9 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, aoVoltar: () -> Uni
             }
         } }
 
+        val mostrar: @Composable (Modifier) -> Unit = { m -> Row(m.vidro(16.dp, veu = VEU_LEVE).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            BotaoBarra("lista", "Estações", locked = locked) { estOculta = false }
+        } }
         // ---- o que está no ar (selo, local, rádio e o coração para favoritar) ----
         val noAr: @Composable (Modifier) -> Unit = { m -> Column(m, verticalArrangement = Arrangement.spacedBy(if (estreito) 5.dp else 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -736,18 +746,22 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, aoVoltar: () -> Uni
         if (estreito) Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.align(Alignment.End).vidro(14.dp)) { atalhos() }
             noAr(Modifier.fillMaxWidth().vidro(veu = VEU_LEVE).padding(horizontal = 14.dp, vertical = 8.dp))
-            painel(Modifier.fillMaxWidth().weight(1f))
+            if (estOculta) { mostrar(Modifier); Spacer(Modifier.weight(1f)) } else painel(Modifier.fillMaxWidth().weight(1f))
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
                 menuFiltro()
+                Box(Modifier.fillMaxWidth()) {
+                OndasOceano(tocandoAgora, Modifier.matchParentSize().clip(RoundedCornerShape(20.dp)))
                 Column(Modifier.fillMaxWidth().vidro(20.dp, veu = VEU_LEVE).padding(8.dp).focusGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { campoBusca(Modifier.weight(1f)); botaoFiltro() }
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { controles() }
+                }
                 }
             }
         } else {
             // TV e tablet deitado (layout do simulador, 22/11): Estações à esquerda, mais estreita e acima da barra;
             // barra de vidro bem transparente na largura toda: no ar | controles entre as ondas | busca e Filtro
-            painel(Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 22.dp, bottom = 142.dp).width(285.dp).fillMaxHeight())
+            if (estOculta) mostrar(Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 22.dp))
+            else painel(Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 22.dp, bottom = 142.dp).width(285.dp).fillMaxHeight())
             Column(Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 24.dp, bottom = 18.dp).fillMaxWidth(), horizontalAlignment = Alignment.End) {
                 menuFiltro()
                 Box(Modifier.fillMaxWidth().height(112.dp)) {
