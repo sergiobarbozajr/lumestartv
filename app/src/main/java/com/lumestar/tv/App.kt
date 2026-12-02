@@ -813,7 +813,34 @@ private fun UpdatePanel(st: AppState, locked: Boolean) {
             }
         }
     }
-    if (status.isNotEmpty()) T(status, 13, if (status.startsWith("Nova") || status.startsWith("Download")) C.ok else C.muted, FontWeight.SemiBold)
+    if (status.isNotEmpty()) T(status, 13, if (status.startsWith("Nova") || status.startsWith("Troca") || status.startsWith("Download")) C.ok else C.muted, FontWeight.SemiBold)
+    // Lite ou full: o usuário escolhe; o administrador pode fixar pelo painel para este aparelho (aí vale o do painel)
+    var pedido by remember { mutableStateOf(Updater.nivelPedido(ctx)) }
+    val travado = u?.origem?.startsWith("painel") == true
+    T("Versão do app: agora ${Updater.nivelAtual}", 14, C.fg, FontWeight.SemiBold)
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        listOf("" to "Automática", "lite" to "Lite (leve)", "full" to "Full (completa)").forEach { (v, nome) ->
+            val sem = v == "full" && !Updater.capazFull
+            Btn((if (pedido == v) "● " else "") + nome, locked = locked || travado || sem, primary = pedido == v) {
+                pedido = v; Updater.escolherNivel(ctx, v); status = "Procurando…"
+                Updater.check(ctx) { r ->
+                    st.update = r
+                    if (r.status == "new" && r.apkUrl != null && !BuildConfig.TESTE) st.updAsk = true
+                    status = when {
+                        r.status == "new" && r.troca -> "Troca para a versão ${r.nivel} pronta para instalar."
+                        r.status == "new" -> "Nova versão ${r.remote} (${r.nivel}) disponível."
+                        r.origem.startsWith("painel") && r.nivel != v && v.isNotEmpty() -> "O administrador definiu a versão ${r.nivel} para este aparelho."
+                        else -> "Escolha salva. Você já está na versão certa."
+                    }
+                }
+            }
+        }
+    }
+    T(when {
+        travado -> "Definida pelo administrador para este aparelho: ${u?.nivel}. Fale com ele para mudar."
+        !Updater.capazFull -> "Este aparelho recebe só a Lite (a Full precisa de Android 8 ou mais novo e processador de 64 bits)."
+        else -> "Lite: mais leve, para aparelhos simples. Full: com os recursos novos. Automática: o app escolhe pelo aparelho."
+    }, 12, if (travado) C.warn else C.muted, lineHeight = 17)
     if (!Updater.canInstall(ctx)) T("Na primeira atualização a TV pede para liberar \"instalar apps desconhecidos\" para o LumeStarTV. Libere e volte aqui.", 12, C.warn, lineHeight = 17)
 }
 
@@ -902,7 +929,7 @@ fun UpdateDialog(st: AppState) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             T("ATUALIZAÇÃO", 11, C.a1, FontWeight.Bold)
-            T("Nova versão ${u.remote} disponível", 22, C.fg, FontWeight.ExtraBold)
+            T(if (u.troca) "Troca para a versão ${u.nivel.replaceFirstChar { it.uppercase() }}" else "Nova versão ${u.remote} disponível", 22, C.fg, FontWeight.ExtraBold)
             T("Você está na ${Updater.currentVersion(ctx)}. Atualize para continuar usando o app e recebendo as correções. Suas listas e configurações continuam como estão.", 13, C.muted, lineHeight = 18)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.focusRequester(agora)) {

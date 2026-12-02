@@ -19,7 +19,18 @@ object Updater {
     private const val REPO = "sergiobarbozajr/lumestartv"
     private val main = Handler(Looper.getMainLooper())
 
-    class Check(val status: String, val remote: String, val apkUrl: String?)
+    /** nivel: lite/full que o painel definiu para este aparelho; origem: painel | usuario | auto (com "-incapaz" se pediu full sem poder). */
+    class Check(val status: String, val remote: String, val apkUrl: String?, val nivel: String = "", val origem: String = "", val troca: Boolean = false)
+
+    /** Nível instalado agora. */
+    val nivelAtual: String get() = if (BuildConfig.TIER_FULL) "full" else "lite"
+
+    /** Full precisa de Android 8+ e processador de 64 bits (ARM). */
+    val capazFull: Boolean get() = android.os.Build.VERSION.SDK_INT >= 26 && android.os.Build.SUPPORTED_64_BIT_ABIS.contains("arm64-v8a")
+
+    /** Escolha do usuário: "" automático, "lite" ou "full". O painel pode fixar outro nível para o aparelho. */
+    fun nivelPedido(c: Context): String = c.getSharedPreferences("lumestar", Context.MODE_PRIVATE).getString("nivel_pedido", "") ?: ""
+    fun escolherNivel(c: Context, v: String) { c.getSharedPreferences("lumestar", Context.MODE_PRIVATE).edit().putString("nivel_pedido", if (v == "lite" || v == "full") v else "").apply() }
 
     fun currentVersion(c: Context): String =
         try { c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: "0" } catch (e: Exception) { "0" }
@@ -45,6 +56,7 @@ object Updater {
         return try {
             val corpo = JSONObject().put("aparelho", Conta.aparelho()).put("chave", Conta.chaveAparelho()).put("versao", local)
                 .put("nome", Conta.nomeAparelho()).put("token", Conta.tokenSessao)
+                .put("nivel_atual", nivelAtual).put("nivel_pedido", nivelPedido(c)).put("capaz_full", capazFull)
             val cap = Capacidades.retrato(); if (cap != null) corpo.put("cap", cap) // Fase 0: linha de base no painel
             val conn = (URL("$base/api/versao").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"; doOutput = true; connectTimeout = 10000; readTimeout = 12000
@@ -57,11 +69,12 @@ object Updater {
             if (cap != null) Capacidades.enviado(cap)
             val remota = o.optString("versao").removePrefix("v")
             val link = o.optString("link")
+            val nv = o.optString("nivel"); val og = o.optString("origem"); val tr = o.optBoolean("troca")
             when {
-                remota.isBlank() -> Check("none", "", null)
-                o.optBoolean("nova") && o.optBoolean("liberado") && link.isNotBlank() -> Check("new", remota, base + link)
+                remota.isBlank() -> Check("none", "", null, nv, og)
+                o.optBoolean("nova") && o.optBoolean("liberado") && link.isNotBlank() -> Check("new", remota, base + link, nv, og, tr)
                 // versão nova existe mas este aparelho ainda não foi liberado (ou trocou de chave): não mostra o aviso
-                else -> Check("same", remota, null)
+                else -> Check("same", remota, null, nv, og)
             }
         } catch (e: Exception) { android.util.Log.w("LumeStar", "atualização pelo painel: ${e.javaClass.simpleName}"); null }
     }
