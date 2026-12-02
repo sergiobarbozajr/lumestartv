@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -27,10 +28,9 @@ import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 
 /**
- * Abertura 0.16.1: buraco negro em 3D com disco de gás com volume (a luz curvada pela gravidade) → big bang → tela escura →
- * gotas de vidro formando "LumeStarTV" com a luz saindo do L e interferência que termina num apagão (13,45 s).
- * O 3D é pesado demais para calcular ao vivo num aparelho de TV simples, por isso a cena foi gravada
- * uma vez em vídeo (res/raw/abertura.mp4, 1280×720, 30 quadros por segundo) e aqui só é tocada.
+ * Abertura 0.16.3: buraco negro → clarão (amaciado) → fragmentos líquidos violeta que se atraem → "LumeStarTV" se forma →
+ * descarga elétrica nas letras → feixe da esquerda para a direita → logotipo some no escuro com o estrondo final (12,4 s).
+ * Vídeo pronto (res/raw/abertura.mp4, 1920×1080, 30 quadros por segundo), aqui só é tocado.
  * Encaixe pela proporção da tela: em telas mais estreitas que 16:9 (celular em pé) aparece a largura inteira,
  * sem cortar o nome. Se o vídeo não tocar, cai na abertura antiga desenhada em código.
  * Som (0.16.1): o vídeo toca mudo e a trilha gerada em código (Synth.introTrack3D) toca junto, nos tempos de Abertura3D.
@@ -85,3 +85,42 @@ fun IntroScreen(soundOn: Boolean, onDone: () -> Unit) {
         )
     }
 }
+
+/**
+ * Cenário em vídeo (temas da Rádio, 0.16.3): vídeo curto, mudo e em loop, cobrindo a tela.
+ * Em aparelho fraco (Perf.lite) ou se o vídeo falhar, fica a imagem parada do mesmo cenário.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+fun VideoFundo(video: Int, poster: Int, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    var falhou by remember(video) { mutableStateOf(Perf.lite) }
+    var pronto by remember(video) { mutableStateOf(false) }
+    Box(modifier.background(Color.Black)) {
+        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(poster), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        if (!falhou) {
+            val player = remember(video) {
+                ExoPlayer.Builder(ctx).build().apply {
+                    setMediaItem(MediaItem.fromUri(RawResourceDataSource.buildRawResourceUri(video)))
+                    repeatMode = Player.REPEAT_MODE_ONE
+                    volume = 0f            // cenário sem som: o áudio é o da rádio
+                    playWhenReady = true
+                    prepare()
+                }
+            }
+            DisposableEffect(player) {
+                val l = object : Player.Listener {
+                    override fun onRenderedFirstFrame() { pronto = true }
+                    override fun onPlayerError(error: PlaybackException) { falhou = true }
+                }
+                player.addListener(l)
+                onDispose { player.removeListener(l); player.release() }
+            }
+            AndroidView(
+                factory = { c -> PlayerView(c).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM; setShutterBackgroundColor(android.graphics.Color.TRANSPARENT); this.player = player; isFocusable = false; isFocusableInTouchMode = false } },
+                modifier = Modifier.fillMaxSize().alpha(if (pronto) 1f else 0f)
+            )
+        }
+    }
+}
+

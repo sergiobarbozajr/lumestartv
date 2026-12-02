@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -242,6 +243,45 @@ fun ItemRow(st: AppState, title: String, items: List<Item>, locked: Boolean, cap
     }
 }
 
+// ---------------- borda em fumaça do destaque ----------------
+/**
+ * Máscara do destaque: miolo cheio e borda que se desfaz em fumaça (ruído suave), em vez de um corte reto.
+ * Calculada uma vez (320×180) e esticada; custo de desenho é só uma imagem por quadro.
+ */
+private val mascaraFumaca: androidx.compose.ui.graphics.ImageBitmap by lazy {
+    val w = 320; val h = 180
+    val rnd = java.util.Random(7)
+    val g = 9; val grade = Array(4) { o -> val n = g * (1 shl o) + 1; Array(n) { FloatArray(n) { rnd.nextFloat() } } }
+    fun ruido(u: Float, v: Float): Float {
+        var soma = 0f; var amp = .5f
+        for (o in 0 until 4) {
+            val n = g * (1 shl o); val x = u * n; val y = v * n; val x0 = x.toInt().coerceIn(0, n - 1); val y0 = y.toInt().coerceIn(0, n - 1)
+            val fx = x - x0; val fy = y - y0; val sx = fx * fx * (3 - 2 * fx); val sy = fy * fy * (3 - 2 * fy); val q = grade[o]
+            val a = q[y0][x0] + (q[y0][x0 + 1] - q[y0][x0]) * sx; val b = q[y0 + 1][x0] + (q[y0 + 1][x0 + 1] - q[y0 + 1][x0]) * sx
+            soma += (a + (b - a) * sy) * amp; amp *= .5f
+        }
+        return soma / .9375f
+    }
+    val px = IntArray(w * h)
+    for (j in 0 until h) for (i in 0 until w) {
+        val u = i / (w - 1f); val v = j / (h - 1f)
+        // distância elíptica a partir do miolo do texto (um pouco à esquerda e acima do centro)
+        val dx = (u - .28f) / 1.2f; val dy = (v - .38f) / 1.1f; val d = kotlin.math.sqrt(dx * dx + dy * dy)
+        val miolo = (1f - ((d - .46f) / .22f)).coerceIn(0f, 1f)
+        val queda = (1f - ((d - .55f) / .37f)).coerceIn(0f, 1f)
+        val fum = ((ruido(u, v) - .38f) / .34f).coerceIn(0f, 1f)
+        val a = maxOf(miolo, fum * queda)
+        px[j * w + i] = ((a * 255).toInt().coerceIn(0, 255) shl 24) or 0xFFFFFF
+    }
+    android.graphics.Bitmap.createBitmap(px, w, h, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+private fun Modifier.bordaFumaca() = this.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        drawImage(mascaraFumaca, srcOffset = androidx.compose.ui.unit.IntOffset.Zero, srcSize = androidx.compose.ui.unit.IntSize(320, 180),
+            dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+    }
+
 // ---------------- destaque que troca a cada 10 segundos ----------------
 class HeroEntry(val title: String, val eyebrow: String, val meta: String, val text: String, val img: String, val item: Item?, val news: News?)
 
@@ -267,6 +307,8 @@ fun Hero(st: AppState, list: List<HeroEntry>, locked: Boolean) {
     // os títulos do destaque entram na frente da fila do TMDB, para a capa aparecer logo
     LaunchedEffect(list) { list.forEach { x -> x.item?.let { Tmdb.meta(it) } } }
     Box(Modifier.fillMaxWidth().height(Medidas.destaque).padding(end = 0.dp)) {
+      // fundo do destaque com borda suave em fumaça (nota do simulador, 02/12), em todos os temas: o texto fica fora da máscara
+      Box(Modifier.matchParentSize().bordaFumaca()) {
         if (comTema) {
             // com tema de cenário: o destaque divide o topo com o tema. Fica só na metade esquerda e a borda
             // some como fumaça, no tom do tema, deixando a imagem do tema aparecer à direita.
@@ -300,6 +342,7 @@ fun Hero(st: AppState, list: List<HeroEntry>, locked: Boolean) {
             Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xF5050816), .5f to Color(0xB8050816), 1f to Color(0x26050816))))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.55f to Color.Transparent, 1f to C.bg)))
         }
+      }
         if (!comTema && e.img.isNotBlank() && e.item != null && e.item.kind != LIVE) {
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 56.dp).width(140.dp).height(210.dp).graphicsLayer { rotationZ = 4f }.clip(RoundedCornerShape(12.dp))) {
                 Img(e.img, 280, 420, Modifier.fillMaxSize())
