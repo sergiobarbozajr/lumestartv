@@ -305,6 +305,89 @@ object Synth {
         return toPcm(b.d)
     }
 
+    /**
+     * Descarga de nêutrons que caminha devagar da esquerda para a direita junto com a luz que sai do L:
+     * chiado em faixa estreita subindo de tom, com estalos esparsos. Baixinho, por baixo do acorde do nome.
+     */
+    fun faisca(b: Buf, t0: Double, len: Double, rnd: Random) {
+        val s = (t0 * SR).toInt(); val bp = Bq(); val lp = Bq().lp(2600.0)
+        for (i in 0 until (len * SR).toInt()) {
+            val t = i.toDouble() / SR
+            if (i % 32 == 0) bp.bp(expSweep(t, len, 380.0, 1500.0) * (1 + 0.15 * sin(2 * PI * 3.1 * t)), 6.0)
+            val env = ramp(t, 0.0, 0.6, 0.0, 1.0) * ramp(t, len - 0.7, len, 1.0, 0.0)
+            var v = bp.run(rnd.nextDouble() * 2 - 1) * 0.16 * env
+            if (rnd.nextDouble() < 0.0016) v += (rnd.nextDouble() * 2 - 1) * 0.35 * env
+            b.add(s + i, lp.run(v))
+        }
+    }
+
+    /** Raio cósmico atravessando a tela: sopro que sobe de tom e termina num brilho curto e limpo. */
+    fun raio(b: Buf, t0: Double, len: Double, rnd: Random) {
+        val s = (t0 * SR).toInt(); val bp = Bq(); var p = 0.0; var q = 0.0
+        for (i in 0 until ((len + 1.2) * SR).toInt()) {
+            val t = i.toDouble() / SR
+            var v = 0.0
+            if (t < len) {
+                if (i % 32 == 0) bp.bp(expSweep(t, len, 420.0, 3200.0), 2.2)
+                val g = sin(PI * min(1.0, t / len)) * 0.32
+                v += bp.run(rnd.nextDouble() * 2 - 1) * g * 2.4
+                p += expSweep(t, len, 110.0, 440.0) / SR
+                v += tri(p) * g * 0.25
+            }
+            if (t >= len - 0.05) {
+                val tt = t - (len - 0.05)
+                q += 1318.5 / SR
+                v += sin(2 * PI * q) * 0.09 * (if (tt < 0.02) tt / 0.02 else expDecay(tt - 0.02, 1.1))
+            }
+            b.add(s + i, v)
+        }
+    }
+
+    /** O nome desfazendo em líquido: gotas que estouram em bolhas, cada vez mais raras até sumir. */
+    fun bolhas(b: Buf, t0: Double, len: Double, rnd: Random) {
+        val bus = DoubleArray(((len + 0.6) * SR).toInt()); val lp = Bq().lp(2400.0)
+        var t = 0.0
+        while (t < len) {
+            val u = t / len
+            val f0 = 280.0 + rnd.nextDouble() * 520.0 * (1 - u * 0.5); val d = 0.035 + rnd.nextDouble() * 0.05
+            val a = 0.16 * (1 - u * 0.8) * (0.6 + rnd.nextDouble() * 0.4)
+            val si = (t * SR).toInt(); var p = 0.0
+            for (i in 0 until (d * 1.6 * SR).toInt()) {
+                val tt = i.toDouble() / SR
+                p += f0 * (1 + 1.6 * min(1.0, tt / d)) / SR          // gota sobe de tom ao estourar
+                val e = if (tt < 0.004) tt / 0.004 else expDecay(tt - 0.004, d * 1.5)
+                if (si + i < bus.size) bus[si + i] += sin(2 * PI * p) * a * e
+            }
+            t += 0.03 + rnd.nextDouble() * 0.06 + u * u * 0.18
+        }
+        val wet = reverb(bus); val s = (t0 * SR).toInt()
+        for (i in bus.indices) b.add(s + i, lp.run(bus[i] * 0.8 + wet[i] * 0.45))
+    }
+
+    /**
+     * Trilha da abertura em vídeo (0.16): o mesmo som de antes (buraco abafado, subida, big bang,
+     * acorde do nome, eletricidade surda, apagão), agora nos tempos do que aparece hoje na tela,
+     * mais o raio cósmico e as bolhas do nome virando líquido. Tempos em Abertura3D.
+     */
+    fun introTrack3D(): ShortArray {
+        val A = Abertura3D; val rnd = Random(17)
+        val b = Buf(A.END + 0.4)
+        val e = Buf(A.END + 0.4)
+        hole(b, 0.0, A.BANG + 0.1, rnd)
+        riser(b, A.BANG - 1.15, 1.15, rnd)
+        boom(b, A.BANG, rnd)
+        zap(e, A.BANG + 0.14, rnd); zap(e, A.BANG + 0.32, rnd)
+        reveal(b, A.NOME - 0.1, 10, rnd)
+        faisca(b, A.NOME + 0.15, A.LUZ_FIM - A.NOME - 0.15, rnd)
+        for (i in 0 until 9) zap(e, A.INTERF + i * 0.11, rnd, 0.7)
+        buzz(e, A.INTERF, A.APAGA - A.INTERF)
+        muffle(e, b)
+        powerDown(b, A.APAGA, rnd)
+        raio(b, A.RAIO, A.RAIO_LEN, rnd)
+        bolhas(b, A.DESFAZ, A.DESF_LEN, rnd)
+        return toPcm(b.d)
+    }
+
     fun openingTrack(): ShortArray {
         val rnd = Random(11)
         val b = Buf(2.6)
@@ -426,8 +509,23 @@ object Sfx {
  * Trilhas da abertura prontas antes de precisar delas. Na primeira vez são geradas
  * em segundo plano e guardadas no aparelho; nas próximas aberturas só são lidas do arquivo.
  */
+/** Tempos (em segundos) do que aparece no vídeo da abertura, para o som cair junto com a imagem. */
+object Abertura3D {
+    const val BANG = 5.2        // flash do big bang
+    const val NOME = 6.9        // gotas começam a formar o nome
+    const val LUZ_FIM = 11.75   // luz que sai do L chega ao fim do nome
+    const val INTERF = 12.2     // interferência no nome
+    const val APAGA = 13.2      // tela totalmente preta
+    const val RAIO = 13.45      // raio cósmico atravessa e revela o nome
+    const val RAIO_LEN = 0.75
+    const val DESFAZ = 14.79    // nome desfaz em líquido
+    const val DESF_LEN = 1.8
+    const val END = 16.85
+}
+
 object Tracks {
     val plan = IntroPlan()
+    @Volatile var intro3d: ShortArray? = null
     @Volatile var intro: ShortArray? = null
     @Volatile var opening: ShortArray? = null
     @Volatile private var started = false
@@ -438,7 +536,9 @@ object Tracks {
         val dir = java.io.File(c.cacheDir, "sons").apply { mkdirs() }
         val ver = try { c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: "0" } catch (e: Exception) { "0" }
         kotlin.concurrent.thread(name = "sons-abertura", priority = Thread.MAX_PRIORITY) {
-            intro = load(dir, "abertura-$ver") ?: try { Synth.introTrack(plan).also { save(dir, "abertura-$ver", it) } } catch (e: Throwable) { null }
+            // primeiro a trilha da abertura em vídeo, que é a que toca hoje
+            intro3d = load(dir, "abertura3d-$ver") ?: try { Synth.introTrack3D().also { save(dir, "abertura3d-$ver", it) } } catch (e: Throwable) { null }
+            intro =load(dir, "abertura-$ver") ?: try { Synth.introTrack(plan).also { save(dir, "abertura-$ver", it) } } catch (e: Throwable) { null }
             opening = load(dir, "buraco-$ver") ?: try { Synth.openingTrack().also { save(dir, "buraco-$ver", it) } } catch (e: Throwable) { null }
             dir.listFiles()?.forEach { if (!it.name.endsWith("-$ver.pcm")) it.delete() }
         }

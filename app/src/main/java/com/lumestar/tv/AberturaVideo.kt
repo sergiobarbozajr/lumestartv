@@ -33,6 +33,7 @@ import kotlinx.coroutines.delay
  * uma vez em vídeo (res/raw/abertura.mp4, 1280×720, 30 quadros por segundo) e aqui só é tocada.
  * Encaixe pela proporção da tela: em telas mais estreitas que 16:9 (celular em pé) aparece a largura inteira,
  * sem cortar o nome. Se o vídeo não tocar, cai na abertura antiga desenhada em código.
+ * Som (0.16.1): o vídeo toca mudo e a trilha gerada em código (Synth.introTrack3D) toca junto, nos tempos de Abertura3D.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -45,7 +46,7 @@ fun IntroScreen(soundOn: Boolean, onDone: () -> Unit) {
     val player = remember {
         ExoPlayer.Builder(ctx).build().apply {
             setMediaItem(MediaItem.fromUri(RawResourceDataSource.buildRawResourceUri(R.raw.abertura)))
-            volume = if (soundOn) 1f else 0f
+            volume = 0f   // o som vem da trilha gerada (Sfx), que respeita o volume escolhido no app
             repeatMode = Player.REPEAT_MODE_OFF
             playWhenReady = true
             prepare()
@@ -58,7 +59,16 @@ fun IntroScreen(soundOn: Boolean, onDone: () -> Unit) {
             override fun onPlayerError(error: PlaybackException) { Reporter.evento(ctx, "abertura", "vídeo da abertura não tocou (${error.errorCodeName}); usei a abertura em código", null); reserva = true }
         }
         player.addListener(l)
-        onDispose { player.removeListener(l); player.release() }
+        onDispose { player.removeListener(l); player.release(); Sfx.stopLong() }
+    }
+    // som da abertura: toca a trilha gerada junto com a imagem. Na primeira vez depois de instalar
+    // ela ainda está sendo gerada; quando fica pronta, entra já no ponto em que o vídeo está.
+    LaunchedEffect(comecou) {
+        if (!comecou || !soundOn) return@LaunchedEffect
+        var espera = 0
+        while (Tracks.intro3d == null && espera < 60) { delay(100); espera++ }
+        val pcm = Tracks.intro3d ?: run { Reporter.evento(ctx, "abertura", "trilha da abertura não ficou pronta a tempo", null); return@LaunchedEffect }
+        Sfx.playLong(pcm, player.currentPosition / 1000f)
     }
     // aparelho que não mostra o primeiro quadro em 4 s: abertura em código
     LaunchedEffect(Unit) { delay(4000); if (!comecou) reserva = true }
