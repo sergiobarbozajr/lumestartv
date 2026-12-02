@@ -358,9 +358,9 @@ object Space {
     }
 }
 
-/** Abertura: buraco negro → big bang → nome com plasma → apagão. Qualquer tecla pula. */
+/** Abertura antiga (desenhada em código): fica de reserva se o vídeo da abertura não puder tocar neste aparelho. */
 @Composable
-fun IntroScreen(soundOn: Boolean, onDone: () -> Unit) {
+fun IntroCanvas(soundOn: Boolean, onDone: () -> Unit) {
     val ctx = LocalContext.current
     val done by rememberUpdatedState(onDone)
     val plan = Tracks.plan

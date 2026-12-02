@@ -212,11 +212,15 @@ M3U
 (python3 tools/servidor_cabecalhos.py "$PWD/cab" "$PWD/teste/cabecalhos.log" > /dev/null 2>&1 &) ; sleep 1
 adb reverse tcp:8098 tcp:8098
 irContas() {
-  abre --es pagina config
-  key KEYCODE_DPAD_RIGHT 1
-  for i in $(seq 1 14); do key KEYCODE_DPAD_UP 0.3; done
-  key KEYCODE_DPAD_DOWN 1   # pula "Minha conta" (1º item) e para em Contas IPTV
-  sleep 2
+  # 1ª tentativa: abre direto em Contas IPTV (atalho cfg:contas); nas outras, também pelo controle, com mais espera
+  # (o emulador da versão full às vezes ainda está montando a tela quando as setas chegam)
+  abre --es pagina cfg:contas; sleep "${1:-3}"
+  if [ "${1:-3}" -gt 3 ]; then
+    key KEYCODE_DPAD_RIGHT 1
+    for i in $(seq 1 14); do key KEYCODE_DPAD_UP 0.3; done
+    key KEYCODE_DPAD_DOWN 1   # pula "Minha conta" (1º item) e para em Contas IPTV
+    sleep 2
+  fi
 }
 irContas
 adb forward tcp:8765 tcp:8765
@@ -225,7 +229,7 @@ for l in studio.m3u studio.json kodi.m3u; do
     r=$(curl -s -m 15 -d "tipo=lista&nome=Studio+$l&url=http%3A%2F%2F127.0.0.1%3A8098%2Flistas%2F$l" http://127.0.0.1:8765/)
     # emulador lento: se a TV ainda não estava em Contas IPTV, volta lá e manda de novo
     echo "$r" | grep -q "abra Configurações" || break
-    echo "lista $l: a TV não estava em Contas IPTV (tentativa $t)"; irContas
+    echo "lista $l: a TV não estava em Contas IPTV (tentativa $t)"; irContas $((3 + t * 3))
   done
   sleep 4
 done
