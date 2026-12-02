@@ -283,11 +283,14 @@ async function lista(db, msg, mostrar, abrir) {
     <form class=box method=post action=/admin/app><label>Versão publicada<input value="${e(appV || "nenhuma ainda")}" disabled></label>
       <label>Enviar a versão nova para<select name=para><option value=todos ${appPara === "todos" ? "selected" : ""}>todos os aparelhos liberados</option><option value=marcados ${appPara === "marcados" ? "selected" : ""}>só os aparelhos marcados</option></select></label><button>Salvar</button></form>
     <p class=info>Cada aparelho é reconhecido pelo código do aparelho + a chave que ele criou na primeira vez (o endereço MAC não serve: o Android entrega o mesmo número falso para todos os apps). O app baixa a atualização daqui, sem depender do GitHub.</p>
-    <table><tr><th>Aparelho</th><th>Conta</th><th>Versão</th><th>Visto</th><th>Situação</th><th></th></tr>
+    <p class=info>Lite ou full por aparelho: "escolha do usuário" segue o que ele marcou no app (ou o automático: Android 8+ e 64 bits = full). Fixar aqui vale mais que a escolha dele. Full só chega a aparelho capaz.</p>
+    <table><tr><th>Aparelho</th><th>Conta</th><th>Versão</th><th>Visto</th><th>Situação</th><th>Lite / full</th><th></th></tr>
       ${inst.map(i => `<tr><td>${e(i.nome || "Aparelho")}<br><small class=cod>${e(i.aparelho.slice(0, 8))}·${e((i.chave || "").slice(0, 6))}</small></td><td>${e(i.conta || "convidado")}</td>
         <td>${e(i.versao || "?")}${appV && maisNova(appV, i.versao) ? " <small class=tag>desatualizado</small>" : ""}${i.baixou ? `<br><small>baixou ${e(i.baixou)}</small>` : ""}</td><td>${e((i.visto || "").replace("T", " ").slice(0, 16))}</td><td>${estInst(i)}</td>
+        <td><form method=post action=/admin/nivel-aparelho><input type=hidden name=id value=${i.id}><select name=nivel onchange="this.form.submit()">${[["", "escolha do usuário"], ["lite", "sempre lite"], ["full", "sempre full"]].map(([v, n]) => `<option value="${v}" ${(i.nivel_painel || "") === v ? "selected" : ""}>${n}</option>`).join("")}</select><noscript><button class=sec>ok</button></noscript></form>
+          <small>tem: ${e(i.nivel_atual || "?")} · usuário quer: ${e(i.nivel_pedido || "automático")}</small></td>
         <td class=acoes>${[["aceitar", "aceitar chave nova", !!i.chave_nova], ["marcar", "marcar", i.liberado !== 2 && !i.chave_nova], ["normal", "normal", i.liberado !== 1 && !i.chave_nova], ["bloquear", "bloquear", i.liberado !== 0]].filter(x => x[2]).map(([a, n]) =>
-          `<form method=post action=/admin/instalacao><input type=hidden name=id value=${i.id}><input type=hidden name=acao value=${a}><button class=${a === "bloquear" ? "perigo" : "sec"}>${n}</button></form>`).join("")}</td></tr>`).join("") || "<tr><td colspan=6>Nenhum aparelho consultou atualização ainda.</td></tr>"}
+          `<form method=post action=/admin/instalacao><input type=hidden name=id value=${i.id}><input type=hidden name=acao value=${a}><button class=${a === "bloquear" ? "perigo" : "sec"}>${n}</button></form>`).join("")}</td></tr>`).join("") || "<tr><td colspan=7>Nenhum aparelho consultou atualização ainda.</td></tr>"}
     </table>
     <h2>Aparelhos: linha de base (Fase 0)</h2>
     ${linhaDeBase(inst)}
@@ -461,6 +464,14 @@ async function postAdmin(db, req, p, ip) {
       else if (f.acao === "bloquear") await roda(db, "update instalacao set liberado=0 where id=?", i.id);
       await registrar(db, "Aparelho do app: " + f.acao, i.conta || "", i.nome || ""); msg = "Aparelho atualizado.";
     }
+  } else if (p === "/admin/nivel-aparelho") {
+    const i = await um(db, "select * from instalacao where id=?", parseInt(f.id));
+    const nv = f.nivel === "lite" || f.nivel === "full" ? f.nivel : "";
+    if (i) {
+      await roda(db, "update instalacao set nivel_painel=? where id=?", nv, i.id);
+      await registrar(db, "Lite/full do aparelho", i.conta || "", `${i.nome || "Aparelho"}: ${nv || "escolha do usuário"}`);
+      msg = nv ? `Este aparelho vai receber a versão ${nv} na próxima conferência de atualização.` : "Este aparelho volta a seguir a escolha do usuário.";
+    }
   } else if (p === "/admin/aparelho") {
     const a = await um(db, "select aparelho.nome as nome, conta.usuario as usuario from aparelho join conta on conta.id=aparelho.conta_id where aparelho.id=?", parseInt(f.id));
     await roda(db, "delete from aparelho where id=?", parseInt(f.id)); msg = "Aparelho removido.";
@@ -547,11 +558,30 @@ async function versao(db, d, ip, env, req) {
   // Sem capacidades (versões até 0.13.2) = lite, que instala em todo aparelho a partir do Android 5.1.
   const cap = d.cap && typeof d.cap === "object" ? d.cap : null;
   const api = cap ? inteiro(cap.api, 99) : 0;
-  const nivel = cap && api >= 26 && Array.isArray(cap.abis) && cap.abis.includes("arm64-v8a") && (await config(db, "nivel_full", "1")) !== "0" ? "full" : "lite";
+  // Lite ou full: 1) o que o administrador fixou para este aparelho; 2) desligado no geral = lite; 3) o que o usuário escolheu no app;
+  // 4) automático (Android 8+ e 64 bits = full). Full só vai para aparelho capaz (senão não instala).
+  const valido = x => x === "lite" || x === "full" ? x : "";
+  const pedido = valido(String(d.nivel_pedido || "")), atual = valido(String(d.nivel_atual || "")) || (/-full$/.test(sua) ? "full" : /-lite$/.test(sua) ? "lite" : "");
+  // capaz de rodar a full: o app novo diz; o antigo só manda as capacidades uma vez (então vale a guardada); quem já roda a full é capaz
+  let capGuardada = null; try { capGuardada = r.cap ? JSON.parse(r.cap) : null; } catch { }
+  const ehCapaz = c => !!(c && inteiro(c.api, 99) >= 26 && Array.isArray(c.abis) && c.abis.includes("arm64-v8a"));
+  const capaz = typeof d.capaz_full === "boolean" ? d.capaz_full : (ehCapaz(cap) || ehCapaz(capGuardada) || atual === "full");
+  const painelNv = valido(r.nivel_painel || ""), geralFull = (await config(db, "nivel_full", "1")) !== "0";
+  let nivel, origem;
+  if (painelNv) { nivel = painelNv; origem = "painel"; }
+  else if (!geralFull) { nivel = "lite"; origem = "painel"; }
+  else if (pedido) { nivel = pedido; origem = "usuario"; }
+  else { nivel = capaz ? "full" : "lite"; origem = "auto"; }
+  if (nivel === "full" && !capaz) { nivel = "lite"; origem += "-incapaz"; }
+  if (pedido !== (r.nivel_pedido || "") || atual !== (r.nivel_atual || "")) await roda(db, "update instalacao set nivel_pedido=?, nivel_atual=? where id=?", pedido, atual, r.id);
   const semSuporte = api > 0 && api < 22; // Android 5.0: o app novo não instala mais
-  const nova = !!v && maisNova(v, sua) && !semSuporte;
-  const liberado = r.liberado === 2 || (r.liberado === 1 && para === "todos");
-  const resp = { ok: true, versao: v, nova, liberado, nivel };
+  // troca na mesma versão só quando alguém pediu (o usuário no app ou o administrador para este aparelho);
+  // o automático e o interruptor geral mudam o nível só na próxima versão, sem aviso extra
+  const explicito = origem === "usuario" || !!painelNv;
+  const troca = explicito && !!atual && atual !== nivel && !!v && !maisNova(sua, v);
+  const nova = !!v && (maisNova(v, sua) || troca) && !semSuporte;
+  const liberado = r.liberado === 2 || (r.liberado === 1 && para === "todos") || (troca && r.liberado !== 0);
+  const resp = { ok: true, versao: v, nova, liberado, nivel, origem, troca, capaz };
   if (semSuporte) resp.aviso = "Este aparelho (Android 5.0) não recebe mais atualizações. A versão instalada continua funcionando.";
   if (nova && liberado) {
     const exp = Math.floor(Date.now() / 1000) + 30 * 60;
