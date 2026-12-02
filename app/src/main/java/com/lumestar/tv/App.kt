@@ -123,6 +123,8 @@ private val IC = mapOf(
     "play" to "M7 4.5v15l12-7.5z",
     "pause" to "M8 5v14M16 5v14",
     "filtro" to "M4 6h16M7 12h10M10 18h4",
+    "olho_off" to "M3 3l18 18M10.6 6.2A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a15 15 0 0 1-3.2 3.7M6.6 6.6C4.3 8.1 3 12 3 12s4 6 9 6c1.6 0 3-.4 4.3-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2",
+    "lista" to "M4 6h16M4 12h16M4 18h16",
     "bell" to "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0",
     "volume" to "M4 9.5h3.5L12 6v12l-4.5-3.5H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11",
     "vol_mais" to "M3 9.5h3.5L11 6v12l-4.5-3.5H3zM15 12h6M18 9v6",

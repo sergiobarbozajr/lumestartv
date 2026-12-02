@@ -347,6 +347,31 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
             quickSpeed { m, err -> bot(if (m == null) "Não consegui testar: $err." else "Download: %.1f Mbps. A internet está %s.".format(m, speedVerdict(m)),
                 humor = if (m == null || m < 5) HUMOR_ERRO else HUMOR_OK) }
         },
+        // notas do simulador (27/11): buscar atualização e apagar um filme baixado escolhendo qual
+        "Buscar atualização automática" to {
+            me("Buscar atualização automática"); bot("Procurando versão nova…", humor = HUMOR_PENSANDO)
+            val local = Updater.currentVersion(ctx)
+            Updater.check(ctx) { r ->
+                st.update = r
+                val auto = "A busca automática está ligada: o app confere sempre que é aberto e, quando há versão nova, baixa e instala ao confirmar."
+                when (r.status) {
+                    "new" -> { if (r.apkUrl != null && !BuildConfig.TESTE) st.updAsk = true; bot("Achei a versão ${r.remote} (você está na $local). Já abri o aviso para atualizar.\n$auto", humor = HUMOR_OK) }
+                    "same" -> bot("Você já está na versão mais nova ($local).\n$auto", humor = HUMOR_OK)
+                    else -> bot("Não consegui procurar agora. Confira a internet e tente de novo; o app também tenta sozinho na próxima vez que abrir.", humor = HUMOR_ERRO)
+                }
+            }
+        },
+        "Apagar filme baixado" to {
+            me("Apagar filme baixado")
+            val prontos = Baixados.lista.filter { !it.ativo }
+            if (prontos.isEmpty()) bot("Não há filmes baixados neste aparelho.")
+            else bot("Você tem ${prontos.size} ${if (prontos.size > 1) "filmes baixados" else "filme baixado"} (${Baixados.gb(prontos.sumOf { it.tamanho })}). Qual devo apagar?",
+                prontos.map { item -> "${item.titulo} · ${Baixados.gb(item.tamanho)}" to {
+                    val gb = Baixados.gb(item.tamanho); me("Apagar ${item.titulo}"); Baixados.apagar(item)
+                    val resto = Baixados.lista.filter { !it.ativo }
+                    bot("Apaguei \"${item.titulo}\" e liberei $gb. " + if (resto.isEmpty()) "Não há mais filmes baixados." else "Ainda ${if (resto.size > 1) "restam" else "resta"} ${resto.size} (${Baixados.gb(resto.sumOf { it.tamanho })}).", humor = HUMOR_OK)
+                } })
+        },
         "Quais canais estão fora do ar?" to {
             me("Quais canais estão fora do ar?")
             if (Catalog.items.none { it.kind == LIVE }) bot("Ainda não há canais ao vivo carregados. Adicione sua lista em Configurações › Listas e formatos.")
