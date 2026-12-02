@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -84,3 +85,42 @@ fun IntroScreen(soundOn: Boolean, onDone: () -> Unit) {
         )
     }
 }
+
+/**
+ * Cenário em vídeo (temas da Rádio, 0.16.3): vídeo curto, mudo e em loop, cobrindo a tela.
+ * Em aparelho fraco (Perf.lite) ou se o vídeo falhar, fica a imagem parada do mesmo cenário.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+fun VideoFundo(video: Int, poster: Int, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    var falhou by remember(video) { mutableStateOf(Perf.lite) }
+    var pronto by remember(video) { mutableStateOf(false) }
+    Box(modifier.background(Color.Black)) {
+        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(poster), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        if (!falhou) {
+            val player = remember(video) {
+                ExoPlayer.Builder(ctx).build().apply {
+                    setMediaItem(MediaItem.fromUri(RawResourceDataSource.buildRawResourceUri(video)))
+                    repeatMode = Player.REPEAT_MODE_ONE
+                    volume = 0f            // cenário sem som: o áudio é o da rádio
+                    playWhenReady = true
+                    prepare()
+                }
+            }
+            DisposableEffect(player) {
+                val l = object : Player.Listener {
+                    override fun onRenderedFirstFrame() { pronto = true }
+                    override fun onPlayerError(error: PlaybackException) { falhou = true }
+                }
+                player.addListener(l)
+                onDispose { player.removeListener(l); player.release() }
+            }
+            AndroidView(
+                factory = { c -> PlayerView(c).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM; setShutterBackgroundColor(android.graphics.Color.TRANSPARENT); this.player = player; isFocusable = false; isFocusableInTouchMode = false } },
+                modifier = Modifier.fillMaxSize().alpha(if (pronto) 1f else 0f)
+            )
+        }
+    }
+}
+
