@@ -321,53 +321,10 @@ object Synth {
         }
     }
 
-    /** Raio cósmico atravessando a tela: sopro que sobe de tom e termina num brilho curto e limpo. */
-    fun raio(b: Buf, t0: Double, len: Double, rnd: Random) {
-        val s = (t0 * SR).toInt(); val bp = Bq(); var p = 0.0; var q = 0.0
-        for (i in 0 until ((len + 1.2) * SR).toInt()) {
-            val t = i.toDouble() / SR
-            var v = 0.0
-            if (t < len) {
-                if (i % 32 == 0) bp.bp(expSweep(t, len, 420.0, 3200.0), 2.2)
-                val g = sin(PI * min(1.0, t / len)) * 0.32
-                v += bp.run(rnd.nextDouble() * 2 - 1) * g * 2.4
-                p += expSweep(t, len, 110.0, 440.0) / SR
-                v += tri(p) * g * 0.25
-            }
-            if (t >= len - 0.05) {
-                val tt = t - (len - 0.05)
-                q += 1318.5 / SR
-                v += sin(2 * PI * q) * 0.09 * (if (tt < 0.02) tt / 0.02 else expDecay(tt - 0.02, 1.1))
-            }
-            b.add(s + i, v)
-        }
-    }
-
-    /** O nome desfazendo em líquido: gotas que estouram em bolhas, cada vez mais raras até sumir. */
-    fun bolhas(b: Buf, t0: Double, len: Double, rnd: Random) {
-        val bus = DoubleArray(((len + 0.6) * SR).toInt()); val lp = Bq().lp(2400.0)
-        var t = 0.0
-        while (t < len) {
-            val u = t / len
-            val f0 = 280.0 + rnd.nextDouble() * 520.0 * (1 - u * 0.5); val d = 0.035 + rnd.nextDouble() * 0.05
-            val a = 0.16 * (1 - u * 0.8) * (0.6 + rnd.nextDouble() * 0.4)
-            val si = (t * SR).toInt(); var p = 0.0
-            for (i in 0 until (d * 1.6 * SR).toInt()) {
-                val tt = i.toDouble() / SR
-                p += f0 * (1 + 1.6 * min(1.0, tt / d)) / SR          // gota sobe de tom ao estourar
-                val e = if (tt < 0.004) tt / 0.004 else expDecay(tt - 0.004, d * 1.5)
-                if (si + i < bus.size) bus[si + i] += sin(2 * PI * p) * a * e
-            }
-            t += 0.03 + rnd.nextDouble() * 0.06 + u * u * 0.18
-        }
-        val wet = reverb(bus); val s = (t0 * SR).toInt()
-        for (i in bus.indices) b.add(s + i, lp.run(bus[i] * 0.8 + wet[i] * 0.45))
-    }
-
     /**
      * Trilha da abertura em vídeo (0.16): o mesmo som de antes (buraco abafado, subida, big bang,
-     * acorde do nome, eletricidade surda, apagão), agora nos tempos do que aparece hoje na tela,
-     * mais o raio cósmico e as bolhas do nome virando líquido. Tempos em Abertura3D.
+     * acorde do nome, eletricidade surda, apagão), agora nos tempos do que aparece hoje na tela.
+     * A abertura termina no apagão (13,45 s). Tempos em Abertura3D.
      */
     fun introTrack3D(): ShortArray {
         val A = Abertura3D; val rnd = Random(17)
@@ -383,8 +340,9 @@ object Synth {
         buzz(e, A.INTERF, A.APAGA - A.INTERF)
         muffle(e, b)
         powerDown(b, A.APAGA, rnd)
-        raio(b, A.RAIO, A.RAIO_LEN, rnd)
-        bolhas(b, A.DESFAZ, A.DESF_LEN, rnd)
+        // a abertura termina no apagão depois da interferência: o som some junto
+        val f0 = (A.END * SR).toInt(); val f1 = b.d.size
+        for (i in f0 until f1) b.d[i] *= max(0.0, 1.0 - (i - f0).toDouble() / (f1 - f0)).toFloat()
         return toPcm(b.d)
     }
 
@@ -516,11 +474,7 @@ object Abertura3D {
     const val LUZ_FIM = 11.75   // luz que sai do L chega ao fim do nome
     const val INTERF = 12.2     // interferência no nome
     const val APAGA = 13.2      // tela totalmente preta
-    const val RAIO = 13.45      // raio cósmico atravessa e revela o nome
-    const val RAIO_LEN = 0.75
-    const val DESFAZ = 14.79    // nome desfaz em líquido
-    const val DESF_LEN = 1.8
-    const val END = 16.85
+    const val END = 13.45       // fim da abertura, já no escuro
 }
 
 object Tracks {
@@ -530,17 +484,31 @@ object Tracks {
     @Volatile var opening: ShortArray? = null
     @Volatile private var started = false
 
-    fun prepare(c: android.content.Context) {
+    fun prepare(c: android.content.Context, comAbertura: Boolean = true) {
         if (started) return
         started = true
         val dir = java.io.File(c.cacheDir, "sons").apply { mkdirs() }
         val ver = try { c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: "0" } catch (e: Exception) { "0" }
-        kotlin.concurrent.thread(name = "sons-abertura", priority = Thread.MAX_PRIORITY) {
-            // primeiro a trilha da abertura em vídeo, que é a que toca hoje
-            intro3d = load(dir, "abertura3d-$ver") ?: try { Synth.introTrack3D().also { save(dir, "abertura3d-$ver", it) } } catch (e: Throwable) { null }
-            intro =load(dir, "abertura-$ver") ?: try { Synth.introTrack(plan).also { save(dir, "abertura-$ver", it) } } catch (e: Throwable) { null }
+        pasta = dir; versao = ver
+        kotlin.concurrent.thread(name = "sons-abertura", priority = if (comAbertura) Thread.MAX_PRIORITY else Thread.MIN_PRIORITY) {
+            // só a trilha da abertura em vídeo, que é a que toca hoje (a antiga, em código, é gerada só se precisar)
+            if (comAbertura) intro3d = load(dir, "abertura3d-$ver") ?: try { Synth.introTrack3D().also { save(dir, "abertura3d-$ver", it) } } catch (e: Throwable) { null }
             opening = load(dir, "buraco-$ver") ?: try { Synth.openingTrack().also { save(dir, "buraco-$ver", it) } } catch (e: Throwable) { null }
             dir.listFiles()?.forEach { if (!it.name.endsWith("-$ver.pcm")) it.delete() }
+        }
+    }
+
+    @Volatile private var pasta: java.io.File? = null
+    @Volatile private var versao = "0"
+    @Volatile private var antigaPedida = false
+
+    /** Abertura antiga em código (reserva quando o vídeo não toca): a trilha dela só é gerada nesse caso. */
+    fun prepararAntiga() {
+        if (antigaPedida) return
+        antigaPedida = true
+        val dir = pasta; val ver = versao
+        kotlin.concurrent.thread(name = "sons-abertura-antiga", priority = Thread.MAX_PRIORITY) {
+            intro = (dir?.let { load(it, "abertura-$ver") }) ?: try { Synth.introTrack(plan).also { if (dir != null) save(dir, "abertura-$ver", it) } } catch (e: Throwable) { null }
         }
     }
 

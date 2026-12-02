@@ -364,6 +364,7 @@ fun IntroCanvas(soundOn: Boolean, onDone: () -> Unit) {
     val ctx = LocalContext.current
     val done by rememberUpdatedState(onDone)
     val plan = Tracks.plan
+    LaunchedEffect(Unit) { Tracks.prepararAntiga() }
     var t by remember { mutableFloatStateOf(0f) }
     val typeface = remember { ResourcesCompat.getFont(ctx, R.font.nanum_brush) ?: Typeface.SERIF }
     val text = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { this.typeface = typeface } }

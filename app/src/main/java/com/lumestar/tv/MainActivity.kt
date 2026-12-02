@@ -58,11 +58,12 @@ class MainActivity : ComponentActivity() {
         Sfx.enabled = prefs.sounds
         Sfx.setVolume(prefs.volume)
         Sfx.warmUp()
-        if (!Perf.lite) Tracks.prepare(this) // trilhas da abertura só fazem sentido com a abertura
         createdAt = android.os.SystemClock.uptimeMillis()
         // atalhos para teste (adb): --ez sem_abertura true --es pagina config --es abrir <endereço>
         Diagnostico.automatico = intent?.getBooleanExtra("diagnostico", false) == true // teste automático do CI
         val args = LaunchArgs((intent?.getBooleanExtra("sem_abertura", false) ?: false) || Perf.lite, intent?.getStringExtra("pagina"), intent?.getStringExtra("abrir"))
+        // trilhas da abertura só fazem sentido com a abertura; aberto sem ela (teste, atalho) não gasta processador gerando som
+        if (!Perf.lite) Tracks.prepare(this, comAbertura = !args.skipIntro && prefs.intro)
         setContent { if (phone) MobileApp(prefs, args) { finish() } else LumeApp(prefs, args) { finish() } }
     }
 

@@ -18,7 +18,6 @@ class AberturaSomTest {
     @Test fun bigBang() { val p = pico(Abertura3D.BANG, Abertura3D.BANG + 0.6); assertTrue(p > 12000); assertTrue(p > pico(1.0, 3.0)) }
     @Test fun nomeSeFormando() = assertTrue(pico(Abertura3D.NOME, Abertura3D.LUZ_FIM) > 1500)
     @Test fun interferencia() = assertTrue(pico(Abertura3D.INTERF, Abertura3D.APAGA) > 1500)
-    @Test fun raioCosmico() = assertTrue(pico(Abertura3D.RAIO + 0.2, Abertura3D.RAIO + Abertura3D.RAIO_LEN) > 1500)
-    @Test fun bolhas() = assertTrue(pico(Abertura3D.DESFAZ, Abertura3D.DESFAZ + 1.0) > 800)
-    @Test fun terminaQuieto() = assertTrue(pico(Abertura3D.END - 0.05, Abertura3D.END + 0.3) < 2500)
+    @Test fun apagao() = assertTrue(pico(Abertura3D.APAGA, Abertura3D.APAGA + 0.3) > 1500)
+    @Test fun terminaQuieto() = assertTrue(pico(Abertura3D.END + 0.33, Abertura3D.END + 0.4) < 600)
 }

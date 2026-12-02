@@ -27,8 +27,8 @@ import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 
 /**
- * Abertura 0.16.0: buraco negro em 3D (a luz curvada pela gravidade) → big bang → tela escura →
- * gotas de vidro formando "LumeStarTV" com a luz saindo do L, interferência com apagões e o nome estável.
+ * Abertura 0.16.1: buraco negro em 3D com disco de gás com volume (a luz curvada pela gravidade) → big bang → tela escura →
+ * gotas de vidro formando "LumeStarTV" com a luz saindo do L e interferência que termina num apagão (13,45 s).
  * O 3D é pesado demais para calcular ao vivo num aparelho de TV simples, por isso a cena foi gravada
  * uma vez em vídeo (res/raw/abertura.mp4, 1280×720, 30 quadros por segundo) e aqui só é tocada.
  * Encaixe pela proporção da tela: em telas mais estreitas que 16:9 (celular em pé) aparece a largura inteira,
