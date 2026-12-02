@@ -305,6 +305,47 @@ object Synth {
         return toPcm(b.d)
     }
 
+    /**
+     * Descarga de nêutrons que caminha devagar da esquerda para a direita junto com a luz que sai do L:
+     * chiado em faixa estreita subindo de tom, com estalos esparsos. Baixinho, por baixo do acorde do nome.
+     */
+    fun faisca(b: Buf, t0: Double, len: Double, rnd: Random) {
+        val s = (t0 * SR).toInt(); val bp = Bq(); val lp = Bq().lp(2600.0)
+        for (i in 0 until (len * SR).toInt()) {
+            val t = i.toDouble() / SR
+            if (i % 32 == 0) bp.bp(expSweep(t, len, 380.0, 1500.0) * (1 + 0.15 * sin(2 * PI * 3.1 * t)), 6.0)
+            val env = ramp(t, 0.0, 0.6, 0.0, 1.0) * ramp(t, len - 0.7, len, 1.0, 0.0)
+            var v = bp.run(rnd.nextDouble() * 2 - 1) * 0.16 * env
+            if (rnd.nextDouble() < 0.0016) v += (rnd.nextDouble() * 2 - 1) * 0.35 * env
+            b.add(s + i, lp.run(v))
+        }
+    }
+
+    /**
+     * Trilha da abertura em vídeo (0.16): o mesmo som de antes (buraco abafado, subida, big bang,
+     * acorde do nome, eletricidade surda, apagão), agora nos tempos do que aparece hoje na tela.
+     * A abertura termina no apagão (13,45 s). Tempos em Abertura3D.
+     */
+    fun introTrack3D(): ShortArray {
+        val A = Abertura3D; val rnd = Random(17)
+        val b = Buf(A.END + 0.4)
+        val e = Buf(A.END + 0.4)
+        hole(b, 0.0, A.BANG + 0.1, rnd)
+        riser(b, A.BANG - 1.15, 1.15, rnd)
+        boom(b, A.BANG, rnd)
+        zap(e, A.BANG + 0.14, rnd); zap(e, A.BANG + 0.32, rnd)
+        reveal(b, A.NOME - 0.1, 10, rnd)
+        faisca(b, A.NOME + 0.15, A.LUZ_FIM - A.NOME - 0.15, rnd)
+        for (i in 0 until 9) zap(e, A.INTERF + i * 0.11, rnd, 0.7)
+        buzz(e, A.INTERF, A.APAGA - A.INTERF)
+        muffle(e, b)
+        powerDown(b, A.APAGA, rnd)
+        // a abertura termina no apagão depois da interferência: o som some junto
+        val f0 = (A.END * SR).toInt(); val f1 = b.d.size
+        for (i in f0 until f1) b.d[i] *= max(0.0, 1.0 - (i - f0).toDouble() / (f1 - f0)).toFloat()
+        return toPcm(b.d)
+    }
+
     fun openingTrack(): ShortArray {
         val rnd = Random(11)
         val b = Buf(2.6)
@@ -426,21 +467,48 @@ object Sfx {
  * Trilhas da abertura prontas antes de precisar delas. Na primeira vez são geradas
  * em segundo plano e guardadas no aparelho; nas próximas aberturas só são lidas do arquivo.
  */
+/** Tempos (em segundos) do que aparece no vídeo da abertura, para o som cair junto com a imagem. */
+object Abertura3D {
+    const val BANG = 5.2        // flash do big bang
+    const val NOME = 6.9        // gotas começam a formar o nome
+    const val LUZ_FIM = 11.75   // luz que sai do L chega ao fim do nome
+    const val INTERF = 12.2     // interferência no nome
+    const val APAGA = 13.2      // tela totalmente preta
+    const val END = 13.45       // fim da abertura, já no escuro
+}
+
 object Tracks {
     val plan = IntroPlan()
+    @Volatile var intro3d: ShortArray? = null
     @Volatile var intro: ShortArray? = null
     @Volatile var opening: ShortArray? = null
     @Volatile private var started = false
 
-    fun prepare(c: android.content.Context) {
+    fun prepare(c: android.content.Context, comAbertura: Boolean = true) {
         if (started) return
         started = true
         val dir = java.io.File(c.cacheDir, "sons").apply { mkdirs() }
         val ver = try { c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: "0" } catch (e: Exception) { "0" }
-        kotlin.concurrent.thread(name = "sons-abertura", priority = Thread.MAX_PRIORITY) {
-            intro = load(dir, "abertura-$ver") ?: try { Synth.introTrack(plan).also { save(dir, "abertura-$ver", it) } } catch (e: Throwable) { null }
+        pasta = dir; versao = ver
+        kotlin.concurrent.thread(name = "sons-abertura", priority = if (comAbertura) Thread.MAX_PRIORITY else Thread.MIN_PRIORITY) {
+            // só a trilha da abertura em vídeo, que é a que toca hoje (a antiga, em código, é gerada só se precisar)
+            if (comAbertura) intro3d = load(dir, "abertura3d-$ver") ?: try { Synth.introTrack3D().also { save(dir, "abertura3d-$ver", it) } } catch (e: Throwable) { null }
             opening = load(dir, "buraco-$ver") ?: try { Synth.openingTrack().also { save(dir, "buraco-$ver", it) } } catch (e: Throwable) { null }
             dir.listFiles()?.forEach { if (!it.name.endsWith("-$ver.pcm")) it.delete() }
+        }
+    }
+
+    @Volatile private var pasta: java.io.File? = null
+    @Volatile private var versao = "0"
+    @Volatile private var antigaPedida = false
+
+    /** Abertura antiga em código (reserva quando o vídeo não toca): a trilha dela só é gerada nesse caso. */
+    fun prepararAntiga() {
+        if (antigaPedida) return
+        antigaPedida = true
+        val dir = pasta; val ver = versao
+        kotlin.concurrent.thread(name = "sons-abertura-antiga", priority = Thread.MAX_PRIORITY) {
+            intro = (dir?.let { load(it, "abertura-$ver") }) ?: try { Synth.introTrack(plan).also { if (dir != null) save(dir, "abertura-$ver", it) } } catch (e: Throwable) { null }
         }
     }
 

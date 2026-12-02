@@ -51,17 +51,16 @@ echo "linha de base: abertura a frio no emulador: primeira após instalar ${PRIM
 
 etapa "'Enviar pelo celular': abre Configurações › Contas IPTV (lig"
 # "Enviar pelo celular": abre Configurações › Contas IPTV (liga a página na rede) e envia a lista de teste
-abre --es pagina config
-key KEYCODE_DPAD_RIGHT 1
-for i in $(seq 1 12); do key KEYCODE_DPAD_UP 0.3; done
-key KEYCODE_DPAD_DOWN 1   # pula "Minha conta" (1º item) e para em Contas IPTV
-sleep 2
+# vai direto a Contas IPTV pelo atalho de teste (como em "cabeçalhos por canal"): pelas setas, a tela às vezes ainda montava
+abre --es pagina cfg:contas; sleep 3
 shot "config_contas"
 adb forward tcp:8765 tcp:8765
 URLQ=$(python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=''))" "$LISTA")
 for t in 1 2 3; do
   curl -s -m 15 -d "tipo=lista&nome=Lista+de+teste&url=$URLQ" http://127.0.0.1:8765/ > teste/celular_resposta.html && grep -q "Enviado" teste/celular_resposta.html && break
-  echo "tentativa $t sem resposta" >> teste/celular_tentativas.txt; adb shell netstat -ltn 2>/dev/null | grep 8765 >> teste/celular_tentativas.txt; sleep 4
+  echo "tentativa $t sem resposta" >> teste/celular_tentativas.txt; adb shell netstat -ltn 2>/dev/null | grep 8765 >> teste/celular_tentativas.txt
+  # reabre Contas IPTV esperando mais a cada tentativa
+  abre --es pagina cfg:contas; sleep $((3 + t * 3)); adb forward tcp:8765 tcp:8765
 done
 grep -q "Enviado" teste/celular_resposta.html && echo "celular: enviado" >> teste/resumo_extra.txt || echo "celular: FALHOU" >> teste/resumo_extra.txt
 etapa "imagem do tema Anime enviada pelo 'celular' (formulário com "
