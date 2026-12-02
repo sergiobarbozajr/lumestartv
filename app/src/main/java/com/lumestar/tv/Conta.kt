@@ -404,27 +404,31 @@ fun StatusServ(size: Int = 13) {
     }
 }
 
-/** Bloco grande da tela de entrada (Entrar / Criar cadastro / Convidado). */
+/**
+ * Perfil da tela "Selecionar conta" (nota do simulador, 02/12: mesmo layout do Stream): anel colorido com a inicial,
+ * nome e uma linha curta. O "+" tracejado é o Criar cadastro.
+ */
 @Composable
-private fun Bloco(icone: String, titulo: String, texto: String, destaque: Boolean, mod: Modifier = Modifier, onClick: () -> Unit) {
+private fun PerfilAnel(inicial: String, nome: String, linha: String, c1: Color, c2: Color, mais: Boolean = false, mod: Modifier = Modifier, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
-    val borda = if (f) Brush.linearGradient(listOf(C.a1, C.a2)) else Brush.linearGradient(listOf(C.line, C.line))
     Column(
-        mod.width(214.dp).height(196.dp)
-            .graphicsLayer { scaleX = if (f) 1.06f else 1f; scaleY = scaleX }
-            .clip(RoundedCornerShape(20.dp))
-            .background(Brush.verticalGradient(if (f) listOf(C.panel2, C.panel) else listOf(C.panel, C.bg.copy(alpha = .85f))))
-            .border(if (f) 2.dp else 1.dp, borda, RoundedCornerShape(20.dp))
+        mod.width(150.dp).graphicsLayer { scaleX = if (f) 1.06f else 1f; scaleY = scaleX }
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (f) C.a1.copy(alpha = .22f) else Color(0x14FFFFFF))
+            .border(if (f) 2.dp else 1.dp, if (f) C.a1 else Color(0x26FFFFFF), RoundedCornerShape(18.dp))
             .onFocusChanged { val n = it.isFocused; if (n && !f) Sfx.tick(); f = n }
             .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); onClick() }
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(vertical = 14.dp, horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(if (destaque || f) C.a1.copy(alpha = .25f) else C.panel2), contentAlignment = Alignment.Center) {
-            Icon(icone, if (f) C.fg else C.a1, 26.dp)
+        if (mais) Box(Modifier.size(84.dp).border(2.dp, C.a1.copy(alpha = .7f), CircleShape), contentAlignment = Alignment.Center) { T("+", 40, C.a1, FontWeight.Light) }
+        else Box(Modifier.size(84.dp).shadow(if (f) 18.dp else 8.dp, CircleShape, ambientColor = c1, spotColor = c1)
+            .border(4.dp, Brush.sweepGradient(listOf(c1, c1, Color(0x22FFFFFF), c1, Color(0x22FFFFFF), c1)), CircleShape).padding(6.dp)
+            .clip(CircleShape).background(Brush.linearGradient(listOf(c1, c2))), contentAlignment = Alignment.Center) {
+            T(inicial, 32, Color(0xFF07101C), FontWeight.Bold)
         }
-        T(titulo, 19, C.fg, FontWeight.ExtraBold)
-        T(texto, 12, C.muted, lineHeight = 17)
+        T(nome, 16, C.fg, FontWeight.Bold, maxLines = 1)
+        T(linha, 11, C.a1, FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -454,13 +458,24 @@ fun LoginDialog(st: AppState) {
                 GradientText("LumeStarTV", TextStyle(fontFamily = F.logo, fontSize = 40.sp))
             }
             when (r.etapa) {
-                "inicio" -> {
-                    T("Escolha como quer começar", 14, C.muted, FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                        Bloco("entrar", "Entrar", "Já tenho código e senha. Use também para entrar em outro aparelho.", true, Modifier.focusRequester(primeiro)) { r.msg = ""; r.etapa = "entrar" }
-                        Bloco("novo", "Criar cadastro", "Nome, sobrenome e WhatsApp. Você recebe um código e uma senha na hora.", false) { r.msg = ""; r.etapa = "cadastro" }
-                        Bloco("convidado", "Convidado", "Assista ao que já está no app. Configurações e a sua IPTV ficam travadas.", false) { Conta.escolherConvidado(); fechar() }
+                "inicio" -> Column(
+                    // "Selecionar conta" (0.16.3): mesmo layout do Stream, em vidro: perfis em anel, criar cadastro e convidado
+                    Modifier.clip(RoundedCornerShape(22.dp)).vidro(RoundedCornerShape(22.dp), borda = Brush.linearGradient(listOf(C.a1.copy(alpha = .5f), C.a2.copy(alpha = .4f)))).padding(horizontal = 26.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    T("SELECIONAR CONTA", 22, C.a1, FontWeight.Bold)
+                    T("SEUS PERFIS", 12, C.muted, FontWeight.SemiBold)
+                    val salvo = Conta.usuarioSalvo
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        PerfilAnel(if (salvo.isNotBlank()) "${salvo.first()}" else "→", if (salvo.isNotBlank()) "Minha conta" else "Entrar",
+                            if (salvo.isNotBlank()) "código $salvo" else "código e senha", Color(0xFF7FD3FF), Color(0xFFB48CFF), mod = Modifier.focusRequester(primeiro)) {
+                            r.msg = ""; if (salvo.isNotBlank() && r.u.isBlank()) r.u = salvo; r.etapa = "entrar"
+                        }
+                        PerfilAnel("C", "Convidado", "sem conta", Color(0xFFFF9AD5), Color(0xFFFFCF5A)) { Conta.escolherConvidado(); fechar() }
+                        PerfilAnel("", "Criar cadastro", "nome e WhatsApp", C.a1, C.a2, mais = true) { r.msg = ""; r.etapa = "cadastro" }
                     }
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, Color(0x33FFFFFF), Color.Transparent))))
+                    T("Convidado assiste ao que já está no app; Configurações e a sua IPTV ficam travadas. Para entrar em outro aparelho, use o mesmo código e senha.", 12, C.muted, lineHeight = 17, modifier = Modifier.width(500.dp))
                 }
                 else -> Column(
                     Modifier.width(560.dp).clip(RoundedCornerShape(20.dp)).vidro(RoundedCornerShape(20.dp), borda = Brush.linearGradient(listOf(C.a1, C.a2))).padding(24.dp),

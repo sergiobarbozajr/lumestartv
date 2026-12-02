@@ -368,7 +368,9 @@ private fun BotaoHud(modifier: Modifier, solido: Boolean, locked: Boolean, onCli
 }
 
 /** Temáticas da tela de reprodução (o cenário de fundo). */
-private val TEMAS = listOf(Triple("ferias", "Férias", R.drawable.radio_ferias), Triple("casa", "Em casa", R.drawable.radio_nacional), Triple("noite", "Noite", R.drawable.radio_mundo))
+/** Temas da tela de reprodução (0.16.3): Férias e Salão clássico em vídeo; "Salão clássico" substituiu "Em casa". */
+class TemaRadio(val first: String, val second: String, val third: Int, val video: Int?)
+private val TEMAS = listOf(TemaRadio("ferias", "Férias", R.drawable.radio_ferias, R.raw.radio_ferias), TemaRadio("salao", "Salão clássico", R.drawable.radio_salao, R.raw.radio_salao), TemaRadio("noite", "Noite", R.drawable.radio_mundo, null))
 
 /** Ícone da temática Férias: palmeira e sol, em traço. */
 @Composable
@@ -382,7 +384,12 @@ private fun IconeTema(id: String, modifier: Modifier) = Canvas(modifier) {
             listOf(-1f to .1f, 1f to .1f, -1f to .35f, 1f to .4f).forEach { (d, k) -> drawPath(Path().apply { moveTo(w * .5f, h * .32f); quadraticBezierTo(w * (.5f + d * .25f), h * (.1f + k * .3f), w * (.5f + d * .45f), h * (.35f + k * .5f)) }, b, style = st) }
             drawLine(b, Offset(w * .05f, h * .95f), Offset(w * .95f, h * .95f), w * .05f)
         }
-        "casa" -> drawPath(Path().apply { moveTo(w * .12f, h * .5f); lineTo(w * .5f, h * .15f); lineTo(w * .88f, h * .5f); moveTo(w * .22f, h * .42f); lineTo(w * .22f, h * .9f); lineTo(w * .78f, h * .9f); lineTo(w * .78f, h * .42f) }, b, style = st)
+        "salao" -> {   // vitrola
+            drawRoundRect(b, Offset(w * .12f, h * .52f), androidx.compose.ui.geometry.Size(w * .76f, h * .36f), androidx.compose.ui.geometry.CornerRadius(w * .04f), style = st)
+            drawOval(b, Offset(w * .16f, h * .45f), androidx.compose.ui.geometry.Size(w * .52f, h * .15f), style = st)
+            drawPath(Path().apply { moveTo(w * .72f, h * .52f); lineTo(w * .72f, h * .25f); lineTo(w * .84f, h * .16f) }, b, style = st)
+            drawLine(b, Offset(w * .28f, h * .7f), Offset(w * .46f, h * .7f), w * .05f)
+        }
         else -> { drawCircle(b, w * .3f, Offset(w * .5f, h * .55f), style = st); drawCircle(b, w * .06f, Offset(w * .5f, h * .55f)); drawCircle(b, w * .05f, Offset(w * .85f, h * .12f)) }
     }
 }
@@ -466,10 +473,10 @@ fun RadioPage(st: AppState, locked: Boolean) {
     // atalho de teste (adb): --es radio reproducao | NACIONAL | INTERNACIONAL | MUNDO | FAVORITOS
     val pedido = remember { (ctx as? android.app.Activity)?.intent?.getStringExtra("radio") ?: "" }
     var reproducao by remember { mutableStateOf(pedido == "reproducao") }
-    var tema by remember { mutableStateOf(TEMAS.firstOrNull { it.first == (try { PP.sp.getString("radioTema", "") } catch (e: Throwable) { "" }) } ?: TEMAS[0]) }
+    var tema by remember { mutableStateOf((try { PP.sp.getString("radioTema", "") } catch (e: Throwable) { "" }).let { id -> TEMAS.firstOrNull { it.first == (if (id == "casa") "salao" else id) } } ?: TEMAS[0]) }
     if (reproducao) {
         BackHandler { reproducao = false }
-        TelaReproducao(st, locked, tema.third) { reproducao = false }
+        TelaReproducao(st, locked, tema.third, tema.video, tema.first) { reproducao = false }
         return
     }
     var aba by remember { mutableStateOf(Aba.values().firstOrNull { it.name == pedido } ?: Aba.values().firstOrNull { it.name == (try { PP.sp.getString("radioAba", "") } catch (e: Throwable) { "" }) } ?: Aba.NACIONAL) }
