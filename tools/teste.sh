@@ -331,9 +331,9 @@ adb logcat -d | grep -E "LumeStar: (foco|filtro):" > teste/diag_filtro.txt
 if grep -q "filtro: aberto" teste/diag_filtro.txt && grep -q "filtro: escolhido" teste/diag_filtro.txt; then
   echo "ok   diagnóstico: filtro abriu e escolheu $(grep 'filtro: escolhido' teste/diag_filtro.txt | tail -1 | sed 's/.*escolhido //')" >> teste/resumo_extra.txt
 else echo "FALHOU diagnóstico: filtro do catálogo não abriu ou não escolheu" >> teste/resumo_extra.txt; echo "filtro: não abriu ou não escolheu" >> teste/falhou.txt; fi
-echo "diag filtro: foco depois de escolher = $(ultimo)"; adb logcat -d | grep "LumeStar: foco:" | tail -8 | sed 's/^.*foco: /diag filtro: foco: /'
 # volta o filtro para a 1ª opção (todos): senão a navegação abaixo roda numa categoria pequena (ex.: "Outros · 5", uma fileira só)
-case "$(ultimo)" in "chip ▾"*) key KEYCODE_DPAD_CENTER 1.2; for i in 1 2 3 4 5 6 7 8; do key KEYCODE_DPAD_UP 0.3; done; key KEYCODE_DPAD_CENTER 1.5 ;; esac
+# depois de escolher, o último foco registrado é a opção ("filtro X"): o chip volta a ter o foco sem registrar de novo
+case "$(ultimo)" in "chip ▾"*|"filtro "*) key KEYCODE_DPAD_CENTER 1.2; for i in 1 2 3 4 5 6 7 8; do key KEYCODE_DPAD_UP 0.3; done; key KEYCODE_DPAD_CENTER 1.5 ;; esac
 key KEYCODE_BACK 1
 
 etapa "navegação em Filmes: descer várias fileiras não pode levar o"
@@ -347,7 +347,6 @@ shot "nav_filmes_descendo"
 for i in $(seq 1 4); do key KEYCODE_DPAD_UP 0.7; done
 shot "nav_filmes_subindo"
 adb logcat -d | grep "LumeStar: foco:" > teste/nav_filmes.txt
-sed 's/^.*foco: /diag nav: /' teste/nav_filmes.txt | tail -25
 if grep -q "foco: menu" <(sed -n '/foco: cartão/,$p' teste/nav_filmes.txt); then
   echo "FALHOU navegação: descendo em Filmes o foco foi para o menu" >> teste/resumo_extra.txt; echo "navegação: descendo em Filmes o foco caiu no menu da esquerda" >> teste/falhou.txt
 elif [ "$(grep -c 'foco: cartão' teste/nav_filmes.txt)" -lt 6 ]; then
