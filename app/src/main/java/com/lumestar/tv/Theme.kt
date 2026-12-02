@@ -31,6 +31,9 @@ class Pal(val name: String, val bg: Color, val panel: Color, val panel2: Color, 
           val anim: Int = ANIM_DERIVA, val fumaca: Pair<Float, Float>? = null,
           /** painéis em vidro fosco (Vidro.kt) e títulos na fonte do Stream (Neon) */ val vidro: Boolean = false, val neon: Boolean = false)
 
+/** tema de quem nunca escolheu um (desde a 0.15.0, o Neon); quem escolheu outro continua com o seu */
+const val TEMA_PADRAO = "neon"
+
 const val ANIM_DERIVA = 0
 const val ANIM_PARADO = 1
 const val ANIM_FUMACA = 2
@@ -77,7 +80,7 @@ private fun space(name: String, img: Int, accent: Long, card: Long, cardHi: Long
 
 /** Cores do LumeStarTV. Mudam na hora quando o tema é trocado em Configurações › Tema do app. */
 object C {
-    var pal by mutableStateOf(THEMES.getValue("cosmos"))
+    var pal by mutableStateOf(THEMES.getValue(TEMA_PADRAO))
     val bg get() = pal.bg
     val panel get() = pal.panel
     val panel2 get() = pal.panel2
@@ -139,7 +142,7 @@ class Prefs(c: Context) {
         get() = sp.getInt("volume", 2)
         set(v) = sp.edit().putInt("volume", v).apply()
     var theme: String
-        get() = sp.getString("tema", "cosmos") ?: "cosmos"
+        get() = sp.getString("tema", TEMA_PADRAO) ?: TEMA_PADRAO
         set(v) = sp.edit().putString("tema", v).apply()
     var city: String
         get() = sp.getString("cidade", "") ?: ""
