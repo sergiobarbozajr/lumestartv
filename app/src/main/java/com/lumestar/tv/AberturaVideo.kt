@@ -43,6 +43,8 @@ fun IntroScreen(soundOn: Boolean, onDone: () -> Unit) {
     var reserva by remember { mutableStateOf(false) }
     if (reserva) { IntroCanvas(soundOn, onDone); return }
     var comecou by remember { mutableStateOf(false) }
+    // só para o relatório de erro: qual decodificador o aparelho escolheu e o formato que entrou nele
+    val diag = remember { mutableMapOf<String, String>() }
     val player = remember {
         ExoPlayer.Builder(ctx).build().apply {
             setMediaItem(MediaItem.fromUri(RawResourceDataSource.buildRawResourceUri(R.raw.abertura)))
@@ -56,10 +58,23 @@ fun IntroScreen(soundOn: Boolean, onDone: () -> Unit) {
         val l = object : Player.Listener {
             override fun onPlaybackStateChanged(s: Int) { if (s == Player.STATE_ENDED) done() }
             override fun onRenderedFirstFrame() { comecou = true }
-            override fun onPlayerError(error: PlaybackException) { Reporter.evento(ctx, "abertura", "vídeo da abertura não tocou (${error.errorCodeName}); usei a abertura em código", null); reserva = true }
+            override fun onPlayerError(error: PlaybackException) {
+                // relatório com o decodificador usado e a cadeia de causas (ex.: CodecException do chip), para separar
+                // vídeo 1080p acima do decodificador, decodificador ocupado ou defeito do chip antes de corrigir
+                Reporter.evento(ctx, "abertura", "vídeo da abertura não tocou (${error.errorCodeName}); usei a abertura em código\n" +
+                    "decodificador: ${diag["decoder"] ?: "nenhum iniciado"} · formato: ${diag["formato"] ?: "?"}\ncausas: ${PlayerDiag.causas(error)}", null)
+                reserva = true
+            }
+        }
+        val a = object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+            override fun onVideoDecoderInitialized(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, nome: String, ms: Long, d: Long) { diag["decoder"] = nome }
+            override fun onVideoInputFormatChanged(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, f: androidx.media3.common.Format, r: androidx.media3.exoplayer.DecoderReuseEvaluation?) {
+                diag["formato"] = listOfNotNull(f.codecs, if (f.height > 0) "${f.width}x${f.height}" else null).joinToString(" ")
+            }
         }
         player.addListener(l)
-        onDispose { player.removeListener(l); player.release(); Sfx.stopLong() }
+        player.addAnalyticsListener(a)
+        onDispose { player.removeListener(l); player.removeAnalyticsListener(a); player.release(); Sfx.stopLong() }
     }
     // som da abertura: toca a trilha gerada junto com a imagem. Na primeira vez depois de instalar
     // ela ainda está sendo gerada; quando fica pronta, entra já no ponto em que o vídeo está.
