@@ -77,8 +77,43 @@ object Xtream {
     private fun api(a: Account, action: String, extra: String = "") =
         "${base(a.url)}/player_api.php?username=${Net.enc(a.user)}&password=${Net.enc(a.pass)}" + (if (action.isNotEmpty()) "&action=$action" else "") + extra
 
-    /** Testa a conta e devolve um resumo (situação, validade, telas). */
+    /**
+     * Servidores de reserva (0.16.4): tenta o endereço principal e depois as reservas que o painel mandou, em ordem.
+     * Endereços curtos que redirecionam são seguidos pelo Net.open (até 6 saltos). Só troca de servidor quando o
+     * problema é de rede (não encontrou, recusou, demorou, erro 5xx); usuário ou senha errados não mudam de servidor.
+     * O endereço que funcionou vira o principal; o anterior entra nas reservas. Nenhum endereço fica escrito no código.
+     */
+    fun <T> comReserva(a: Account, f: () -> T): T {
+        val candidatos = (listOf(a.url) + a.reservas).map { it.trim() }.filter { it.isNotBlank() }.distinctBy { base(it) }
+        val original = a.url
+        var ultimo: Throwable? = null
+        for (u in candidatos) {
+            a.url = u
+            try {
+                val r = f()
+                if (base(u) != base(original)) { a.reservas = (listOf(original) + a.reservas).filter { base(it) != base(u) }.distinctBy { base(it) }; Store.saveAccounts() }
+                return r
+            } catch (e: Throwable) {
+                ultimo = e
+                if (!falhaDeRede(e)) { a.url = original; throw e }
+            }
+        }
+        a.url = original
+        throw ultimo ?: java.io.IOException("sem endereço")
+    }
+
+    private fun falhaDeRede(e: Throwable): Boolean = e is java.net.UnknownHostException || e is java.net.ConnectException ||
+        e is java.net.SocketTimeoutException || e is java.net.NoRouteToHostException || e is javax.net.ssl.SSLException ||
+        e.message?.let { it.startsWith("HTTP 5") || it == "redirecionamentos demais" || it == "redirecionamento sem destino" } == true
+
+    /** Testa a conta (com as reservas) e devolve um resumo (situação, validade, telas). */
     fun test(a: Account): String {
+        val antes = a.url
+        val r = comReserva(a) { testar(a) }
+        return if (base(a.url) != base(antes)) "$r · usando o servidor de reserva" else r
+    }
+
+    private fun testar(a: Account): String {
         val o = org.json.JSONObject(Net.text(api(a, "")))
         val ui = o.optJSONObject("user_info") ?: throw java.io.IOException("resposta sem dados da conta (não parece Xtream)")
         if (ui.optInt("auth", 0) != 1) throw java.io.IOException("usuário ou senha não aceitos")
@@ -128,7 +163,9 @@ object Xtream {
         }
     }
 
-    fun load(a: Account): List<Item> {
+    fun load(a: Account): List<Item> = comReserva(a) { carregar(a) }
+
+    private fun carregar(a: Account): List<Item> {
         val b = base(a.url); val u = Net.enc(a.user); val p = Net.enc(a.pass)
         val src = "xt:" + norm(b + "|" + a.user)
         val out = ArrayList<Item>()

@@ -73,15 +73,15 @@ async function config(db, chave, padrao = "") { const r = await um(db, "select v
 const registrar = (db, acao, usuario = "", detalhe = "") => roda(db, "insert into historico(quando,acao,usuario,detalhe) values(?,?,?,?)", agora(), acao, usuario, String(detalhe).slice(0, 300));
 
 // ---------------- Mestres IPTV (por conta) ----------------
-/** Lista dos 3 Mestres IPTV da conta: [{nome,url,usuario,senha}] (vazios quando não há). */
+/** Lista dos 3 Mestres IPTV da conta: [{nome,url,usuario,senha,reservas}] (vazios quando não há). reservas: outros endereços do mesmo servidor, em ordem. */
 async function mestres(db, k) {
   let l = [];
   try { if (k && k.iptv) l = JSON.parse(await decifra(db, k.iptv) || "[]"); } catch (e) { l = []; }
-  return [0, 1, 2].map(i => ({ nome: "", url: "", usuario: "", senha: "", ...(l[i] || {}) }));
+  return [0, 1, 2].map(i => ({ nome: "", url: "", usuario: "", senha: "", reservas: [], ...(l[i] || {}) }));
 }
 /** Resposta ao app com os Mestres preenchidos (só os completos). */
 async function comMestres(db, k, r) {
-  r.iptv = (await mestres(db, k)).map((m, i) => m.url && m.usuario ? { nome: m.nome || `Mestre IPTV ${i + 1}`, url: m.url, usuario: m.usuario, senha: m.senha } : {});
+  r.iptv = (await mestres(db, k)).map((m, i) => m.url && m.usuario ? { nome: m.nome || `Mestre IPTV ${i + 1}`, url: m.url, usuario: m.usuario, senha: m.senha, reservas: m.reservas || [] } : {});
   return r;
 }
 
@@ -235,7 +235,9 @@ async function lista(db, msg, mostrar, abrir) {
               <label>Nome<input name=iptv_nome_${i} value="${e(m.nome)}" placeholder="Mestre IPTV ${i + 1}"></label>
               <label>URL<input name=iptv_url_${i} value="${e(m.url)}" placeholder="http://servidor:porta" autocomplete=off></label>
               <label>Usuário<input name=iptv_usuario_${i} value="${e(m.usuario)}" autocomplete=off></label>
-              <label>Senha<input name=iptv_senha_${i} type=password value="${e(m.senha)}" autocomplete=new-password onfocus="this.type='text'" onblur="this.type='password'"></label></div>`).join("")}
+              <label>Senha<input name=iptv_senha_${i} type=password value="${e(m.senha)}" autocomplete=new-password onfocus="this.type='text'" onblur="this.type='password'"></label>
+              <label>Servidores de reserva (um por linha, em ordem)<textarea name=iptv_reservas_${i} rows=3 placeholder="http://reserva1:porta&#10;http://reserva2:porta" autocomplete=off>${e((m.reservas || []).join("\n"))}</textarea></label></div>`).join("")}
+            <p class=info>Reservas: se o endereço principal não responder, o app tenta os de reserva na ordem e fica no que funcionar (endereços curtos que redirecionam também valem). Usuário e senha são os mesmos. Os endereços ficam só aqui no painel, nunca no código do app.</p>
             <p class=info>Deixe URL e usuário vazios para tirar um Mestre. O cliente pode trocar no app; ao mudar aqui, o app recebe de novo.</p></fieldset>
           <label>Vence<input type=date name=vence value=${e(k.vence)} required></label>
           <label>Pago em<input type=date name=pago_em value=${e(k.pago_em)}></label>
@@ -394,10 +396,11 @@ async function postAdmin(db, req, p, ip) {
       }
       const mAntes = await mestres(db, antes);
       const mNovos = [0, 1, 2].map(i => ({ nome: String(f[`iptv_nome_${i}`] || "").trim().slice(0, 40), url: String(f[`iptv_url_${i}`] || "").trim().replace(/\/+$/, "").slice(0, 300),
-        usuario: String(f[`iptv_usuario_${i}`] || "").trim().slice(0, 120), senha: String(f[`iptv_senha_${i}`] || "").slice(0, 120) }));
+        usuario: String(f[`iptv_usuario_${i}`] || "").trim().slice(0, 120), senha: String(f[`iptv_senha_${i}`] || "").slice(0, 120),
+        reservas: String(f[`iptv_reservas_${i}`] || "").split(/\r?\n/).map(x => x.trim().replace(/\/+$/, "")).filter(Boolean).slice(0, 5).map(x => x.slice(0, 300)) }));
       if ("iptv_url_0" in f && JSON.stringify(mAntes) !== JSON.stringify(mNovos)) {
-        const ruim = mNovos.find(m => m.url && !/^https?:\/\/[^\s]+$/i.test(m.url));
-        if (ruim) msg = `URL do Mestre IPTV inválida (comece com http:// ou https://): ${ruim.url}. Os Mestres não foram salvos.`;
+        const ruim = mNovos.map(m => [m.url, ...m.reservas]).flat().find(u => u && !/^https?:\/\/[^\s]+$/i.test(u));
+        if (ruim) msg = `URL do Mestre IPTV inválida (comece com http:// ou https://): ${ruim}. Os Mestres não foram salvos.`;
         else {
           await roda(db, "update conta set iptv=? where id=?", mNovos.some(m => m.url || m.usuario) ? await cifra(db, JSON.stringify(mNovos)) : null, antes.id);
           mud.push("Mestres IPTV " + mNovos.map((m, i) => JSON.stringify(m) !== JSON.stringify(mAntes[i]) ? (i + 1) : null).filter(Boolean).join(", ") + " alterados");
