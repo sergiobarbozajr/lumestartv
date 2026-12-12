@@ -28,13 +28,37 @@ import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 
 /**
- * Abertura 0.16.3: buraco negro → clarão (amaciado) → fragmentos líquidos violeta que se atraem → "LumeStarTV" se forma →
- * descarga elétrica nas letras → feixe da esquerda para a direita → logotipo some no escuro com o estrondo final (12,4 s).
- * Vídeo pronto (res/raw/abertura.mp4, 1920×1080, 30 quadros por segundo), aqui só é tocado.
+ * Abertura 2.0 (0.16.4): buraco negro → encolhe e vira estrela → explosão com raios → as letras nascem da fumaça com faíscas →
+ * logotipo LumeStarTV, que fica parado até o estrondo final se apagar (9,6 s). Três versões prontas, escolhidas pelo aparelho:
+ * - celular em pé: res/raw/abertura_celular.mp4 (1080×1920, buraco negro e explosão de perto; o nome recua para caber inteiro);
+ * - TV 4K com a versão Full e decodificador 4K: res/raw/abertura_4k.mp4 (3840×2160, só existe na Full);
+ * - demais: res/raw/abertura.mp4 (1920×1080).
  * Encaixe pela proporção da tela: em telas mais estreitas que 16:9 (celular em pé) aparece a largura inteira,
  * sem cortar o nome. Se o vídeo não tocar, cai na abertura antiga desenhada em código.
  * Som (0.16.1): o vídeo toca mudo e a trilha gerada em código (Synth.introTrack3D) toca junto, nos tempos de Abertura3D.
  */
+/** Qual vídeo de abertura serve neste aparelho (celular em pé, TV 4K na Full, ou Full HD). */
+fun videoAbertura(ctx: android.content.Context): Int {
+    val dm = ctx.resources.displayMetrics
+    if (dm.heightPixels > dm.widthPixels) return R.raw.abertura_celular
+    val id4k = ctx.resources.getIdentifier("abertura_4k", "raw", ctx.packageName)   // só a Full traz o 4K
+    if (id4k != 0 && tela4k(ctx) && decodifica4k()) return id4k
+    return R.raw.abertura
+}
+
+private fun tela4k(ctx: android.content.Context): Boolean = try {
+    val d = (ctx.getSystemService(android.content.Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager).getDisplay(android.view.Display.DEFAULT_DISPLAY)
+    val modos = if (android.os.Build.VERSION.SDK_INT >= 23) d.supportedModes.toList() else emptyList()
+    modos.any { maxOf(it.physicalWidth, it.physicalHeight) >= 3840 }
+} catch (e: Throwable) { false }
+
+private fun decodifica4k(): Boolean = try {
+    android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos.any { ci ->
+        !ci.isEncoder && ci.supportedTypes.any { it.equals("video/hevc", true) } &&
+            ci.getCapabilitiesForType("video/hevc").videoCapabilities?.areSizeAndRateSupported(3840, 2160, 24.0) == true
+    }
+} catch (e: Throwable) { false }
+
 @OptIn(UnstableApi::class)
 @Composable
 fun IntroScreen(soundOn: Boolean, onDone: () -> Unit) {
@@ -47,7 +71,7 @@ fun IntroScreen(soundOn: Boolean, onDone: () -> Unit) {
     val diag = remember { mutableMapOf<String, String>() }
     val player = remember {
         ExoPlayer.Builder(ctx).build().apply {
-            setMediaItem(MediaItem.fromUri(RawResourceDataSource.buildRawResourceUri(R.raw.abertura)))
+            setMediaItem(MediaItem.fromUri(RawResourceDataSource.buildRawResourceUri(videoAbertura(ctx))))
             volume = 0f   // o som vem da trilha gerada (Sfx), que respeita o volume escolhido no app
             repeatMode = Player.REPEAT_MODE_OFF
             playWhenReady = true
@@ -60,7 +84,7 @@ fun IntroScreen(soundOn: Boolean, onDone: () -> Unit) {
             override fun onRenderedFirstFrame() { comecou = true }
             override fun onPlayerError(error: PlaybackException) {
                 // relatório com o decodificador usado e a cadeia de causas (ex.: CodecException do chip), para separar
-                // vídeo 1080p acima do decodificador, decodificador ocupado ou defeito do chip antes de corrigir
+                // vídeo (Full HD, em pé ou 4K) acima do decodificador, decodificador ocupado ou defeito do chip antes de corrigir
                 Reporter.evento(ctx, "abertura", "vídeo da abertura não tocou (${error.errorCodeName}); usei a abertura em código\n" +
                     "decodificador: ${diag["decoder"] ?: "nenhum iniciado"} · formato: ${diag["formato"] ?: "?"}\ncausas: ${PlayerDiag.causas(error)}", null)
                 reserva = true
