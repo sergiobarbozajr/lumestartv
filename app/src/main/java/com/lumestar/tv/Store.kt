@@ -93,7 +93,11 @@ object Secret {
     } catch (e: Throwable) { "" }
 }
 
-class Account(var name: String = "", var url: String = "", var user: String = "", var pass: String = "", var info: String = "", var ok: Boolean = false) {
+/**
+ * Conta IPTV. reservas: outros endereços do mesmo servidor (vindos do painel), tentados em ordem quando o principal falha;
+ * o que funcionar passa a ser o principal e o antigo vira reserva.
+ */
+class Account(var name: String = "", var url: String = "", var user: String = "", var pass: String = "", var info: String = "", var ok: Boolean = false, var reservas: List<String> = emptyList()) {
     val filled get() = url.isNotBlank() && user.isNotBlank() && pass.isNotBlank()
 }
 class ListSrc(var name: String, var url: String, var info: String = "")
@@ -137,7 +141,8 @@ object Store {
             val a = JSONArray(sp.getString("contas", "[]"))
             for (i in 0 until minOf(3, a.length())) {
                 val o = a.getJSONObject(i)
-                accounts[i] = Account(o.optString("name"), o.optString("url"), o.optString("user"), Secret.dec(o.optString("pass")), o.optString("info"), o.optBoolean("ok"))
+                accounts[i] = Account(o.optString("name"), o.optString("url"), o.optString("user"), Secret.dec(o.optString("pass")), o.optString("info"), o.optBoolean("ok"),
+                    o.optJSONArray("reservas")?.let { r -> (0 until r.length()).map { r.optString(it) }.filter { it.isNotBlank() } } ?: emptyList())
             }
         } catch (e: Exception) {}
         activeAcc = sp.getInt("contaAtiva", -1)
@@ -157,8 +162,9 @@ object Store {
     }
 
     fun saveAccounts() {
+        if (!::sp.isInitialized) return
         val a = JSONArray()
-        accounts.forEach { x -> a.put(JSONObject().put("name", x.name).put("url", x.url).put("user", x.user).put("pass", Secret.enc(x.pass)).put("info", x.info).put("ok", x.ok)) }
+        accounts.forEach { x -> a.put(JSONObject().put("name", x.name).put("url", x.url).put("user", x.user).put("pass", Secret.enc(x.pass)).put("info", x.info).put("ok", x.ok).put("reservas", JSONArray(x.reservas))) }
         sp.edit().putString("contas", a.toString()).putInt("contaAtiva", activeAcc).apply()
     }
 
@@ -174,10 +180,11 @@ object Store {
             val o = arr.optJSONObject(i)
             val url = o?.optString("url").orEmpty().trim(); val user = o?.optString("usuario").orEmpty().trim(); val pass = o?.optString("senha").orEmpty()
             val nome = o?.optString("nome").orEmpty().trim().ifBlank { "Mestre IPTV ${i + 1}" }
-            val marca = if (url.isBlank() || user.isBlank()) "" else java.security.MessageDigest.getInstance("SHA-256").digest("$nome|$url|$user|$pass".toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
+            val reservas = o?.optJSONArray("reservas")?.let { r -> (0 until r.length()).map { r.optString(it).trim() }.filter { it.isNotBlank() } } ?: emptyList()
+            val marca = if (url.isBlank() || user.isBlank()) "" else java.security.MessageDigest.getInstance("SHA-256").digest("$nome|$url|$user|$pass|${reservas.joinToString(",")}".toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
             val antes = sp.getString("painel_iptv_$i", "").orEmpty()
             if (marca == antes) continue
-            if (marca.isNotBlank()) { accounts[i] = Account(nome, url, user, pass, "Recebida do painel", true); mudou = true }
+            if (marca.isNotBlank()) { accounts[i] = Account(nome, url, user, pass, "Recebida do painel", true, reservas); mudou = true }
             else if (accounts[i].info == "Recebida do painel") { accounts[i] = Account(); if (activeAcc == i) activeAcc = -1; mudou = true }
             e.putString("painel_iptv_$i", marca)
         }
