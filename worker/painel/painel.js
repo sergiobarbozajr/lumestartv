@@ -732,6 +732,15 @@ async function api(db, req, p, ip, env) {
   return json(404, { ok: false });
 }
 
+/** Vídeos e base da assistente IA (0.16.5), guardados no KV "APK" com a chave ia:<arquivo> pelo painel.yml. */
+async function midiaIa(env, nome) {
+  if (!/^[a-z0-9_]{1,60}\.(mp4|json)$/.test(nome) || !env.APK) return json(404, { ok: false });
+  const v = await env.APK.get("ia:" + nome, { type: "stream" });
+  if (!v) return json(404, { ok: false });
+  const tipo = nome.endsWith(".json") ? "application/json; charset=utf-8" : "video/mp4";
+  return new Response(v, { headers: { "content-type": tipo, "cache-control": nome.endsWith(".json") ? "no-cache" : "public, max-age=86400" } });
+}
+
 export default {
   async fetch(req, env, ctx) {
     const db = env.DB, url = new URL(req.url), p = url.pathname, ip = req.headers.get("CF-Connecting-IP") || "?";
@@ -743,6 +752,7 @@ export default {
       }
       if (p === "/saude") return json(200, { ok: true });
       if (p === "/app/apk") return await baixarApk(db, url, env, ctx);
+      if (p.startsWith("/midia/ia/")) return await midiaIa(env, p.slice(10));
       if (p === "/" || p === "/admin") {
         const q = Object.fromEntries(url.searchParams);
         const temAdmin = (await um(db, "select count(*) as n from admin")).n > 0;

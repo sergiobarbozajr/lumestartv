@@ -18,8 +18,8 @@ android {
         applicationId = "com.lumestar.tv"
         minSdk = 22 // Android 5.1 (Fire TV Stick 2); o 5.0 deixou de receber atualização na Fase 1
         targetSdk = 34
-        versionCode = 164
-        versionName = "0.16.4"
+        versionCode = 165
+        versionName = "0.16.5"
         // chave padrão do TMDB: vem do segredo TMDB_KEY do GitHub na hora de compilar (nunca fica no código)
         // APK do teste automático no emulador: conta já liberada (pula o login)
         buildConfigField("boolean", "TESTE", if (project.hasProperty("teste")) "true" else "false")
@@ -108,6 +108,7 @@ android {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")   // org.json de verdade nos testes (o do Android é só um esboço)
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
     val composeBom = platform("androidx.compose:compose-bom:2024.09.03")
     implementation(composeBom)

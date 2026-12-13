@@ -23,6 +23,12 @@ jobs:
       - name: Publicar o painel (Worker + banco D1)
         working-directory: worker/painel
         run: npx --yes wrangler@3 deploy
+      - name: Enviar vídeos e base da assistente IA (KV)
+        working-directory: worker/painel
+        run: |
+          KV=$(grep -A2 'binding = "APK"' wrangler.toml | sed -nE 's/^id = "([0-9a-f]+)".*/\1/p')
+          [ -n "$KV" ] || { echo "KV APK não encontrado no wrangler.toml"; exit 1; }
+          for f in midia/ia/*; do npx --yes wrangler@3 kv key put "ia:$(basename "$f")" --path "$f" --namespace-id "$KV"; done
       - name: Conferir e guardar o endereço para o app
         run: |
           sub=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | jq -r '.result.subdomain')

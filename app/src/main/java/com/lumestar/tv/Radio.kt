@@ -673,6 +673,10 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId
         // o ambiente do filtro escolhido, atrás de tudo
         // cenário do tema: vídeo em loop (Férias, Salão clássico) ou imagem (Noite)
         if (video != null) VideoFundo(video, tema, Modifier.fillMaxSize())
+        // 0.16.5 (aprovado no Studio): o cenário "Noite" segue o tema do app — Neon ganha a malha de cores,
+        // Cósmico a paisagem "Mundo" escurecida em 40%; Férias, Salão clássico e os outros temas continuam como antes
+        else if (C.pal === THEMES["neon"]) FundoMalha(FundoStudio.NEON_REPRODUCAO)
+        else if (C.pal === THEMES["cosmos"]) FundoImagemEscura(tema, FundoStudio.COSMICO_REPRODUCAO_ESCURECER)
         else androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(tema), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color(0x1F000000), .3f to Color.Transparent, .7f to Color.Transparent, 1f to Color(0x59000000))))
         val pal = remember(temaId) { paleta(temaId) }
@@ -816,6 +820,8 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId
             // TV e tablet deitado (0.16.3, referência do Sérgio): blocos de vidro flutuando sobre o cenário —
             // Estações no alto à esquerda (com a busca dentro), volume/vidro/sino no alto à direita, "no ar" com a onda
             // no meio e uma barra mínima embaixo (Favoritos, anterior, play, próxima, Filtro)
+            // 0.16.5 (aprovado no Studio): as ondas do mar (grave) ocupam a base inteira; a barra sobe e fica logo acima delas
+            OndasOceano(tocandoAgora, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(maxHeight * .185f))
             if (estOculta) Row(Modifier.align(Alignment.TopStart).padding(start = 22.dp, top = 18.dp).vidroTema(pal, nivelVidro).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 BotaoBarra("lista", "Estações", locked = locked) { estOculta = false }
             } else Column(Modifier.align(Alignment.TopStart).padding(start = 22.dp, top = 18.dp).width(258.dp).fillMaxHeight(.5f)
@@ -864,12 +870,12 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId
                 }
             }
             // no ar: selo, local, nome e a onda em barras, no meio da tela
-            Column(Modifier.align(BiasAlignment(.22f, .2f)).fillMaxWidth(.4f).vidroTema(pal, nivelVidro).padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.align(Alignment.TopStart).padding(start = maxWidth * .366f, top = maxHeight * .34f).width(maxWidth * .4f).vidroTema(pal, nivelVidro).padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 noAr(Modifier.fillMaxWidth())
                 OndaBarras(tocandoAgora, Modifier.fillMaxWidth().height(40.dp))
             }
-            // barra mínima embaixo, com o menu do Filtro logo acima dela
-            Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 20.dp), horizontalAlignment = Alignment.End) {
+            // barra mínima acima das ondas, com o menu do Filtro logo acima dela
+            Column(Modifier.align(Alignment.BottomCenter).padding(bottom = maxHeight * .27f), horizontalAlignment = Alignment.End) {
                 if (filtroAberto) Column(Modifier.padding(bottom = 8.dp).width(170.dp).vidroTema(pal, nivelVidro, 14.dp).padding(6.dp).focusGroup(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Cena.values().forEach { c ->
                         BotaoFiltro(c.titulo, cena == c && !soFavoritas, locked) {

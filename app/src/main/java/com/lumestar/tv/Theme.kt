@@ -191,7 +191,7 @@ fun ThemeBackdrop() {
         if (C.pal.anim >= ANIM_FUMACA && !Perf.lite) TemaVivo(C.pal.anim)
     }
     else if (cb != null) androidx.compose.foundation.Image(cb, null, cena, contentScale = crop, alpha = .6f)
-    else androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(img), null, cena, contentScale = crop, alpha = if (C.pal.figura != 0) .62f else .58f)
+    else androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(img), null, cena, contentScale = crop, alpha = if (C.pal.figura != 0) .62f else if (C.pal === THEMES["neon"]) .63f else .58f) // Neon: véu 35% (Studio, 0.16.5)
     if (C.pal.figura != 0) androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomEnd) {
         // sombra no chão e o personagem, que se move mais que o cenário (está mais perto)
         androidx.compose.foundation.layout.Box(Modifier.padding(end = 70.dp, bottom = 6.dp).width(240.dp).height(28.dp)

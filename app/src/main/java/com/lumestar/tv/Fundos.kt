@@ -107,7 +107,7 @@ object Fundos {
     }
 }
 
-/** Fundo do tema Cosmo, atrás de tudo. Os outros temas usam a imagem de cenário deles. */
+/** Fundo do tema Cosmo, atrás de tudo (0.16.5: malha de cores aprovada no Studio). Os outros temas usam a imagem de cenário deles. */
 @Composable
 fun FundoCosmo(st: AppState) {
     if (C.pal.img != 0 || C.pal.custom) return
@@ -116,7 +116,8 @@ fun FundoCosmo(st: AppState) {
     val pagina = st.page
     Box(Modifier.fillMaxSize()) {
         if (pagina == "aovivo") { CenaAoVivo(estrelas); return@Box }
-        estrelas?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = .9f) }
+        // 0.16.5 (aprovado no Studio): o fundo das abas do Cosmo virou a malha de cores do Studio, sem as estrelas
+        FundoMalha(FundoStudio.COSMICO_ABAS)
         if (pagina in setOf("filmes", "series", "novelas")) {
             val cor = corDoServico(st.fundoServico)
             if (st.fundoServico.isNotEmpty() && cor != null) {
