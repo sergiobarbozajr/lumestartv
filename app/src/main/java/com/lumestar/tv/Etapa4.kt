@@ -295,7 +295,10 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
     val respostas = msgs.drop(1).count { !it.me }
     val humor = msgs.lastOrNull { !it.me }?.humor ?: HUMOR_NEUTRO
     LaunchedEffect(msgs.size) { if (msgs.isNotEmpty()) list.animateScrollToItem(msgs.size - 1) }
-    fun me(t: String) = msgs.add(Msg(true, t))
+    // 0.16.5: assistente do Studio — rosto em vídeo (fala do momento uma vez; depois a expressão de espera em loop)
+    var iaVideo by remember { mutableStateOf<Pair<java.io.File, Boolean>?>(null) }
+    LaunchedEffect(Unit) { IaBase.atualizar(ctx) }
+    fun me(t: String) { iaVideo = null; msgs.add(Msg(true, t)) }
     fun bot(t: String, a: List<Pair<String, () -> Unit>> = emptyList(), humor: Int = HUMOR_NEUTRO) = msgs.add(Msg(false, t, a, humor))
 
     // diagnóstico completo: quando um relatório novo fica pronto, ele entra na conversa
@@ -402,6 +405,43 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
         },
     )
 
+    fun falar(f: java.io.File?) { iaVideo = f?.let { it to false } }
+    fun esperar() { iaVideo = IaBase.video(ctx, IaBase.expressoes["neutra"])?.let { it to true } }
+    /** Pergunta com as palavras da pessoa: entende pela base aprovada no Studio, faz a ação e responde. */
+    fun perguntarIa(frase: String) {
+        if (frase.isBlank()) return
+        me(frase)
+        val e = IaBase.entender(frase)
+        if (e == null) { falar(IaBase.videoDe(ctx, null, "resposta")); bot(IaBase.naoEntendi); return }
+        val vence = try { java.time.LocalDate.parse(Conta.vence).let { "%02d/%02d/%d".format(it.dayOfMonth, it.monthValue, it.year) } } catch (x: Throwable) { Conta.vence.ifBlank { "a data do seu plano (veja em Conta)" } }
+        val vars = mutableMapOf("nome" to Conta.nome.ifBlank { Conta.usuario }.ifBlank { "tudo bem" }, "vencimento" to vence, "internet" to "")
+        fun responder(extra: String = "", humor: Int = HUMOR_OK, acoes: List<Pair<String, () -> Unit>> = emptyList()) {
+            falar(IaBase.videoDe(ctx, e, "resposta", "sorrindo")); bot(IaBase.preencher(e.resposta, vars) + extra, acoes, humor)
+        }
+        fun agindo() { falar(IaBase.videoDe(ctx, e, "acao", "pensando")); if (e.falaAcao.isNotBlank()) bot(e.falaAcao, humor = HUMOR_PENSANDO) }
+        when (e.acao) {
+            "teste_internet" -> { agindo(); quickSpeed { m, err ->
+                vars["internet"] = if (m == null) "sem medida agora ($err)" else "%.1f Mb/s".format(m)
+                responder(if (e.resposta.contains("{internet}")) "" else "\nSua internet agora: ${vars["internet"]}.", if (m == null || m < 5) HUMOR_ERRO else HUMOR_OK)
+            } }
+            "reiniciar_canal" -> { agindo(); responder(humor = HUMOR_PENSANDO); quick.firstOrNull { it.first.startsWith("Por que o canal") }?.second?.invoke() }
+            "som_pcm" -> { agindo(); PP.audioMode = "pcm"; responder(" Vale a partir do próximo vídeo.") }
+            "legenda" -> { agindo(); if (PP.subFonte == "off") PP.subFonte = "video"; responder() }
+            "imagem" -> { agindo(); PP.aiSharp = true; if (PP.aiUp == "off") PP.aiUp = "auto"; PP.matchHz = true
+                responder(acoes = listOf("Abrir opções de imagem" to { st.cfgSel = "video"; st.page = "config" })) }
+            "abrir_tela" -> {
+                val (pg, cfg) = when (e.tela) {
+                    "config_contas" -> "config" to "conta"; "config_iptv" -> "config" to "contas"; "config_aparencia" -> "config" to "tema"
+                    "config_player" -> "config" to "video"; "config_sistema" -> "config" to "update"; "radio_tocando" -> "radio" to ""
+                    "youtube" -> "streaming" to ""; else -> "" to ""
+                }
+                responder(acoes = if (pg.isEmpty()) emptyList() else listOf("Abrir agora" to { if (cfg.isNotEmpty()) st.cfgSel = cfg; st.page = pg }))
+            }
+            "suporte" -> { Reporter.evento(ctx, "assistente", "pedido de suporte pela assistente: $frase", null); responder() }
+            else -> responder()
+        }
+    }
+
     val chat: @Composable (Modifier) -> Unit = { mod ->
         LazyColumn(
             mod.clip(RoundedCornerShape(16.dp)).vidro(RoundedCornerShape(16.dp), tom = C.panel.copy(alpha = .84f), borda = C.a1.copy(alpha = .5f)),
@@ -421,10 +461,15 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
         Box(Modifier.fillMaxSize()) {
         FundoAssistente()
         Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            FieldRow(st, "Pergunte com suas palavras", "", locked, hint = "ex.: o canal está travando") { perguntarIa(it) }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { quick.forEach { (q, run) -> Btn(q, locked = locked) { run() } } }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 chat(Modifier.fillMaxSize())
-                Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)) { AvatarIA(110.dp, conversando, respostas, humor) }
+                Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
+                    val v = iaVideo
+                    if (v != null) AvatarVideo(v.first, 80.dp, 110.dp, v.second, onFim = { esperar() }, onFalha = { iaVideo = null })
+                    else AvatarIA(110.dp, conversando, respostas, humor)
+                }
             }
         }
         }
@@ -437,6 +482,10 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
             T("Assistente", 26, C.fg, FontWeight.ExtraBold)
             T("Diagnóstico e ajuda feitos aqui no aparelho.", 12, C.muted, lineHeight = 16)
             Spacer(Modifier.height(4.dp))
+            FieldRow(st, "Pergunte com suas palavras", "", locked, hint = "ex.: o canal está travando") { perguntarIa(it) }
+            IaBase.rev.let { }
+            IaBase.entradas.forEach { e -> e.perguntas.firstOrNull()?.let { p -> Btn(e.titulo.ifBlank { p }, locked = locked) { perguntarIa(p) } } }
+            Spacer(Modifier.height(4.dp))
             quick.forEach { (q, run) -> Btn(q, locked = locked) { run() } }
         }
         // caixa da conversa com a assistente dentro, à esquerda, sobre uma luz de chão
@@ -446,7 +495,11 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
             Box(Modifier.width(170.dp).fillMaxHeight().padding(bottom = 12.dp), contentAlignment = Alignment.BottomCenter) {
                 Box(Modifier.width(150.dp).height(22.dp).clip(androidx.compose.foundation.shape.CircleShape)
                     .background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color(0x997FC8FF), Color.Transparent))))
-                Box(Modifier.padding(bottom = 8.dp)) { AvatarIA(230.dp, conversando, respostas, humor) }
+                Box(Modifier.padding(bottom = 8.dp)) {
+                    val v = iaVideo
+                    if (v != null) AvatarVideo(v.first, 160.dp, 230.dp, v.second, onFim = { esperar() }, onFalha = { iaVideo = null })
+                    else AvatarIA(230.dp, conversando, respostas, humor)
+                }
             }
             LazyColumn(
                 Modifier.weight(1f).fillMaxSize(),

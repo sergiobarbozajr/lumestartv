@@ -1,0 +1,192 @@
+{
+ "versao": 1,
+ "estilo": "",
+ "naoEntendi": "Não entendi bem. Posso testar sua internet, ajustar imagem, som e legendas, ou abrir a tela que você quiser.",
+ "variaveis": {
+  "nome": "",
+  "vencimento": "",
+  "internet": ""
+ },
+ "expressoes": [
+  {
+   "id": "neutra",
+   "video": "neutra.mp4"
+  },
+  {
+   "id": "ouvindo",
+   "video": ""
+  },
+  {
+   "id": "pensando",
+   "video": "pensando.mp4"
+  },
+  {
+   "id": "sorrindo",
+   "video": "sorrindo.mp4"
+  },
+  {
+   "id": "piscando",
+   "video": "neutra.mp4"
+  },
+  {
+   "id": "preocupada",
+   "video": "neutra.mp4"
+  }
+ ],
+ "entradas": [
+  {
+   "id": "saudacao",
+   "titulo": "Saudação",
+   "perguntas": [
+    "oi",
+    "olá",
+    "bom dia",
+    "boa tarde",
+    "boa noite",
+    "e aí"
+   ],
+   "resposta": "Oi, {nome}! Posso testar sua internet, ajustar imagem, som e legendas, ou abrir o que você quiser.",
+   "acao": {
+    "tipo": "teste_internet"
+   },
+   "expr": {
+    "pergunta": "neutra",
+    "resposta": "sorrindo",
+    "acao": "pensando"
+   },
+   "video": {
+    "pergunta": "saudacao_pergunta.mp4",
+    "resposta": "saudacao_resposta.mp4",
+    "acao": "neutra.mp4"
+   }
+  },
+  {
+   "id": "canal_travando",
+   "titulo": "Canal travando",
+   "perguntas": [
+    "o canal está travando",
+    "tá travando",
+    "travou",
+    "imagem congelando",
+    "fica carregando"
+   ],
+   "resposta": "Vou testar sua internet e o servidor do canal. Se o problema for o servidor, troco para outra versão do canal.",
+   "falaAcao": "Só um instante, estou verificando.",
+   "acao": {
+    "tipo": "reiniciar_canal"
+   },
+   "expr": {
+    "pergunta": "preocupada",
+    "resposta": "sorrindo",
+    "acao": "pensando"
+   },
+   "video": {}
+  },
+  {
+   "id": "teste_internet",
+   "titulo": "Teste de internet",
+   "perguntas": [
+    "testa minha internet",
+    "internet lenta",
+    "velocidade da internet",
+    "minha internet está boa"
+   ],
+   "resposta": "Testando agora. Sua internet está em {internet}.",
+   "falaAcao": "Medindo a velocidade…",
+   "acao": {
+    "tipo": "teste_internet"
+   },
+   "expr": {
+    "pergunta": "ouvindo",
+    "resposta": "sorrindo",
+    "acao": "pensando"
+   },
+   "video": {
+    "pergunta": "neutra.mp4"
+   }
+  },
+  {
+   "id": "sem_som",
+   "titulo": "Problema de som",
+   "perguntas": [
+    "está sem som",
+    "som baixo",
+    "som travando",
+    "áudio picotando",
+    "não sai som"
+   ],
+   "resposta": "Vou mudar a saída de som para PCM, que resolve a maioria das TVs.",
+   "falaAcao": "Mudando a saída de som…",
+   "acao": {
+    "tipo": "som_pcm"
+   },
+   "expr": {
+    "pergunta": "preocupada",
+    "resposta": "sorrindo",
+    "acao": "pensando"
+   },
+   "video": {}
+  },
+  {
+   "id": "imagem",
+   "titulo": "Imagem ruim",
+   "perguntas": [
+    "imagem ruim",
+    "imagem escura",
+    "melhorar a imagem",
+    "imagem esticada"
+   ],
+   "resposta": "Ajustei a imagem para a sua TV. Se quiser, abro as opções de imagem para você.",
+   "acao": {
+    "tipo": "imagem"
+   },
+   "expr": {
+    "pergunta": "ouvindo",
+    "resposta": "sorrindo",
+    "acao": "pensando"
+   },
+   "video": {}
+  },
+  {
+   "id": "legendas",
+   "titulo": "Legendas",
+   "perguntas": [
+    "ligar legenda",
+    "quero legenda",
+    "aumentar a legenda",
+    "legenda pequena"
+   ],
+   "resposta": "Legendas ligadas. Dá para mudar tamanho e cor em Player e som.",
+   "acao": {
+    "tipo": "legenda"
+   },
+   "expr": {
+    "pergunta": "ouvindo",
+    "resposta": "sorrindo",
+    "acao": "pensando"
+   },
+   "video": {}
+  },
+  {
+   "id": "vencimento",
+   "titulo": "Vencimento da assinatura",
+   "perguntas": [
+    "quando vence",
+    "minha assinatura",
+    "até quando posso assistir",
+    "vencimento"
+   ],
+   "resposta": "Sua assinatura vale até {vencimento}.",
+   "acao": {
+    "tipo": "abrir_tela",
+    "tela": "config_contas"
+   },
+   "expr": {
+    "pergunta": "ouvindo",
+    "resposta": "sorrindo",
+    "acao": "neutra"
+   },
+   "video": {}
+  }
+ ]
+}

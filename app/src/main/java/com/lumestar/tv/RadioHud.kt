@@ -581,11 +581,9 @@ fun RadioPage(st: AppState, locked: Boolean) {
         val mapaAlt = minOf(maxWidth / 1.5f, maxHeight * .28f)
         val pequeno = minOf(maxWidth, maxHeight) < 480.dp
         val txt = if (pequeno) 13 else 15
-        Canvas(Modifier.fillMaxSize()) {
-            val g = 48.dp.toPx(); var x = 0f; while (x < size.width) { drawLine(Color(0x0D6F8CFF), Offset(x, 0f), Offset(x, size.height)); x += g }
-            var y = 0f; while (y < size.height) { drawLine(Color(0x0D6F8CFF), Offset(0f, y), Offset(size.width, y)); y += g }
-            drawCircle(Brush.radialGradient(listOf(Color(0x226B3CFF), Color.Transparent), Offset(size.width, size.height), size.maxDimension * .5f), size.maxDimension * .5f, Offset(size.width, size.height))
-        }
+        // 0.16.5 (aprovado no Studio): fundo radial roxo com estrelas, no lugar da grade
+        FundoRadialStudio(FundoStudio.RADIO)
+        EstrelasStudio(.8f)
         val pad = if (pequeno) 10.dp else 28.dp
         val alto = if (pequeno) 44.dp else 46.dp
         // celular em pé: a página inteira rola quando a tela é baixa, e a lista nunca fica menor que 300 dp
