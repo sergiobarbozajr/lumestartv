@@ -635,6 +635,11 @@ private val CFG = listOf(
 private fun Settings(st: AppState, locked: Boolean) {
     var sel by remember { mutableStateOf(st.cfgSel) }
     LaunchedEffect(sel) { st.cfgSel = sel }
+    // 0.16.5 (aprovado no Studio): "Tema do app" ganha o fundo em malha de cores, com um véu leve atrás da lista
+    if (sel == "tema") Box(Modifier.fillMaxSize()) {
+        FundoMalha(FundoStudio.APARENCIA)
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0x66050816), .45f to Color(0x22050816), 1f to Color.Transparent)))
+    }
     Column(Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 56.dp)) {
         Block(st, 1) { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { T("Configurações", 30, C.fg, FontWeight.ExtraBold, modifier = Modifier.weight(1f)); ContaResumo(st, locked) } }
         Spacer(Modifier.height(14.dp))

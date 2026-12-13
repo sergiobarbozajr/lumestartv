@@ -67,10 +67,13 @@ fun IntroScreen(soundOn: Boolean, onDone: () -> Unit) {
     var reserva by remember { mutableStateOf(false) }
     if (reserva) { IntroCanvas(soundOn, onDone); return }
     var comecou by remember { mutableStateOf(false) }
+    val video = remember { videoAbertura(ctx) }
+    // 0.16.5 (aprovado no Studio): na TV o vídeo novo traz o próprio som (explosão + logo); no celular segue a trilha gerada
+    val somDoVideo = video != R.raw.abertura_celular
     val player = remember {
         ExoPlayer.Builder(ctx).build().apply {
-            setMediaItem(MediaItem.fromUri(RawResourceDataSource.buildRawResourceUri(videoAbertura(ctx))))
-            volume = 0f   // o som vem da trilha gerada (Sfx), que respeita o volume escolhido no app
+            setMediaItem(MediaItem.fromUri(RawResourceDataSource.buildRawResourceUri(video)))
+            volume = if (somDoVideo && soundOn && Sfx.enabled) Sfx.gain else 0f   // som do vídeo no volume escolhido no app
             repeatMode = Player.REPEAT_MODE_OFF
             playWhenReady = true
             prepare()
@@ -88,7 +91,7 @@ fun IntroScreen(soundOn: Boolean, onDone: () -> Unit) {
     // som da abertura: toca a trilha gerada junto com a imagem. Na primeira vez depois de instalar
     // ela ainda está sendo gerada; quando fica pronta, entra já no ponto em que o vídeo está.
     LaunchedEffect(comecou) {
-        if (!comecou || !soundOn) return@LaunchedEffect
+        if (!comecou || !soundOn || somDoVideo) return@LaunchedEffect
         var espera = 0
         while (Tracks.intro3d == null && espera < 60) { delay(100); espera++ }
         val pcm = Tracks.intro3d ?: run { Reporter.evento(ctx, "abertura", "trilha da abertura não ficou pronta a tempo", null); return@LaunchedEffect }

@@ -200,3 +200,5 @@ Lições gerais:
 - `catch (e: Exception)` não pega `NoSuchMethodError`/`NoClassDefFoundError` (são `Error`): em código que depende de versão, use `Throwable`.
 - Animação pesada em hardware fraco: degradar (modo leve) em vez de manter dois apps, sempre com opção manual para o usuário.
 - Layout: medidas proporcionais à tela (com mínimo e máximo), nunca altura fixa grande.
+| 172 | Studio aprovado (13/12) levado para o app: abertura, fundos e assistente | O Studio é a fonte da verdade, mas cada tela do app é desenhada em código; o que muda no Studio não aparece sozinho no app | Abertura da TV = clipe do Sérgio (ampliado para 4K) + LumeStarTV 0,6× com o próprio som; malha de cores do Studio em Compose (FundoStudio); assistente com a base do Studio (perguntas, ação, vídeos baixados do painel em /midia/ia) e testes do "entender" | 0.16.5 |
+| 173 | Mudanças de posição do Studio não batem 1:1 com o app | O Studio desenha uma maquete da tela; o app tem outros blocos (ex.: "no ar" com selo, local e faixa) | Levar a intenção (ondas na base, barra acima delas, nome mais abaixo) em proporção da tela, e avisar o que não tem equivalente | 0.16.5 |
