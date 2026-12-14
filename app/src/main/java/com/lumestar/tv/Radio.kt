@@ -870,7 +870,8 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId
                 }
             }
             // no ar: selo, local, nome e a onda em barras, no meio da tela
-            Column(Modifier.align(Alignment.TopStart).padding(start = maxWidth * .366f, top = maxHeight * .34f).width(maxWidth * .4f).vidroTema(pal, nivelVidro).padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // 0.16.6: preso logo acima da barra (cresce para cima) — com o nome da música ele não encosta mais na barra
+            Column(Modifier.align(Alignment.BottomStart).padding(start = maxWidth * .366f, bottom = maxHeight * .27f + 84.dp).width(maxWidth * .4f).vidroTema(pal, nivelVidro).padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 noAr(Modifier.fillMaxWidth())
                 OndaBarras(tocandoAgora, Modifier.fillMaxWidth().height(40.dp))
             }
