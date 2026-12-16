@@ -1,0 +1,67 @@
+diagnóstico: pronto (2 problema(s))
+Diagnóstico completo: 2 ponto(s) para corrigir.
+
+LumeStarTV 0.16.6-full · unknown Android SDK built for x86_64 · Android 11 (API 30) · chip ranchu
+Memória do app: 17 de 576 MB · modo Modo completo automático · 2986 MB de RAM
+Conta: fora da conta · sincronização ainda não sincronizou · versão no painel conferida pelo app
+Som: modo auto · vídeo auto
+⚠ Internet: não consegui medir a velocidade.
+Listas: 405 itens (379 canais, 24 filmes, 2 episódios de série)
+
+FLUIDEZ (o app andou sozinho pelas abas)
+✓ Início: 98.9% dos quadros no tempo · pior 166 ms
+✓ Filmes: 100.0% dos quadros no tempo · pior 16 ms
+✓ Séries: 100.0% dos quadros no tempo · pior 16 ms
+✓ TV ao vivo: 98.4% dos quadros no tempo · pior 133 ms
+✓ Rádio: 100.0% dos quadros no tempo · pior 16 ms
+
+REPRODUÇÃO
+✓ Canal ao vivo "Adesso TV" tocou
+   vídeo: video/avc · avc1.42C01F · 1280x720 · decodificador OMX.android.goldfish.h264.decoder · 0 quadros perdidos
+   som: audio/mp4a-latm · mp4a.40.2 · 2 canais · 48000 Hz · decodificador c2.android.aac.decoder
+✓ Filme/série "Big Buck Bunny (2008)" tocou
+   vídeo: video/avc · avc1.42C01E · 640x360 · decodificador OMX.android.goldfish.h264.decoder · 0 quadros perdidos
+   som: audio/mp4a-latm · mp4a.40.2 · 2 canais · 44100 Hz · decodificador c2.android.aac.decoder
+⚠ Rádio: sem rádio favorita para testar (marque uma com ♥ que eu testo ela)
+
+REGISTRO (últimos avisos e erros do app)
+12-16 15:57:07.534 E/libc    (12890): Access denied finding property "vendor.display-size"
+12-16 15:57:07.593 W/com.lumestar.t(12890): Class androidx.compose.runtime.snapshots.SnapshotStateList failed lock verification and will run slower.
+12-16 15:57:07.593 W/com.lumestar.t(12890): Common causes for lock verification issues are non-optimized dex code
+12-16 15:57:07.593 W/com.lumestar.t(12890): and incorrect proguard optimizations.
+12-16 15:57:07.655 W/com.lumestar.t(12890): Accessing hidden method Landroid/view/ScrollCaptureTarget;-><init>(Landroid/view/View;Landroid/graphics/Rect;Landroid/graphics/Point;Landroid/view/ScrollCaptureCallback;)V (bla
+12-16 15:57:07.656 W/com.lumestar.t(12890): Accessing hidden method Landroid/view/ScrollCaptureSession;->getSurface()Landroid/view/Surface; (blacklist, linking, denied)
+12-16 15:57:07.656 W/com.lumestar.t(12890): Accessing hidden method Landroid/graphics/Canvas;->drawPatch(Landroid/graphics/NinePatch;Landroid/graphics/Rect;Landroid/graphics/Paint;)V (greylist-max-o, linking, denied)
+12-16 15:57:07.656 W/com.lumestar.t(12890): Accessing hidden method Landroid/graphics/Canvas;->drawPatch(Landroid/graphics/NinePatch;Landroid/graphics/RectF;Landroid/graphics/Paint;)V (greylist-max-o, linking, denied)
+12-16 15:57:07.656 W/com.lumestar.t(12890): Accessing hidden method Landroid/view/ScrollCaptureTarget;->setScrollBounds(Landroid/graphics/Rect;)V (blacklist, linking, denied)
+12-16 15:57:08.816 W/Gralloc4(12890): allocator 3.x is not supported
+12-16 15:58:10.688 E/ACodec  (12890): [OMX.android.goldfish.h264.decoder] setPortMode on output to DynamicANWBuffer failed w/ err -1010
+12-16 15:58:10.702 W/Codec2Client(12890): query -- param skipped: index = 1107298332.
+12-16 15:58:10.702 W/Codec2Client(12890): query -- param skipped: index = 1342179345.
+12-16 15:58:10.702 W/Codec2Client(12890): query -- param skipped: index = 2415921170.
+12-16 15:58:10.702 W/Codec2Client(12890): query -- param skipped: index = 1610614798.
+12-16 15:58:10.702 E/FMQ     (12890): grantorIdx must be less than 3
+12-16 15:58:10.702 E/FMQ     (12890): grantorIdx must be less than 3
+12-16 15:58:10.703 E/ion     (12890): ioctl c0044901 failed with code -1: Inappropriate ioctl for device
+12-16 15:58:10.703 E/FMQ     (12890): grantorIdx must be less than 3
+12-16 15:58:10.720 E/FMQ     (12890): grantorIdx must be less than 3
+12-16 15:58:19.586 E/EGL_emulation(12890): eglQueryContext 32c0  EGL_BAD_ATTRIBUTE
+12-16 15:58:19.586 E/EGL_emulation(12890): tid 13076: eglQueryContext(2019): error 0x3004 (EGL_BAD_ATTRIBUTE)
+12-16 15:58:19.614 W/Codec2Client(12890): query -- param skipped: index = 1342179345.
+12-16 15:58:19.614 W/Codec2Client(12890): query -- param skipped: index = 2415921170.
+12-16 15:58:19.614 W/Codec2Client(12890): query -- param skipped: index = 1610614798.
+12-16 15:58:22.009 E/ACodec  (12890): [OMX.android.goldfish.h264.decoder] setPortMode on output to DynamicANWBuffer failed w/ err -1010
+12-16 15:58:22.064 W/Codec2Client(12890): query -- param skipped: index = 1107298332.
+12-16 15:58:22.064 W/CCodec  (12890): This behavior is subject to change. It is recommended that app developers double check whether the requested max input size is in reasonable range.
+12-16 15:58:22.065 W/Codec2Client(12890): query -- param skipped: index = 1342179345.
+12-16 15:58:22.065 W/Codec2Client(12890): query -- param skipped: index = 2415921170.
+12-16 15:58:22.065 W/Codec2Client(12890): query -- param skipped: index = 1610614798.
+12-16 15:58:22.065 E/FMQ     (12890): grantorIdx must be less than 3
+12-16 15:58:22.065 E/FMQ     (12890): grantorIdx must be less than 3
+12-16 15:58:22.066 E/FMQ     (12890): grantorIdx must be less than 3
+12-16 15:58:22.127 E/FMQ     (12890): grantorIdx must be less than 3
+12-16 15:58:37.055 E/EGL_emulation(12890): eglQueryContext 32c0  EGL_BAD_ATTRIBUTE
+12-16 15:58:37.055 E/EGL_emulation(12890): tid 13102: eglQueryContext(2019): error 0x3004 (EGL_BAD_ATTRIBUTE)
+12-16 15:58:37.081 W/Codec2Client(12890): query -- param skipped: index = 1342179345.
+12-16 15:58:37.081 W/Codec2Client(12890): query -- param skipped: index = 2415921170.
+12-16 15:58:37.081 W/Codec2Client(12890): query -- param skipped: index = 1610614798.

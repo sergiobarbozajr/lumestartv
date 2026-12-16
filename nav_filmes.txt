@@ -1,0 +1,16 @@
+12-16 15:50:50.414  9545  9545 I LumeStar: foco: menu filmes
+12-16 15:50:52.013  9545  9545 I LumeStar: foco: saiu do menu (filmes)
+12-16 15:50:52.014  9545  9545 I LumeStar: foco: chip ▾  Todos · 7
+12-16 15:50:53.779  9545  9545 I LumeStar: foco: botão Mais informações
+12-16 15:50:54.697  9545  9545 I LumeStar: foco: botão ♡ Minha lista
+12-16 15:50:55.639  9545  9545 I LumeStar: foco: chip Ordem: A–Z
+12-16 15:50:56.571  9545  9545 I LumeStar: foco: lupa
+12-16 15:50:59.543  9545  9545 I LumeStar: foco: cartão
+12-16 15:51:00.827  9545  9545 I LumeStar: foco: cartão
+12-16 15:51:02.107  9545  9545 I LumeStar: foco: cartão
+12-16 15:51:03.379  9545  9545 I LumeStar: foco: cartão
+12-16 15:51:03.398  9545  9545 I LumeStar: foco: cartão
+12-16 15:51:12.256  9545  9545 I LumeStar: foco: cartão
+12-16 15:51:13.555  9545  9545 I LumeStar: foco: cartão
+12-16 15:51:14.855  9545  9545 I LumeStar: foco: chip ▾  Todos · 7
+12-16 15:51:16.164  9545  9545 I LumeStar: foco: botão Mais informações
