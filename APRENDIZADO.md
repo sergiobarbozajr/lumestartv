@@ -1,6 +1,23 @@
 # Registro de aprendizagem e correção — LumeStarTV
 
 Cada fechamento ou falha vira uma entrada: **sintoma → causa → correção → versão**.
+
+## Palavras-chave (consultar antes de cada etapa)
+Uma linha por lição; quando o assunto voltar, a correção já vem aplicada.
+
+| Palavra-chave | Lição |
+|---|---|
+| `#graphql-bloqueado` | `gh pr create` e `gh release download` são recusados (GraphQL bloqueado): usar `gh api` (REST) |
+| `#ci-instavel` | o teste do emulador "foco preso no menu em: inicio" pode falhar 1× com código já aprovado: repetir só o job que falhou; 2 falhas = investigar |
+| `#rede-bloqueada` | daqui não se abre o endereço do painel: conferir pelo registro do CI ou pedir ao Sérgio para abrir no navegador |
+| `#apk-peso` | vídeo novo no APK: 4K em HEVC (crf 25–27) e 1080p em H.264 em 2 passadas; conferir quanto o APK cresceu |
+| `#studio-para-app` | o Studio é maquete: levar a intenção em proporção da tela e listar o que não tem equivalente |
+| `#midia-pelo-painel` | mídia grande sai do APK e vai pelo painel (KV), com cache no aparelho |
+| `#margem-antes-de-entregar` | calcular onde a tela pode quebrar (alturas fixas × posições proporcionais) antes de publicar |
+| `#abertura-de-versao-antiga` | qualquer abertura antiga pode ser refeita a partir da etiqueta da versão (código + som originais) |
+| `#transicao-pelo-clarao` | emendar dois vídeos entrando com a câmera no clarão de um e saindo dele no outro |
+| `#fim-no-nome-completo` | em cortes, achar o quadro em que o nome fica inteiro e só depois escurecer |
+| `#oled` | acabamento OLED: quase-preto vira preto de verdade; 4K em HEVC 10 bits só onde o decodificador aceita Main10 |
 Aparelho de referência do piso: **Fire TV Stick 2ª geração (tank, AFTT)** — Fire OS 5.2.9.5, Android 5.1.1 (API 22), MT8127 quad Cortex-A7 32-bit, 895 MB de RAM.
 
 Como investigar um fechamento:
@@ -202,3 +219,5 @@ Lições gerais:
 - Layout: medidas proporcionais à tela (com mínimo e máximo), nunca altura fixa grande.
 | 172 | Studio aprovado (13/12) levado para o app: abertura, fundos e assistente | O Studio é a fonte da verdade, mas cada tela do app é desenhada em código; o que muda no Studio não aparece sozinho no app | Abertura da TV = clipe do Sérgio (ampliado para 4K) + LumeStarTV 0,6× com o próprio som; malha de cores do Studio em Compose (FundoStudio); assistente com a base do Studio (perguntas, ação, vídeos baixados do painel em /midia/ia) e testes do "entender" | 0.16.5 |
 | 173 | Mudanças de posição do Studio não batem 1:1 com o app | O Studio desenha uma maquete da tela; o app tem outros blocos (ex.: "no ar" com selo, local e faixa) | Levar a intenção (ondas na base, barra acima delas, nome mais abaixo) em proporção da tela, e avisar o que não tem equivalente | 0.16.5 |
+| 174 | Tela de reprodução da Rádio (TV): o bloco "no ar" podia encostar ~10 dp na barra quando aparecia o nome da música | Bloco preso pelo topo (34% da altura) e a barra presa por baixo (27%): alturas fixas em dp × posições proporcionais | Bloco preso logo acima da barra (cresce para cima) | 0.16.6 |
+| 175 | Abertura 3.0: buraco negro do clipe 16.4 + nome líquido, 4K OLED, celular em pé | Pedido do Sérgio (13–14/12) | Vídeos com o próprio som nas três versões; 4K em HEVC 10 bits só com decodificador Main10; a trilha gerada da abertura deixou de ser preparada | 0.16.6 |
