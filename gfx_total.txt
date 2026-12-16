@@ -1,0 +1,65 @@
+Applications Graphics Acceleration Info:
+Uptime: 1174734 Realtime: 1174734
+
+** Graphics info for pid 10941 [com.lumestar.tv] **
+
+Stats since: 1131989121483ns
+Total frames rendered: 2192
+Janky frames: 2026 (92.43%)
+50th percentile: 19ms
+90th percentile: 22ms
+95th percentile: 28ms
+99th percentile: 200ms
+Number Missed Vsync: 16
+Number High input latency: 2155
+Number Slow UI thread: 29
+Number Slow bitmap uploads: 0
+Number Slow issue draw commands: 31
+Number Frame deadline missed: 37
+HISTOGRAM: 5ms=0 6ms=0 7ms=0 8ms=0 9ms=0 10ms=0 11ms=0 12ms=0 13ms=3 14ms=4 15ms=33 16ms=208 17ms=382 18ms=440 19ms=389 20ms=308 21ms=170 22ms=64 23ms=26 24ms=15 25ms=15 26ms=9 27ms=12 28ms=11 29ms=10 30ms=5 31ms=5 32ms=6 34ms=4 36ms=6 38ms=8 40ms=3 42ms=5 44ms=5 46ms=5 48ms=5 53ms=2 57ms=0 61ms=2 65ms=2 69ms=1 73ms=0 77ms=0 81ms=0 85ms=0 89ms=1 93ms=1 97ms=0 101ms=0 105ms=0 109ms=0 113ms=0 117ms=0 121ms=0 125ms=0 129ms=1 133ms=0 150ms=3 200ms=4 250ms=3 300ms=2 350ms=2 400ms=2 450ms=1 500ms=1 550ms=2 600ms=0 650ms=0 700ms=0 750ms=1 800ms=2 850ms=0 900ms=0 950ms=1 1000ms=0 1050ms=0 1100ms=1 1150ms=1 1200ms=0 1250ms=0 1300ms=0 1350ms=0 1400ms=0 1450ms=0 1500ms=0 1550ms=0 1600ms=0 1650ms=0 1700ms=0 1750ms=0 1800ms=0 1850ms=0 1900ms=0 1950ms=0 2000ms=0 2050ms=0 2100ms=0 2150ms=0 2200ms=0 2250ms=0 2300ms=0 2350ms=0 2400ms=0 2450ms=0 2500ms=0 2550ms=0 2600ms=0 2650ms=0 2700ms=0 2750ms=0 2800ms=0 2850ms=0 2900ms=0 2950ms=0 3000ms=0 3050ms=0 3100ms=0 3150ms=0 3200ms=0 3250ms=0 3300ms=0 3350ms=0 3400ms=0 3450ms=0 3500ms=0 3550ms=0 3600ms=0 3650ms=0 3700ms=0 3750ms=0 3800ms=0 3850ms=0 3900ms=0 3950ms=0 4000ms=0 4050ms=0 4100ms=0 4150ms=0 4200ms=0 4250ms=0 4300ms=0 4350ms=0 4400ms=0 4450ms=0 4500ms=0 4550ms=0 4600ms=0 4650ms=0 4700ms=0 4750ms=0 4800ms=0 4850ms=0 4900ms=0 4950ms=0
+50th gpu percentile: 2ms
+90th gpu percentile: 7ms
+95th gpu percentile: 8ms
+99th gpu percentile: 16ms
+GPU HISTOGRAM: 1ms=669 2ms=534 3ms=69 4ms=81 5ms=124 6ms=262 7ms=247 8ms=105 9ms=10 10ms=7 11ms=14 12ms=17 13ms=10 14ms=9 15ms=7 16ms=7 17ms=2 18ms=9 19ms=2 20ms=1 21ms=0 22ms=0 23ms=0 24ms=0 25ms=0 4950ms=3
+Font Cache (CPU):
+  Size: 79.31 kB 
+  Glyph Count: 85 
+CPU Caches:
+GPU Caches:
+  Other:
+    Other: 21.86 KB (1 entry)
+    Buffer Object: 15.55 KB (4 entries)
+  Shadow Gaussian Falloff:
+    Texture: 128.00 bytes (1 entry)
+  SW Path Mask:
+    Texture: 24.80 KB (2 entries)
+  Image:
+    Texture: 1.10 MB (7 entries)
+  Scratch:
+    RenderTarget: 1.88 MB (10 entries)
+    Buffer Object: 206.00 KB (6 entries)
+    Texture: 583.07 KB (41 entries)
+Other Caches:
+                         Current / Maximum
+  Layer Info:
+    GlLayer size 0x0
+  Layers Total           0.00 KB (numLayers = 1)
+Total GPU memory usage:
+  3993373 bytes, 3.81 MB (2.91 MB is purgeable)
+
+
+Pipeline=Skia (OpenGL)
+Profile data in ms:
+
+	com.lumestar.tv/com.lumestar.tv.MainActivity/android.view.ViewRootImpl@9655c8b (visibility=0)
+View hierarchy:
+
+  com.lumestar.tv/com.lumestar.tv.MainActivity/android.view.ViewRootImpl@9655c8b
+  9 views, 12.69 kB of render nodes
+
+
+Total ViewRootImpl   : 1
+Total attached Views : 9
+Total RenderNode     : 12.69 kB (used) / 44.66 kB (capacity)
+

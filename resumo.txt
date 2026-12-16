@@ -1,0 +1,54 @@
+== Navegacao pelo controle (GPU simulada do emulador) ==
+Total frames rendered: 2192
+Janky frames: 2026 (92.43%)
+50th percentile: 19ms
+90th percentile: 22ms
+99th percentile: 200ms
+linha de base: APK 51.5 MB (arm64 6.8 MB · armeabi-v7a 6.7 MB · x86_64 de teste 7.4 MB)
+linha de base: APK publicável deste nível (lite) ≈ 44.1 MB
+linha de base: abertura a frio no emulador: primeira após instalar 1139 ms · 904 ms(sistema 934 ms) 713 ms(sistema 742 ms) 796 ms(sistema 823 ms) (meta em aparelho: lite < 1500 ms, full < 1200 ms)
+celular: enviado
+tema anime: recebido
+controle: pagina ok
+controle: sem codigo recusado
+== cabeçalhos por canal ==
+ok   /ref/m3u/ tocou com o cabeçalho certo
+ok   /ua/m3u/ tocou com o cabeçalho certo
+ok   /both/json/ tocou com o cabeçalho certo
+ok   /both/kodi/ tocou com o cabeçalho certo
+ok   servidor recusou o canal sem cabeçalho (o teste é válido)
+ok   capa do JSON (campo capa) carregou
+ok   conversor mpeg2: converteu e tocou (começando com mpeg4)
+ok   conversor ac3: converteu e tocou (começando com mpeg4)
+ok   diagnóstico: menu → conteúdo → menu em 17 abas
+ok   diagnóstico: filtro abriu e escolheu Outros
+ok   navegação em Filmes: desceu e subiu sem cair no menu (7 cartões)
+ok   fluidez: Início, Filmes e Séries sem tremor nem pulo de foco
+ok   diagnóstico completo do Assistente (tv): (3 problema(s))
+     ⚠ Internet: não consegui medir a velocidade.
+     ⚠ Início: 97.5% dos quadros no tempo · pior 416 ms
+     ✓ Filmes: 100.0% dos quadros no tempo · pior 16 ms
+     ✓ Séries: 100.0% dos quadros no tempo · pior 16 ms
+     ✓ TV ao vivo: 100.0% dos quadros no tempo · pior 16 ms
+     ✓ Rádio: 100.0% dos quadros no tempo · pior 16 ms
+     ✓ Canal ao vivo "Adesso TV" tocou
+     ✓ Filme/série "Big Buck Bunny (2008)" tocou
+     ⚠ Rádio: sem rádio favorita para testar (marque uma com ♥ que eu testo ela)
+ok   diagnóstico completo do Assistente (celular): (2 problema(s))
+     ⚠ Internet: não consegui medir a velocidade.
+     ✓ Início: 98.7% dos quadros no tempo · pior 166 ms
+     ✓ Filmes: 100.0% dos quadros no tempo · pior 16 ms
+     ✓ Séries: 100.0% dos quadros no tempo · pior 16 ms
+     ✓ TV ao vivo: 98.4% dos quadros no tempo · pior 116 ms
+     ✓ Rádio: 100.0% dos quadros no tempo · pior 16 ms
+     ✓ Canal ao vivo "Adesso TV" tocou
+     ✓ Filme/série "Big Buck Bunny (2008)" tocou
+     ⚠ Rádio: sem rádio favorita para testar (marque uma com ♥ que eu testo ela)
+medida rolagem por toque em filmes: quadros atrasados 90 (27.03%) · 90% em até 19ms
+medida rolagem por toque em radio: quadros atrasados 131 (92.91%) · 90% em até 24ms
+medida rolagem por toque no tablet (Filmes): quadros atrasados 88 (52.07%) · 90% em até 26ms
+12-16 15:32:20.813 14496 14496 I LumeStar: enviar pelo celular: desligado
+12-16 15:32:20.814 14496 14543 I LumeStar: enviar pelo celular: parou de ouvir (Socket closed)
+12-16 15:32:20.861 14496 14496 I LumeStar: enviar pelo celular: ouvindo na porta 8765
+12-16 15:32:21.315 14496 14671 I LumeStar: atualização: same 0.16.5
+12-16 15:32:21.961 14496 14496 I LumeStar: versões agrupadas: 42 títulos em 405 itens
