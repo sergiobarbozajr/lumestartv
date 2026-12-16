@@ -28,14 +28,13 @@ import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 
 /**
- * Abertura 2.0 (0.16.4): buraco negro → encolhe e vira estrela → explosão com raios → as letras nascem da fumaça com faíscas →
- * logotipo LumeStarTV, que fica parado até o estrondo final se apagar (9,6 s). Três versões prontas, escolhidas pelo aparelho:
- * - celular em pé: res/raw/abertura_celular.mp4 (1080×1920, buraco negro e explosão de perto; o nome recua para caber inteiro);
- * - TV 4K com a versão Full e decodificador 4K: res/raw/abertura_4k.mp4 (3840×2160, só existe na Full);
+ * Abertura 3.0 (0.16.6, aprovada no Studio): buraco negro do clipe 16.4 → a câmera entra no clarão da explosão →
+ * o nome LumeStarTV nasce líquido do clarão, com as faíscas e os anéis do big bang da 0.12.0 por cima (10 s).
+ * Acabamento OLED: o quase-preto é preto de verdade. Três versões prontas, escolhidas pelo aparelho:
+ * - celular em pé: res/raw/abertura_celular.mp4 (1080×1920, a cena no meio e a própria cena desfocada em cima e embaixo);
+ * - TV 4K com a versão Full e decodificador HEVC 10 bits em 4K: res/raw/abertura_4k.mp4 (3840×2160, só existe na Full);
  * - demais: res/raw/abertura.mp4 (1920×1080).
- * Encaixe pela proporção da tela: em telas mais estreitas que 16:9 (celular em pé) aparece a largura inteira,
- * sem cortar o nome. Se o vídeo não tocar, cai na abertura antiga desenhada em código.
- * Som (0.16.1): o vídeo toca mudo e a trilha gerada em código (Synth.introTrack3D) toca junto, nos tempos de Abertura3D.
+ * Som: os três vídeos trazem o próprio som, no volume escolhido no app. Se o vídeo não tocar, cai na abertura em código.
  */
 /** Qual vídeo de abertura serve neste aparelho (celular em pé, TV 4K na Full, ou Full HD). */
 fun videoAbertura(ctx: android.content.Context): Int {
@@ -52,10 +51,13 @@ private fun tela4k(ctx: android.content.Context): Boolean = try {
     modos.any { maxOf(it.physicalWidth, it.physicalHeight) >= 3840 }
 } catch (e: Throwable) { false }
 
+/** Decodificador HEVC que toca 4K a 24 quadros e em 10 bits (Main10), como o vídeo 4K da abertura. */
 private fun decodifica4k(): Boolean = try {
     android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos.any { ci ->
-        !ci.isEncoder && ci.supportedTypes.any { it.equals("video/hevc", true) } &&
-            ci.getCapabilitiesForType("video/hevc").videoCapabilities?.areSizeAndRateSupported(3840, 2160, 24.0) == true
+        if (ci.isEncoder || ci.supportedTypes.none { it.equals("video/hevc", true) }) return@any false
+        val cap = ci.getCapabilitiesForType("video/hevc")
+        cap.videoCapabilities?.areSizeAndRateSupported(3840, 2160, 24.0) == true &&
+            cap.profileLevels.any { it.profile == android.media.MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10 }
     }
 } catch (e: Throwable) { false }
 
@@ -68,14 +70,12 @@ fun IntroScreen(soundOn: Boolean, onDone: () -> Unit) {
     if (reserva) { IntroCanvas(soundOn, onDone); return }
     var comecou by remember { mutableStateOf(false) }
     val video = remember { videoAbertura(ctx) }
-    // 0.16.5 (aprovado no Studio): na TV o vídeo novo traz o próprio som (explosão + logo); no celular segue a trilha gerada
-    val somDoVideo = video != R.raw.abertura_celular
     // só para o relatório de erro: qual decodificador o aparelho escolheu e o formato que entrou nele
     val diag = remember { mutableMapOf<String, String>() }
     val player = remember {
         ExoPlayer.Builder(ctx).build().apply {
             setMediaItem(MediaItem.fromUri(RawResourceDataSource.buildRawResourceUri(video)))
-            volume = if (somDoVideo && soundOn && Sfx.enabled) Sfx.gain else 0f   // som do vídeo no volume escolhido no app
+            volume = if (soundOn && Sfx.enabled) Sfx.gain else 0f   // som do próprio vídeo, no volume escolhido no app
             repeatMode = Player.REPEAT_MODE_OFF
             playWhenReady = true
             prepare()
@@ -102,15 +102,6 @@ fun IntroScreen(soundOn: Boolean, onDone: () -> Unit) {
         player.addListener(l)
         player.addAnalyticsListener(a)
         onDispose { player.removeListener(l); player.removeAnalyticsListener(a); player.release(); Sfx.stopLong() }
-    }
-    // som da abertura: toca a trilha gerada junto com a imagem. Na primeira vez depois de instalar
-    // ela ainda está sendo gerada; quando fica pronta, entra já no ponto em que o vídeo está.
-    LaunchedEffect(comecou) {
-        if (!comecou || !soundOn || somDoVideo) return@LaunchedEffect
-        var espera = 0
-        while (Tracks.intro3d == null && espera < 60) { delay(100); espera++ }
-        val pcm = Tracks.intro3d ?: run { Reporter.evento(ctx, "abertura", "trilha da abertura não ficou pronta a tempo", null); return@LaunchedEffect }
-        Sfx.playLong(pcm, player.currentPosition / 1000f)
     }
     // aparelho que não mostra o primeiro quadro em 4 s: abertura em código
     LaunchedEffect(Unit) { delay(4000); if (!comecou) reserva = true }

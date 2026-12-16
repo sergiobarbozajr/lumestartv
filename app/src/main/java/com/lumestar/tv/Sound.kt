@@ -576,8 +576,8 @@ object Tracks {
         val ver = try { c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: "0" } catch (e: Exception) { "0" }
         pasta = dir; versao = ver
         kotlin.concurrent.thread(name = "sons-abertura", priority = if (comAbertura) Thread.MAX_PRIORITY else Thread.MIN_PRIORITY) {
-            // só a trilha da abertura em vídeo, que é a que toca hoje (a antiga, em código, é gerada só se precisar)
-            if (comAbertura) intro3d = load(dir, "abertura5-$ver") ?: try { Synth.introTrack3D().also { save(dir, "abertura5-$ver", it) } } catch (e: Throwable) { null }
+            // 0.16.6: os vídeos da abertura trazem o próprio som; a trilha gerada não é mais preparada (menos trabalho ao abrir).
+            // A da abertura antiga em código continua sendo gerada só se ela precisar entrar (prepararAntiga).
             opening = load(dir, "buraco-$ver") ?: try { Synth.openingTrack().also { save(dir, "buraco-$ver", it) } } catch (e: Throwable) { null }
             dir.listFiles()?.forEach { if (!it.name.endsWith("-$ver.pcm")) it.delete() }
         }
