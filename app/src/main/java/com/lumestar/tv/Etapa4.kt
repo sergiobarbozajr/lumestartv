@@ -405,8 +405,8 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
         },
     )
 
-    fun falar(f: java.io.File?) { iaVideo = f?.let { it to false } }
-    fun esperar() { iaVideo = IaBase.video(ctx, IaBase.expressoes["neutra"])?.let { it to true } }
+    fun falar(f: java.io.File?) { iaVideo = if (IA_ANIMADA) f?.let { it to false } else null }
+    fun esperar() { iaVideo = if (IA_ANIMADA) IaBase.video(ctx, IaBase.expressoes["neutra"])?.let { it to true } else null }
     /** Pergunta com as palavras da pessoa: entende pela base aprovada no Studio, faz a ação e responde. */
     fun perguntarIa(frase: String) {
         if (frase.isBlank()) return
@@ -466,9 +466,9 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 chat(Modifier.fillMaxSize())
                 Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
-                    val v = iaVideo
+                    val v = if (IA_ANIMADA) iaVideo else null
                     if (v != null) AvatarVideo(v.first, 80.dp, 110.dp, v.second, onFim = { esperar() }, onFalha = { iaVideo = null })
-                    else AvatarIA(110.dp, conversando, respostas, humor)
+                    else if (IA_ANIMADA) AvatarIA(110.dp, conversando, respostas, humor)
                 }
             }
         }
@@ -496,9 +496,9 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
                 Box(Modifier.width(150.dp).height(22.dp).clip(androidx.compose.foundation.shape.CircleShape)
                     .background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color(0x997FC8FF), Color.Transparent))))
                 Box(Modifier.padding(bottom = 8.dp)) {
-                    val v = iaVideo
+                    val v = if (IA_ANIMADA) iaVideo else null
                     if (v != null) AvatarVideo(v.first, 160.dp, 230.dp, v.second, onFim = { esperar() }, onFalha = { iaVideo = null })
-                    else AvatarIA(230.dp, conversando, respostas, humor)
+                    else if (IA_ANIMADA) AvatarIA(230.dp, conversando, respostas, humor)
                 }
             }
             LazyColumn(

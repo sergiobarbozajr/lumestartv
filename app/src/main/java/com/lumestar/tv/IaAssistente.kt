@@ -36,6 +36,9 @@ import java.text.Normalizer
  * (/midia/ia/base.json); os vídeos são baixados do painel (/midia/ia/<arquivo>) e guardados em filesDir/ia.
  * Sem vídeo baixado, a assistente usa as imagens de sempre (AvatarIA).
  */
+/** Animações do avatar da IA (vídeos e expressões). Desligadas por enquanto: a assistente responde só com texto. */
+const val IA_ANIMADA = false
+
 object IaBase {
     class Entrada(
         val id: String, val titulo: String, val perguntas: List<String>, val resposta: String, val falaAcao: String,

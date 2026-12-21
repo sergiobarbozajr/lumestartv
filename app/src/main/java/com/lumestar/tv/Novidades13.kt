@@ -71,12 +71,15 @@ fun BotoesBaixar(st: AppState, it: Item, locked: Boolean, celular: Boolean = fal
 @Composable
 fun BaixadosPanel(st: AppState, locked: Boolean) {
     Baixados.rev.let { }
+    var escolhidos by remember { mutableStateOf(setOf<String>()) }
+    val marcados = Baixados.lista.filter { it.id in escolhidos }
     T("Filmes baixados do servidor IPTV para assistir sem internet. O download continua com o app fechado (aparece nas notificações) e dá para assistir enquanto baixa. Apague quando quiser: o espaço volta na hora.", 13, C.muted, lineHeight = 19)
     KV(listOf("Baixados" to "${Baixados.lista.size} filme(s)", "Espaço usado" to Baixados.gb(Baixados.usado()), "Espaço livre" to Baixados.gb(Baixados.livre())))
     if (!Conta.podeBaixar) T("Downloads não liberados para esta conta. Fale com o suporte.", 12, C.bad)
     if (Baixados.lista.isEmpty()) T("Nenhum filme baixado. Abra um filme e use ⬇ Baixar ou ⬇ Baixar em 4K.", 12, C.dim)
     Baixados.lista.toList().forEach { b ->
         Row(Modifier.clip(RoundedCornerShape(12.dp)).background(C.panel).padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Btn(if (b.id in escolhidos) "☑" else "☐", on = b.id in escolhidos, locked = locked) { escolhidos = if (b.id in escolhidos) escolhidos - b.id else escolhidos + b.id }
             Column(Modifier.width(300.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 T(b.titulo + if (b.ano > 0) " (${b.ano})" else "", 14, C.fg, FontWeight.Bold, maxLines = 1)
                 val q = if (b.q4k && b.aviso.isBlank()) "4K" else "original"
@@ -94,7 +97,16 @@ fun BaixadosPanel(st: AppState, locked: Boolean) {
             Btn(if (b.ativo) "Cancelar" else "🗑 Apagar", locked = locked) { Baixados.apagar(b); st.say(if (b.ativo) "Download cancelado e apagado" else "\"${b.titulo}\" apagado") }
         }
     }
-    if (Baixados.lista.size > 1) Btn("Apagar todos", locked = locked) { Baixados.apagarTudo(); st.say("Todos os filmes baixados foram apagados") }
+    if (Baixados.lista.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        val todos = Baixados.lista.all { it.id in escolhidos }
+        Btn(if (todos) "Desmarcar todos" else "Selecionar todos", locked = locked) { escolhidos = if (todos) emptySet() else Baixados.lista.map { it.id }.toSet() }
+        if (marcados.isNotEmpty()) Btn("🗑 Apagar selecionados (${marcados.size})", locked = locked) {
+            val n = marcados.size
+            marcados.forEach { Baixados.apagar(it) }
+            escolhidos = emptySet(); st.say("$n filme(s) apagado(s)")
+        }
+        Btn("Apagar todos", locked = locked) { Baixados.apagarTudo(); escolhidos = emptySet(); st.say("Todos os filmes baixados foram apagados") }
+    }
 }
 
 @Composable

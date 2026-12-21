@@ -125,6 +125,17 @@ private val MORE = listOf(
 fun MobileApp(prefs: Prefs, args: LaunchArgs, finish: () -> Unit) {
     val st = remember { AppState(prefs) }
     var intro by remember { mutableStateOf(prefs.intro && !args.skipIntro) }
+    // celular: deitado durante a abertura e o filme; fora deles gira sozinho (tablet: livre)
+    val ctx = LocalContext.current
+    val tocando = st.player != null
+    LaunchedEffect(intro, tocando) {
+        val a = ctx as? Activity ?: return@LaunchedEffect
+        a.requestedOrientation = when {
+            intro || tocando -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            isTablet(a) -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+            else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR
+        }
+    }
     androidx.compose.runtime.CompositionLocalProvider(LocalMWin provides rememberMWin()) {
     Box(Modifier.fillMaxSize().background(C.bg)) {
         MobileShell(st, args, finish)
@@ -160,8 +171,6 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
     val playing = st.player != null
     LaunchedEffect(playing) {
         val a = act ?: return@LaunchedEffect
-        a.requestedOrientation = if (playing) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            else if (isTablet(a)) ActivityInfo.SCREEN_ORIENTATION_FULL_USER else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         val c = WindowCompat.getInsetsController(a.window, a.window.decorView)
         if (playing) { c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE; c.hide(WindowInsetsCompat.Type.systemBars()) } else c.show(WindowInsetsCompat.Type.systemBars())
     }
