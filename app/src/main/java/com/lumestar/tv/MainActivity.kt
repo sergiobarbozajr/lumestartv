@@ -21,8 +21,9 @@ class MainActivity : ComponentActivity() {
         phone = when (intent?.getStringExtra("modo")) { "tv" -> false; "celular" -> true; else -> isPhone(this) }
         if (phone) {
             // celular: em pé, com as barras do sistema; o conteúdo desenha por baixo delas (padding nas telas)
+            // gira sozinho; já abre deitado, para a abertura e os filmes
             requestedOrientation = if (isTablet(this)) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
-                else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         } else {
             requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
