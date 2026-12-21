@@ -40,7 +40,7 @@ object Diagnostico {
     fun iniciar(st: AppState, act: Activity) {
         if (rodando) return
         job = escopo.launch {
-            val r = StringBuilder(); var prob = 0
+            val r = StringBuilder(); var prob = 0; var interrompido = false
             fun linha(t: String) { r.append(t).append('\n') }
             fun ruim(t: String) { prob++; linha("⚠ $t") }
             try {
@@ -109,12 +109,14 @@ object Diagnostico {
                 estado = "Lendo o registro do app…"
                 val log = withContext(Dispatchers.IO) { registro() }
                 if (log.isNotBlank()) { linha("\nREGISTRO (últimos avisos e erros do app)"); linha(log) }
-            } catch (e: kotlinx.coroutines.CancellationException) { linha("\n(diagnóstico interrompido)"); throw e
+            } catch (e: kotlinx.coroutines.CancellationException) { interrompido = true; linha("\n(diagnóstico interrompido)"); throw e
             } catch (e: Throwable) { ruim("O diagnóstico parou: ${PlayerDiag.causas(e)}") }
             finally {
                 try { if (st.player != null) st.closePlayer() } catch (e: Throwable) {}
                 try { irPara?.invoke("assistente") ?: run { st.page = "assistente" } } catch (e: Throwable) {}
-                val cab = if (prob == 0) "Diagnóstico completo: tudo certo." else "Diagnóstico completo: $prob ponto(s) para corrigir."
+                // parado no meio (tecla Voltar): não chamar de "completo", senão o relatório parcial parece um erro do app
+                val cab = if (interrompido) "Diagnóstico interrompido (tecla Voltar) antes do fim" + (if (prob > 0) ": $prob ponto(s) até ali." else ".")
+                    else if (prob == 0) "Diagnóstico completo: tudo certo." else "Diagnóstico completo: $prob ponto(s) para corrigir."
                 relatorio = "$cab\n\n$r".trim(); problemas = prob; estado = ""; versao++
                 android.util.Log.i("LumeStar", "diagnóstico: pronto ($prob problema(s))\n$relatorio")
                 if (!BuildConfig.TESTE) try { Reporter.evento(act.applicationContext, "diagnostico", relatorio, null) } catch (e: Throwable) {} // o do teste automático não vai ao suporte
