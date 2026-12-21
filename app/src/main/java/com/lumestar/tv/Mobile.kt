@@ -298,7 +298,7 @@ private fun MRow(st: AppState, title: String, items: List<Item>, menu: (Item) ->
         }
         val win = LocalMWin.current
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(items.take(40), key = { it.id }) { i -> MCard(st, i, caption?.invoke(i), if (i.kind == LIVE) win.liveW else win.cardW, menu) }
+            items(items.distinctBy { it.id }.take(40), key = { it.id }) { i -> MCard(st, i, caption?.invoke(i), if (i.kind == LIVE) win.liveW else win.cardW, menu) }
         }
     }
 }
@@ -349,8 +349,8 @@ private fun MHome(st: AppState, go: (String) -> Unit) {
     val (menuItem, setMenu) = rememberMenu(st)
     val hero = remember(Catalog.rev) { heroFrom(Catalog.items.filter { Catalog.visible(it) && it.kind != LIVE }, 5) }
     val cont = Store.progress.entries.sortedByDescending { it.value.at }.mapNotNull { itemFor(it.key) }.distinctBy { it.id }
-    val favs = Store.favs.mapNotNull { itemFor(it) }
-    val seen = Store.seen.mapNotNull { itemFor(it) }
+    val favs = Store.favs.mapNotNull { itemFor(it) }.distinctBy { it.id }
+    val seen = Store.seen.mapNotNull { itemFor(it) }.distinctBy { it.id } // episódios da mesma série viram o mesmo item (#50)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         if (Catalog.items.isEmpty()) MEmpty(st, go)
         if (hero.isNotEmpty()) {
@@ -445,7 +445,7 @@ private fun MLive(st: AppState) {
         }
         if (list.isEmpty()) T("Nenhum canal ao vivo. Adicione sua lista em Mais › Configurações.", 13, C.muted, modifier = Modifier.padding(16.dp))
         LazyColumn(contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
-            items(list, key = { it.id }) { c ->
+            items(list.distinctBy { it.id }, key = { it.id }) { c ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { openItem(st, c) }.padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.width(64.dp).height(40.dp).clip(RoundedCornerShape(9.dp)).background(coverBrush(c.title)), contentAlignment = Alignment.Center) {
                         if (c.logo.isNotBlank()) Img(c.logo, 128, 80, Modifier.fillMaxSize(), crop = false) else T(c.title.take(3).uppercase(), 12, Color.White, FontWeight.ExtraBold)
@@ -528,7 +528,7 @@ private fun MSeletorCatalogo(atual: String, pres: List<Pair<String, Int>>, onPic
 private fun MGrid(st: AppState, list: List<Item>, menu: (Item) -> Unit) {
     val live = list.isNotEmpty() && list.all { it.kind == LIVE }
     LazyVerticalGrid(GridCells.Adaptive(if (live) 160.dp else 104.dp), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
-        items(list, key = { it.id }) { i -> MCard(st, i, width = 400, menu = menu) }
+        items(list.distinctBy { it.id }, key = { it.id }) { i -> MCard(st, i, width = 400, menu = menu) }
     }
 }
 
