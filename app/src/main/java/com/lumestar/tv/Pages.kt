@@ -107,7 +107,7 @@ fun HomePage(st: AppState, locked: Boolean) {
         }
     }
     Box(Modifier.fillMaxSize()) {
-    LazyColumn(Modifier.fillMaxSize().semFugirParaOMenu(lista, scope), state = lista, contentPadding = PaddingValues(bottom = 40.dp)) {
+    LazyColumn(Modifier.fillMaxSize().semFugirParaOMenu(lista, scope).barraNeon(lista), state = lista, contentPadding = PaddingValues(bottom = 40.dp)) {
         // cada bloco tem chave fixa: o que aparece depois (novidades, notícias, destaques) não empurra o que está na tela
         item(key = "destaque") {
             if (hero.isNotEmpty()) Hero(st, hero, locked) else Column(Modifier.height(Medidas.destaque).padding(start = 28.dp, top = 56.dp)) {
@@ -200,7 +200,7 @@ fun TabPage(st: AppState, tab: String, title: String, desc: String, locked: Bool
     val lista = rememberLazyListState(); val scope = rememberCoroutineScope()
     DisposableEffect(tab, rowsKey) { onDispose { st.fundo = null; st.fundoPedido = null } }
     Box(Modifier.fillMaxSize()) {
-    LazyColumn(Modifier.fillMaxSize().semFugirParaOMenu(lista, scope), state = lista, contentPadding = PaddingValues(bottom = 40.dp)) {
+    LazyColumn(Modifier.fillMaxSize().semFugirParaOMenu(lista, scope).barraNeon(lista), state = lista, contentPadding = PaddingValues(bottom = 40.dp)) {
         item { if (heroL.isNotEmpty()) Hero(st, heroL, locked) else Head(title, desc) }
         if (top != null) item { top() }
         item {
@@ -260,7 +260,7 @@ fun ReleasesPage(st: AppState, locked: Boolean) {
     val lista = rememberLazyListState(); val scope = rememberCoroutineScope()
     DisposableEffect(Unit) { onDispose { st.fundo = null; st.fundoPedido = null } }
     Box(Modifier.fillMaxSize()) {
-    LazyColumn(Modifier.fillMaxSize().semFugirParaOMenu(lista, scope), state = lista, contentPadding = PaddingValues(bottom = 40.dp)) {
+    LazyColumn(Modifier.fillMaxSize().semFugirParaOMenu(lista, scope).barraNeon(lista), state = lista, contentPadding = PaddingValues(bottom = 40.dp)) {
         item { if (heroL.isNotEmpty()) Hero(st, heroL, locked) else Head("Lançamentos", "Tudo da sua lista com lançamento em ${Catalog.year}.") }
         item { Loading() }
         item {

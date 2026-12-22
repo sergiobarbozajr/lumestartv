@@ -421,8 +421,8 @@ private fun TopBar(st: AppState) {
     val cristal = C.cristal
     Row(
         Modifier.fillMaxWidth().padding(top = 16.dp, end = 24.dp).graphicsLayer { alpha = Opening.block(st.openT, 0) }
-            .then(if (cristal) Modifier.clip(RoundedCornerShape(18.dp)).background(Brush.horizontalGradient(listOf(Color(0x99101630), Color(0x80181F44))))
-                .border(1.dp, Color(0x24FFFFFF), RoundedCornerShape(18.dp)).padding(horizontal = 22.dp, vertical = 10.dp) else Modifier),
+            .then(if (cristal) Modifier.clip(RoundedCornerShape(18.dp)).background(Brush.horizontalGradient(if (Rolagem.rolado) listOf(Color(0xE60B1024), Color(0xD10B1024)) else listOf(Color(0x99101630), Color(0x80181F44))))
+                .border(1.dp, if (Rolagem.rolado) Color(0x6100F0FF) else Color(0x24FFFFFF), RoundedCornerShape(18.dp)).padding(horizontal = 22.dp, vertical = 10.dp) else Modifier),
         horizontalArrangement = if (cristal) Arrangement.SpaceBetween else Arrangement.End, verticalAlignment = Alignment.CenterVertically
     ) {
         if (cristal) T("LumeStarTV", 22, C.a1, FontWeight.ExtraBold)
