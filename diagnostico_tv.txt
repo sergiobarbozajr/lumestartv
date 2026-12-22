@@ -1,0 +1,67 @@
+diagnóstico: pronto (3 problema(s))
+Diagnóstico completo: 3 ponto(s) para corrigir.
+
+LumeStarTV 0.16.8-lite · unknown Android SDK built for x86_64 · Android 11 (API 30) · chip ranchu
+Memória do app: 9 de 576 MB · modo Modo completo automático · 2986 MB de RAM
+Conta: fora da conta · sincronização ainda não sincronizou · versão no painel conferida pelo app
+Som: modo auto · vídeo auto
+⚠ Internet: não consegui medir a velocidade.
+Listas: 405 itens (380 canais, 23 filmes, 2 episódios de série)
+
+FLUIDEZ (o app andou sozinho pelas abas)
+⚠ Início: 98.5% dos quadros no tempo · pior 266 ms
+✓ Filmes: 100.0% dos quadros no tempo · pior 16 ms
+✓ Séries: 100.0% dos quadros no tempo · pior 16 ms
+✓ TV ao vivo: 100.0% dos quadros no tempo · pior 16 ms
+✓ Rádio: 100.0% dos quadros no tempo · pior 16 ms
+
+REPRODUÇÃO
+✓ Canal ao vivo "Adesso TV" tocou
+   vídeo: video/avc · avc1.42C01F · 1280x720 · decodificador OMX.android.goldfish.h264.decoder · 0 quadros perdidos
+   som: audio/mp4a-latm · mp4a.40.2 · 2 canais · 48000 Hz · decodificador c2.android.aac.decoder
+✓ Filme/série "Big Buck Bunny (2008)" tocou
+   vídeo: video/avc · avc1.42C01E · 640x360 · decodificador OMX.android.goldfish.h264.decoder · 0 quadros perdidos
+   som: audio/mp4a-latm · mp4a.40.2 · 2 canais · 44100 Hz · decodificador c2.android.aac.decoder
+⚠ Rádio: sem rádio favorita para testar (marque uma com ♥ que eu testo ela)
+
+REGISTRO (últimos avisos e erros do app)
+12-22 05:13:10.005 W/Codec2Client(12858): query -- param skipped: index = 1342179345.
+12-22 05:13:10.005 W/Codec2Client(12858): query -- param skipped: index = 2415921170.
+12-22 05:13:10.005 W/Codec2Client(12858): query -- param skipped: index = 1610614798.
+12-22 05:13:10.005 E/FMQ     (12858): grantorIdx must be less than 3
+12-22 05:13:10.005 E/FMQ     (12858): grantorIdx must be less than 3
+12-22 05:13:10.006 E/ion     (12858): ioctl c0044901 failed with code -1: Inappropriate ioctl for device
+12-22 05:13:10.006 E/FMQ     (12858): grantorIdx must be less than 3
+12-22 05:13:10.008 E/FMQ     (12858): grantorIdx must be less than 3
+12-22 05:13:24.954 E/EGL_emulation(12858): eglQueryContext 32c0  EGL_BAD_ATTRIBUTE
+12-22 05:13:24.954 E/EGL_emulation(12858): tid 13016: eglQueryContext(2019): error 0x3004 (EGL_BAD_ATTRIBUTE)
+12-22 05:13:24.963 W/Codec2Client(12858): query -- param skipped: index = 1342179345.
+12-22 05:13:24.963 W/Codec2Client(12858): query -- param skipped: index = 2415921170.
+12-22 05:13:24.963 W/Codec2Client(12858): query -- param skipped: index = 1610614798.
+12-22 05:13:27.048 E/ACodec  (12858): [OMX.android.goldfish.h264.decoder] setPortMode on output to DynamicANWBuffer failed w/ err -1010
+12-22 05:13:27.064 W/Codec2Client(12858): query -- param skipped: index = 1107298332.
+12-22 05:13:27.065 W/Codec2Client(12858): query -- param skipped: index = 1342179345.
+12-22 05:13:27.065 W/Codec2Client(12858): query -- param skipped: index = 2415921170.
+12-22 05:13:27.065 W/Codec2Client(12858): query -- param skipped: index = 1610614798.
+12-22 05:13:27.065 E/FMQ     (12858): grantorIdx must be less than 3
+12-22 05:13:27.065 E/FMQ     (12858): grantorIdx must be less than 3
+12-22 05:13:27.066 E/FMQ     (12858): grantorIdx must be less than 3
+12-22 05:13:27.068 E/FMQ     (12858): grantorIdx must be less than 3
+12-22 05:13:27.438 E/ACodec  (12858): [OMX.android.goldfish.h264.decoder] setPortMode on output to DynamicANWBuffer failed w/ err -1010
+12-22 05:13:27.494 W/Codec2Client(12858): query -- param skipped: index = 1107298332.
+12-22 05:13:27.494 W/CCodec  (12858): This behavior is subject to change. It is recommended that app developers double check whether the requested max input size is in reasonable range.
+12-22 05:13:27.495 W/Codec2Client(12858): query -- param skipped: index = 1342179345.
+12-22 05:13:27.495 W/Codec2Client(12858): query -- param skipped: index = 2415921170.
+12-22 05:13:27.495 W/Codec2Client(12858): query -- param skipped: index = 1610614798.
+12-22 05:13:27.496 E/FMQ     (12858): grantorIdx must be less than 3
+12-22 05:13:27.496 E/FMQ     (12858): grantorIdx must be less than 3
+12-22 05:13:27.507 E/FMQ     (12858): grantorIdx must be less than 3
+12-22 05:13:27.511 E/FMQ     (12858): grantorIdx must be less than 3
+12-22 05:13:28.317 W/Codec2Client(12858): query -- param skipped: index = 1342179345.
+12-22 05:13:28.317 W/Codec2Client(12858): query -- param skipped: index = 2415921170.
+12-22 05:13:28.317 W/Codec2Client(12858): query -- param skipped: index = 1610614798.
+12-22 05:13:42.454 E/EGL_emulation(12858): eglQueryContext 32c0  EGL_BAD_ATTRIBUTE
+12-22 05:13:42.454 E/EGL_emulation(12858): tid 13052: eglQueryContext(2019): error 0x3004 (EGL_BAD_ATTRIBUTE)
+12-22 05:13:42.462 W/Codec2Client(12858): query -- param skipped: index = 1342179345.
+12-22 05:13:42.462 W/Codec2Client(12858): query -- param skipped: index = 2415921170.
+12-22 05:13:42.462 W/Codec2Client(12858): query -- param skipped: index = 1610614798.

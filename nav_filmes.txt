@@ -1,0 +1,16 @@
+12-22 05:07:31.803  9637  9637 I LumeStar: foco: menu filmes
+12-22 05:07:33.478  9637  9637 I LumeStar: foco: saiu do menu (filmes)
+12-22 05:07:33.478  9637  9637 I LumeStar: foco: chip ▾  Todos · 6
+12-22 05:07:35.293  9637  9637 I LumeStar: foco: botão Mais informações
+12-22 05:07:36.219  9637  9637 I LumeStar: foco: botão ♡ Minha lista
+12-22 05:07:37.133  9637  9637 I LumeStar: foco: chip Ordem: A–Z
+12-22 05:07:38.046  9637  9637 I LumeStar: foco: lupa
+12-22 05:07:40.977  9637  9637 I LumeStar: foco: cartão
+12-22 05:07:42.260  9637  9637 I LumeStar: foco: cartão
+12-22 05:07:43.598  9637  9637 I LumeStar: foco: cartão
+12-22 05:07:43.625  9637  9637 I LumeStar: foco: cartão
+12-22 05:07:53.901  9637  9637 I LumeStar: foco: cartão
+12-22 05:07:55.179  9637  9637 I LumeStar: foco: cartão
+12-22 05:07:55.211  9637  9637 I LumeStar: foco: cartão
+12-22 05:07:56.440  9637  9637 I LumeStar: foco: chip ▾  Todos · 6
+12-22 05:07:57.705  9637  9637 I LumeStar: foco: botão Mais informações

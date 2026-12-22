@@ -1,0 +1,17 @@
+menu inicio  →  botão Mais informações  ←  menu inicio
+menu pesquisa  →  saiu do menu (pesquisa)  ←  menu pesquisa
+menu aovivo  →  botão ▶ Assistir ao vivo  ←  menu aovivo
+menu lista  →  lupa  ←  menu lista
+menu streaming  →  saiu do menu (streaming)  ←  menu streaming
+menu lancamentos  →  botão Mais informações  ←  menu lancamentos
+menu filmes  →  botão Mais informações  ←  menu filmes
+menu series  →  botão Mais informações  ←  menu series
+menu novelas  →  lupa  ←  menu novelas
+menu infantil  →  chip ▾  Todos · 41  ←  menu infantil
+menu documentarios  →  chip Ordem: A–Z  ←  menu documentarios
+menu esportes  →  cartão  ←  menu esportes
+menu noticias  →  cartão  ←  menu noticias
+menu musicas  →  cartão  ←  menu musicas
+menu radio  →  saiu do menu (radio)  ←  menu radio
+menu assistente  →  botão Diagnóstico completo (eu testo o app sozinha)  ←  menu assistente
+menu config  →  saiu do menu (config)  ←  menu config
