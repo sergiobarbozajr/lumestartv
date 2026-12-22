@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -111,6 +112,7 @@ object Fundos {
 @Composable
 fun FundoCosmo(st: AppState) {
     if (C.pal.img != 0 || C.pal.custom) return
+    if (C.cristal) { FundoCristal(); return }
     var estrelas by remember { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(Unit) { estrelas = withContext(Dispatchers.Default) { try { Fundos.estrelas() } catch (e: Throwable) { null } } }
     val pagina = st.page
@@ -219,4 +221,20 @@ private fun silhueta(d: DrawScope, base: Float, amp: Float, freq: Float, fase: F
         lineTo(w, h); close()
     }
     d.drawPath(p, cor)
+}
+
+
+/** Fundo vivo do tema Cristal: duas auroras (roxa e ciano) à deriva e uma luz suave que segue o cartão em foco. Parado no modo leve. */
+@Composable
+fun FundoCristal() {
+    val t = if (Perf.lite) 0f else androidx.compose.animation.core.rememberInfiniteTransition(label = "cristal").animateFloat(
+        0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(18000, easing = androidx.compose.animation.core.LinearEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "t").value
+    val alvo = Fluidez.foco
+    val luz = androidx.compose.animation.core.animateOffsetAsState(alvo ?: Offset(-9999f, -9999f), androidx.compose.animation.core.tween(600), label = "luz").value
+    Canvas(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF161E42), C.bg), center = Offset(1600f, 150f), radius = 2200f))) {
+        val w = size.width; val h = size.height
+        drawRect(Brush.radialGradient(listOf(Color(0x2E8A2BE2), Color(0x148A2BE2), Color.Transparent), center = Offset(w * (.25f + .2f * t), h * (.3f + .15f * t)), radius = w * .6f))
+        drawRect(Brush.radialGradient(listOf(Color(0x2600F0FF), Color(0x121E3A8A), Color.Transparent), center = Offset(w * (.8f - .2f * t), h * (.7f - .2f * t)), radius = w * .55f))
+        if (alvo != null) drawRect(Brush.radialGradient(listOf(Color(0x2400F0FF), Color(0x0F8A2BE2), Color.Transparent), center = luz, radius = w * .32f))
+    }
 }

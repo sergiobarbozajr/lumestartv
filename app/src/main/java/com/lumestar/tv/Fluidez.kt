@@ -1,5 +1,7 @@
 package com.lumestar.tv
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 
 /**
@@ -9,6 +11,8 @@ import androidx.compose.ui.geometry.Offset
  * Também conta quantas vezes o foco pula sozinho depois de uma tecla.
  */
 object Fluidez {
+    /** Posição do cartão em foco, para o fundo vivo do tema Cristal acompanhar. */
+    var foco by androidx.compose.runtime.mutableStateOf<Offset?>(null)
     private var pos: Offset? = null
     private var desde = 0L
     @Volatile var tremores = 0; private set
@@ -19,6 +23,7 @@ object Fluidez {
 
     /** Posição (na tela) do cartão em foco, a cada vez que ele é posicionado. */
     fun posicao(p: Offset, pagina: String) {
+        if (C.cristal) foco = p
         val agora = android.os.SystemClock.uptimeMillis()
         val antes = pos
         pos = p

@@ -150,9 +150,9 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
         Box(
             Modifier.fillMaxWidth().height(h)
                 // selecionado: brilho colorido curto, rente à borda (não sobe até o título da fileira)
-                .shadow(if (f) 7.dp else 0.dp, RoundedCornerShape(10.dp), ambientColor = C.a1, spotColor = C.a1)
-                .clip(RoundedCornerShape(10.dp)).background(coverBrush(it.title))
-                .border(if (f) 2.dp else 0.dp, if (f) Color.White else Color.Transparent, RoundedCornerShape(10.dp))
+                .shadow(if (f) (if (C.cristal) 14.dp else 7.dp) else 0.dp, RoundedCornerShape(if (C.cristal) 14.dp else 10.dp), ambientColor = C.a1, spotColor = C.a1)
+                .clip(RoundedCornerShape(if (C.cristal) 14.dp else 10.dp)).background(coverBrush(it.title))
+                .border(if (f) 2.dp else if (C.cristal) 1.dp else 0.dp, if (f) (if (C.cristal) C.a1 else Color.White) else if (C.cristal) Color(0x24FFFFFF) else Color.Transparent, RoundedCornerShape(if (C.cristal) 14.dp else 10.dp))
         ) {
 
             Tmdb.rev.let { }

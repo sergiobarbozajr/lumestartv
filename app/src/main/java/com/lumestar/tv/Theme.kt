@@ -45,6 +45,9 @@ val THEMES = linkedMapOf(
     // Neon: o estilo do LumeStar Stream (vidro fosco, ciano e vermelho neon) aplicado no app todo
     "neon" to Pal("Neon", Color(0xFF060A12), Color(0x75121C2E), Color(0x991A2740), Color(0x33A0DCFF), Color(0xFFA9B7CC), Color(0xFF7A8AA6),
         Color(0xFF34E2D6), Color(0xFFFF3B5C), Color(0x8C34E2D6), R.drawable.tema_neon, anim = ANIM_PARADO, vidro = true, neon = true),
+    // Cristal (0.16.8): pele da referência de 22/12 — vidro, ciano e roxo, fundo vivo que acompanha o foco. Só visual: menus e botões iguais.
+    "cristal" to Pal("Cristal", Color(0xFF060812), Color(0x73141C3A), Color(0x99182244), Color(0x1FFFFFFF), Color(0xFF94A3B8), Color(0xFF64748B),
+        Color(0xFF00F0FF), Color(0xFF8A2BE2), Color(0x8C00F0FF), anim = ANIM_PARADO, neon = true),
     // temas de personagem: cenário + personagem (recortado quando o desenho veio com fundo liso)
     // cenas prontas (personagem no cenário, à direita; a esquerda fica escura atrás do menu)
     "samurai" to space("Samurai na Casa de Chá", R.drawable.tema_samurai, 0xFFFFB067, 0xFF2A1E16, 0xFF38281D, 0xFF231912, 0xFFFBEBDD, 0xFFE4CDB5,
@@ -80,6 +83,8 @@ private fun space(name: String, img: Int, accent: Long, card: Long, cardHi: Long
 
 /** Cores do LumeStarTV. Mudam na hora quando o tema é trocado em Configurações › Tema do app. */
 object C {
+    /** Tema Cristal ligado: cantos maiores, brilho ciano no foco, barra superior flutuante e fundo vivo. */
+    val cristal get() = pal === THEMES["cristal"]
     var pal by mutableStateOf(THEMES.getValue(TEMA_PADRAO))
     val bg get() = pal.bg
     val panel get() = pal.panel
