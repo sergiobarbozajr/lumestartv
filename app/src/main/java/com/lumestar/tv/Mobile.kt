@@ -140,7 +140,11 @@ fun MobileApp(prefs: Prefs, args: LaunchArgs, finish: () -> Unit) {
     Box(Modifier.fillMaxSize().background(C.bg)) {
         MobileShell(st, args, finish)
         if (intro) Box(Modifier.fillMaxSize().background(Color.Black).clickable { Sfx.stopLong(); intro = false }) {
-            DesignScale { IntroScreen(prefs.sounds) { intro = false } }
+            // só começa o vídeo depois que a tela deitou (senão ele escolhe a versão em pé e fica pequeno no meio); no máximo 1,2 s de espera
+            val deitada = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            var esperou by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { kotlinx.coroutines.delay(1200); esperou = true }
+            if (deitada || esperou) DesignScale { IntroScreen(prefs.sounds) { intro = false } }
         }
     }
     }

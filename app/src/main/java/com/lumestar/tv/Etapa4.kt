@@ -296,6 +296,7 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
     val humor = msgs.lastOrNull { !it.me }?.humor ?: HUMOR_NEUTRO
     LaunchedEffect(msgs.size) { if (msgs.isNotEmpty()) list.animateScrollToItem(msgs.size - 1) }
     // 0.16.5: assistente do Studio — rosto em vídeo (fala do momento uma vez; depois a expressão de espera em loop)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var iaVideo by remember { mutableStateOf<Pair<java.io.File, Boolean>?>(null) }
     LaunchedEffect(Unit) { IaBase.atualizar(ctx) }
     fun me(t: String) { iaVideo = null; msgs.add(Msg(true, t)) }
@@ -361,6 +362,18 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
                     "new" -> { if (r.apkUrl != null && !BuildConfig.TESTE) st.updAsk = true; bot("Achei a versão ${r.remote} (você está na $local). Já abri o aviso para atualizar.\n$auto", humor = HUMOR_OK) }
                     "same" -> bot("Você já está na versão mais nova ($local).\n$auto", humor = HUMOR_OK)
                     else -> bot("Não consegui procurar agora. Confira a internet e tente de novo; o app também tenta sozinho na próxima vez que abrir.", humor = HUMOR_ERRO)
+                }
+            }
+        },
+        // pedido de 21/12: puxar já a mudança de servidor/listas feita no painel, sem ir em Configurações
+        "Atualizar sistema de IPTV" to {
+            me("Atualizar sistema de IPTV"); bot("Buscando suas listas e o servidor no painel…", humor = HUMOR_PENSANDO)
+            Conta.atualizar {
+                scope.launch {
+                    Catalog.refresh(ctx)                                  // se o painel já iniciou a recarga, este pedido só espera
+                    var t = 0
+                    while (Catalog.loading && t < 120) { kotlinx.coroutines.delay(500); t++ }
+                    bot("Pronto. ${Catalog.status}", humor = HUMOR_OK)
                 }
             }
         },

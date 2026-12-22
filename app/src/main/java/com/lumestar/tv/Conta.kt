@@ -331,11 +331,11 @@ object Conta {
 
     fun escolherConvidado() { convidado = true; conferirAcesso() }
 
-    /** Confere a conta no máximo a cada 2 min (ao voltar para o app e ao fechar um vídeo). */
+    /** Confere a conta no máximo a cada 30 s (ao voltar para o app e ao fechar um vídeo). */
     private var ultConf = 0L
     fun conferirDeNovo() {
         val agora = SystemClock.elapsedRealtime()
-        if (!logado || agora - ultConf < 120_000) return
+        if (!logado || agora - ultConf < 30_000) return
         ultConf = agora; atualizar()
     }
 
