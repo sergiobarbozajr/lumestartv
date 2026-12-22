@@ -49,6 +49,10 @@ object Diagnostico {
                 val rt = Runtime.getRuntime()
                 linha("LumeStarTV ${BuildConfig.VERSION_NAME} · ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · chip ${Build.HARDWARE}")
                 linha("Memória do app: ${(rt.totalMemory() - rt.freeMemory()) / 1_048_576} de ${rt.maxMemory() / 1_048_576} MB · modo ${Perf.reason}")
+                val hz = frequenciaDaTela(act)
+                // quadro "no tempo" = até 1,5 quadro da tela (mín. 34 ms, como era em 60 Hz): numa TV em 24/25 Hz todo quadro dura 40 ms e não é travamento
+                val limite = maxOf(34, kotlin.math.ceil(1500.0 / hz).toInt())
+                linha("Tela: %.0f Hz (quadro lento = mais de %d ms)".format(hz, limite) + " · tema ${C.pal.name}${if (Vidro.ativo) " com vidro" else ""}")
                 linha("Conta: " + (if (Conta.logado) "entrou" else if (Conta.convidado) "convidado" else "fora da conta") + " · sincronização ${Sincronia.quando()} · versão no painel conferida pelo app")
                 linha("Som: modo ${PP.audioMode}${if (PP.audioPcm) " (som direto já falhou nesta TV: usando PCM)" else ""} · vídeo ${PP.videoMode}${if (PP.diretoFalhou) " (direto já falhou)" else ""}")
                 val vel = velocidade()
@@ -70,7 +74,7 @@ object Diagnostico {
                             repeat(4) { tecla(act, KeyEvent.KEYCODE_DPAD_RIGHT, 220) }; repeat(6) { tecla(act, KeyEvent.KEYCODE_DPAD_UP, 280) }
                         }
                     }
-                    val lentos = quadros.count { it > 34 }; val pior = quadros.maxOrNull() ?: 0
+                    val lentos = quadros.count { it > limite }; val pior = quadros.maxOrNull() ?: 0
                     val pct = if (quadros.isEmpty()) 0.0 else 100.0 * (quadros.size - lentos) / quadros.size
                     val trem = Fluidez.tremores - tremAntes
                     val txt = "$nome: %.1f%% dos quadros no tempo · pior %d ms%s".format(pct, pior, if (trem > 0) " · $trem tremor(es) do cartão" else "")
@@ -123,6 +127,12 @@ object Diagnostico {
     }
 
     fun parar() { job?.cancel() }
+
+    /** Frequência atual da tela (Hz). Algumas TVs ficam em 24/25/30 Hz; sem leitura, 60. */
+    @Suppress("DEPRECATION")
+    private fun frequenciaDaTela(act: Activity): Float = try {
+        act.windowManager.defaultDisplay.refreshRate.takeIf { it in 10f..240f } ?: 60f
+    } catch (e: Throwable) { 60f }
 
     private suspend fun velocidade(): Double? = suspendCancellableCoroutine { c -> quickSpeed { m, _ -> if (c.isActive) c.resume(m) } }
 
