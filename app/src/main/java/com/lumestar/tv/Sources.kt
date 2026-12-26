@@ -14,11 +14,11 @@ import java.net.URLEncoder
 object Net {
     const val UA = "LumeStarTV/0.2 (Android TV)"
 
-    fun open(url: String, timeoutRead: Int = 60000, headers: Map<String, String> = emptyMap()): HttpURLConnection {
+    fun open(url: String, timeoutRead: Int = 60000, headers: Map<String, String> = emptyMap(), timeoutConnect: Int = 15000): HttpURLConnection {
         var u = url
         repeat(6) {
             val c = (URL(u).openConnection(PP.proxy()) as HttpURLConnection).apply {
-                connectTimeout = 15000
+                connectTimeout = timeoutConnect
                 readTimeout = timeoutRead
                 instanceFollowRedirects = false
                 setRequestProperty("User-Agent", UA)

@@ -49,6 +49,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -117,7 +118,7 @@ fun HomePage(st: AppState, locked: Boolean) {
         }
         // "Comece por aqui" (quando ainda não há lista) e, ao lado direito, o balão de sugestões
         item(key = "sugestoes") {
-            Row(Modifier.padding(start = 28.dp, top = 12.dp, end = 28.dp).focusGroup(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
+            Row(Modifier.naoEncolhe().padding(start = 28.dp, top = 12.dp, end = 28.dp).focusGroup(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
                 if (Catalog.items.isEmpty() && !Catalog.loading) EmptySources(st, locked)
                 SuggestBox(st, locked)
             }
@@ -144,7 +145,7 @@ fun HomePage(st: AppState, locked: Boolean) {
         val novas = fileiras.first
         if (novas.isNotEmpty()) item(key = "novidades") { Box(Modifier.padding(start = 28.dp)) { ItemRow(st, "Novidades da semana", novas, locked) } }
         item(key = "continuar") {
-            Column(Modifier.padding(start = 28.dp)) {
+            Column(Modifier.naoEncolhe().padding(start = 28.dp)) {
                 if (cont.isNotEmpty()) ItemRow(st, "Continuar assistindo", cont.map { it.first }, locked,
                     cont.associate { (i, p) -> i.id to "Faltam ${((p.dur - p.pos) / 60000).coerceAtLeast(1)} min" })
                 else Hint("Continuar assistindo", "Tudo o que você pausar aparece aqui.")
@@ -159,6 +160,20 @@ fun HomePage(st: AppState, locked: Boolean) {
     // aviso de carregamento flutuando (aparecer e sumir não empurra mais as fileiras)
     Box(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 120.dp)) { Loading() }
     }
+}
+
+/**
+ * Bloco do Início que só cresce, nunca encolhe, enquanto a página está aberta (tremor #38).
+ * "Comece por aqui" some quando a lista chega ou quando o catálogo recarrega (Catalog.loading), e "Continuar/Visto"
+ * troca a dica pela fileira: o bloco perdia 19–31 px e tudo abaixo subia com o controle parado. Guardando a maior
+ * altura já medida, o que some deixa o espaço vazio em vez de puxar as fileiras.
+ */
+@Composable
+private fun Modifier.naoEncolhe(): Modifier {
+    var maior by remember { mutableIntStateOf(0) }
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    return this.onSizeChanged { if (it.height > maior) maior = it.height }
+        .heightIn(min = with(d) { maior.toDp() })
 }
 
 @Composable

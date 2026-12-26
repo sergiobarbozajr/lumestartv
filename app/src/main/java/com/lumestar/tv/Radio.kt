@@ -141,31 +141,74 @@ object Radio {
     fun parar() { controller?.let { it.stop(); it.clearMediaItems() }; tocando = null; pausado = false; estado = "" }
 
     /**
-     * Resposta da busca: do cache se for recente; senão da internet, tentando os espelhos em ordem
-     * (o último que respondeu vai primeiro); sem internet, o cache antigo (até 7 dias).
+     * Fila própria do Rádio (0.16.9): antes cada busca abria uma linha nova (Thread) e a página abria 3–5 de uma vez;
+     * na TCL isso somava com as do player e o aparelho recusou criar mais (#51). Agora são no máximo 3 linhas para as
+     * listas e 4 para os downloads, que se desligam sozinhas depois de 30 s paradas.
+     */
+    private fun fila(n: Int, nome: String) = java.util.concurrent.ThreadPoolExecutor(n, n, 30, java.util.concurrent.TimeUnit.SECONDS,
+        java.util.concurrent.LinkedBlockingQueue<Runnable>()) { r -> Thread(r, nome).apply { isDaemon = true } }.apply { allowCoreThreadTimeOut(true) }
+    private val listas = fila(3, "radio-lista")
+    private val rede = fila(4, "radio-rede")
+    private val cidadeFila = fila(1, "radio-cidade")   // uma por vez: a grade pede a cidade de cada cartão
+    private fun emSegundoPlano(f: () -> Unit) = listas.execute { try { f() } catch (e: Throwable) { android.util.Log.w("LumeStar", "rádio: " + e) } }
+
+    /** Pedidos iguais ao mesmo tempo (cidade e estado pedem a mesma lista do estado) esperam um só download. */
+    private val travas = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    private val renovando = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+
+    private fun arquivo(u: String) = RadioCache.dir?.let { d -> java.io.File(d, "radio_" + Integer.toHexString(u.hashCode()) + "_" + u.length + ".json") }
+
+    /**
+     * Resposta da busca. Rádio aberto de novo aparece na hora: com cache de até 7 dias a lista é mostrada logo e,
+     * se tiver mais de 6 h, é renovada em segundo plano para a próxima vez (antes esperava a internet a cada 6 h).
+     * Sem cache: baixa da internet, tentando os espelhos em ordem (o último que respondeu vai primeiro).
      */
     private fun pegar(u: String): String {
-        val f = RadioCache.dir?.let { d -> java.io.File(d, "radio_" + Integer.toHexString(u.hashCode()) + "_" + u.length + ".json") }
+        val f = arquivo(u)
         val idade = f?.takeIf { it.exists() }?.let { System.currentTimeMillis() - it.lastModified() } ?: Long.MAX_VALUE
-        if (idade < CACHE_FRESCO) try { return f!!.readText() } catch (e: Throwable) {}
+        if (idade < CACHE_VELHO) try {
+            val t = f!!.readText()
+            if (idade >= CACHE_FRESCO && renovando.add(u)) rede.execute { try { baixar(u, f) } catch (e: Throwable) {} finally { renovando.remove(u) } }
+            return t
+        } catch (e: Throwable) {}
+        synchronized(travas.getOrPut(u) { Any() }) {
+            // quem esperou o outro pedido igual já encontra a resposta guardada
+            if (f != null && f.exists() && System.currentTimeMillis() - f.lastModified() < CACHE_FRESCO) try { return f.readText() } catch (e: Throwable) {}
+            return baixar(u, f)
+        }
+    }
+
+    private fun baixar(u: String, f: java.io.File?): String {
         var erro: Throwable? = null
         val ordem = listOf(espelho) + ESPELHOS.filter { it != espelho }
         for (e in ordem) {
             try {
-                val t = Net.text(u.replace("://de1.api.", "://$e.api."))
+                // espelho fora do ar desiste em 5 s (antes 15 s) e passa para o próximo
+                val t = Net.read(Net.open(u.replace("://de1.api.", "://$e.api."), timeoutRead = 20000, timeoutConnect = 5000))
                 if (!t.trimStart().startsWith("[")) throw java.io.IOException("resposta inválida")
                 espelho = e
-                if (f != null) try { f.parentFile?.mkdirs(); f.writeText(t) } catch (x: Throwable) {}
+                if (f != null) try { f.parentFile?.mkdirs(); val tmp = java.io.File(f.path + ".tmp"); tmp.writeText(t); if (!tmp.renameTo(f)) f.writeText(t) } catch (x: Throwable) {}
                 return t
             } catch (x: Throwable) { erro = x }
         }
-        if (idade < CACHE_VELHO) try { return f!!.readText() } catch (e: Throwable) {}
         throw erro ?: java.io.IOException("sem resposta")
     }
     @Volatile private var espelho = ESPELHOS[0]
 
-    private fun ler(u: String, todas: LinkedHashMap<String, Estacao>) {
-        val a = JSONArray(pegar(u))
+    /** Várias buscas ao mesmo tempo (com e sem acento, estado e nome da cidade); junta na ordem pedida. Devolve o último erro. */
+    private fun lerVarios(us: List<String>, todas: LinkedHashMap<String, Estacao>, opcionais: List<String> = emptyList()): Throwable? {
+        val fs = us.distinct().map { u -> rede.submit(java.util.concurrent.Callable { pegar(u) }) }
+        val fo = opcionais.distinct().map { u -> rede.submit(java.util.concurrent.Callable { pegar(u) }) }   // erro destes não conta
+        var erro: Throwable? = null
+        for (x in fs) try { lerTexto(x.get(), todas) } catch (e: Throwable) { erro = (e as? java.util.concurrent.ExecutionException)?.cause ?: e }
+        for (x in fo) try { lerTexto(x.get(), todas) } catch (e: Throwable) {}
+        return erro
+    }
+
+    private fun ler(u: String, todas: LinkedHashMap<String, Estacao>) = lerTexto(pegar(u), todas)
+
+    private fun lerTexto(json: String, todas: LinkedHashMap<String, Estacao>) {
+        val a = JSONArray(json)
         for (i in 0 until a.length()) {
             val o = a.getJSONObject(i)
             val url = o.optString("url_resolved").ifBlank { o.optString("url") }
@@ -215,7 +258,7 @@ object Radio {
     /** Todas as rádios no ar de um país, agrupadas por estado. */
     fun listaPais(cc: String, cb: (List<Estacao>, String) -> Unit) {
         // em páginas de 500: a lista aparece em segundos e cresce até ter todas (país grande tem milhares)
-        Thread {
+        emSegundoPlano {
             val todas = LinkedHashMap<String, Estacao>(); var erro = ""; var off = 0
             while (off < 6000) {
                 val antes = todas.size
@@ -228,34 +271,34 @@ object Radio {
                 off += 500
             }
             if (todas.isEmpty()) aoPrincipal { cb(emptyList(), erro.ifBlank { "Nenhuma rádio no ar neste país agora." }) }
-        }.start()
+        }
     }
+    /** Endereços da lista de um estado (com e sem acento), iguais para listaEstado e listaCidade: assim o cache e o download são um só. */
+    private fun urlsEstado(cc: String, estado: String) = listOf(estado, semAcento(estado)).distinct().filter { it.isNotBlank() }
+        .map { st -> "$API?" + (if (cc.isBlank()) "" else "countrycode=$cc&") + "state=" + enc(st) + "&hidebroken=true&order=name&limit=2000" }
     /** Todas as rádios no ar de um estado/região (com e sem acento no nome). */
     fun listaEstado(cc: String, estado: String, cb: (List<Estacao>, String) -> Unit) {
-        Thread {
+        emSegundoPlano {
             val todas = LinkedHashMap<String, Estacao>(); var erro = ""
-            for (st in listOf(estado, semAcento(estado)).distinct().filter { it.isNotBlank() }) try {
-                ler("$API?" + (if (cc.isBlank()) "" else "countrycode=$cc&") + "state=" + enc(st) + "&hidebroken=true&order=name&limit=2000", todas)
-            } catch (e: Throwable) { erro = "Não consegui buscar: " + Net.why(e) }
+            lerVarios(urlsEstado(cc, estado), todas)?.let { e -> erro = "Não consegui buscar: " + Net.why(e) }
             val l = ordenar(todas.values.toList())
             aoPrincipal { cb(l, if (l.isEmpty() && erro.isBlank()) "Nenhuma rádio no ar em $estado agora." else erro) }
-        }.start()
+        }
     }
     /** Rádios de uma cidade: as que ficam até 35 km (posição informada) ou citam a cidade no nome. */
     fun listaCidade(cc: String, cidade: String, estado: String, lat: Double, lon: Double, cb: (List<Estacao>, String) -> Unit) {
-        Thread {
+        emSegundoPlano {
             val todas = LinkedHashMap<String, Estacao>(); var erro = ""
-            for (st in listOf(estado, semAcento(estado)).distinct().filter { it.isNotBlank() }) try {
-                ler("$API?countrycode=$cc&state=" + enc(st) + "&hidebroken=true&order=name&limit=2000", todas)
-            } catch (e: Throwable) { erro = "Não consegui buscar: " + Net.why(e) }
-            try { ler("$API?countrycode=$cc&name=" + enc(cidade) + "&hidebroken=true&limit=200", todas) } catch (e: Throwable) {}
+            // mesma busca do estado que a página pede junto (listaEstado): baixa uma vez só, e o nome da cidade em paralelo
+            lerVarios(urlsEstado(cc, estado), todas, opcionais = listOf("$API?countrycode=$cc&name=" + enc(cidade) + "&hidebroken=true&limit=200"))
+                ?.let { e -> erro = "Não consegui buscar: " + Net.why(e) }
             val nc = chave(cidade)
             val l = todas.values.filter { e ->
                 if (!e.lat.isNaN() && !e.lon.isNaN() && !(e.lat == 0.0 && e.lon == 0.0)) { e.km = distancia(lat, lon, e.lat, e.lon); e.km <= 35.0 }
                 else nc.length >= 3 && chave("${e.nome} ${e.tags}").contains(nc)
             }
             aoPrincipal { cb(ordenar(l), if (l.isEmpty() && erro.isBlank()) "Nenhuma rádio no ar em $cidade agora." else erro) }
-        }.start()
+        }
     }
 
     /** Resultado de uma busca por região: país, estado ou cidade. */
@@ -310,14 +353,14 @@ object Radio {
 
     /** Busca pelo nome da rádio, dentro de um país (cc) ou no mundo todo (cc vazio), em ordem padrão. */
     fun buscarEstacao(q: String, cc: String, cb: (List<Estacao>, String) -> Unit) {
-        Thread {
+        emSegundoPlano {
             val todas = LinkedHashMap<String, Estacao>(); var erro = ""
             val pre = if (cc.isBlank()) "" else "countrycode=$cc&"
-            for (n in listOf(q.trim(), semAcento(q.trim())).distinct()) try { ler("$API?" + pre + "name=" + enc(n) + "&hidebroken=true&order=clickcount&reverse=true&limit=300", todas) }
-                catch (e: Throwable) { erro = "Não consegui buscar: " + Net.why(e) }
+            lerVarios(listOf(q.trim(), semAcento(q.trim())).map { n -> "$API?" + pre + "name=" + enc(n) + "&hidebroken=true&order=clickcount&reverse=true&limit=300" }, todas)
+                ?.let { e -> erro = "Não consegui buscar: " + Net.why(e) }
             val l = ordenar(todas.values.toList())
             aoPrincipal { cb(l, if (l.isEmpty() && erro.isBlank()) "Nenhuma rádio no ar com esse nome." else erro) }
-        }.start()
+        }
     }
 
     // ---------- de onde a rádio transmite ----------
@@ -329,13 +372,13 @@ object Radio {
         val k = "%.3f,%.3f".format(java.util.Locale.US, e.lat, e.lon)
         cidades[k]?.let { return it.ifBlank { null } }
         cidades[k] = ""
-        Thread {
+        cidadeFila.execute {
             val c = try {
                 val o = org.json.JSONObject(Net.text("https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${e.lat}&longitude=${e.lon}&localityLanguage=pt"))
                 o.optString("city").ifBlank { o.optString("locality") }
             } catch (x: Throwable) { "" }
             aoPrincipal { cidades[k] = c; cidadeRev++ }
-        }.start()
+        }
         return null
     }
 
@@ -345,17 +388,17 @@ object Radio {
 
     /** Rádios internacionais públicas (Radio Browser, sem chave): as mais ouvidas do país, só as que estavam no ar. */
     fun buscarPais(cc: String, cb: (List<Estacao>, String) -> Unit) {
-        Thread {
+        emSegundoPlano {
             val todas = LinkedHashMap<String, Estacao>(); var erro = ""
             try { ler(API + "?" + (if (cc.isBlank()) "" else "countrycode=$cc&") + "hidebroken=true&order=clickcount&reverse=true&limit=" + (if (cc.isBlank()) 150 else 60), todas) }
             catch (e: Throwable) { erro = "Não consegui buscar: " + Net.why(e) }
             android.os.Handler(android.os.Looper.getMainLooper()).post { cb(todas.values.toList(), if (todas.isEmpty() && erro.isBlank()) "Nenhuma rádio no ar neste país agora." else erro) }
-        }.start()
+        }
     }
 
     /** Busca pelo nome da rádio no Brasil inteiro (ex.: "Jovem Pan", "CBN"), as mais ouvidas primeiro. */
     fun buscarNome(q: String, cb: (List<Estacao>, String) -> Unit) {
-        Thread {
+        emSegundoPlano {
             val todas = LinkedHashMap<String, Estacao>(); var erro = ""
             try { ler("$API?countrycode=BR&name=" + URLEncoder.encode(q.trim(), "UTF-8") + "&hidebroken=true&order=clickcount&reverse=true&limit=80", todas) }
             catch (e: Throwable) { erro = "Não consegui buscar: " + Net.why(e) }
@@ -366,7 +409,7 @@ object Radio {
                 ler("$API?name=" + URLEncoder.encode(q.trim(), "UTF-8") + "&hidebroken=true&order=clickcount&reverse=true&limit=60", todas)
             } catch (e: Throwable) {}
             android.os.Handler(android.os.Looper.getMainLooper()).post { cb(todas.values.toList(), if (todas.isEmpty() && erro.isBlank()) "Nenhuma rádio no ar com esse nome." else erro) }
-        }.start()
+        }
     }
 
     private fun semAcento(t: String) = Normalizer.normalize(t, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
@@ -382,12 +425,12 @@ object Radio {
      * ou que citam a cidade no nome, primeiro; depois as mais ouvidas do estado. Só as que estavam no ar no último teste.
      */
     fun buscar(cidade: String, estadoUf: String, lat: Double?, lon: Double?, cb: (perto: List<Estacao>, estado: List<Estacao>, erro: String) -> Unit) {
-        Thread {
+        emSegundoPlano {
             val todas = LinkedHashMap<String, Estacao>()
             var erro = ""
-            for (st in listOf(estadoUf, semAcento(estadoUf)).distinct().filter { it.isNotBlank() }) try {
-                ler("$API?countrycode=BR&state=" + URLEncoder.encode(st, "UTF-8") + "&hidebroken=true&order=clickcount&reverse=true&limit=400", todas)
-            } catch (e: Throwable) { erro = "Não consegui buscar as rádios: " + Net.why(e) }
+            lerVarios(listOf(estadoUf, semAcento(estadoUf)).distinct().filter { it.isNotBlank() }
+                .map { st -> "$API?countrycode=BR&state=" + URLEncoder.encode(st, "UTF-8") + "&hidebroken=true&order=clickcount&reverse=true&limit=400" }, todas)
+                ?.let { e -> erro = "Não consegui buscar as rádios: " + Net.why(e) }
             val nomeCidade = semAcento(cidade.substringBefore(',')).lowercase().trim()
             val perto = ArrayList<Estacao>(); val resto = ArrayList<Estacao>()
             for (e in todas.values) {
@@ -397,7 +440,7 @@ object Radio {
             }
             perto.sortWith(compareBy({ if (it.km < 0) 999.0 else it.km }, { -it.votos }))
             android.os.Handler(android.os.Looper.getMainLooper()).post { cb(perto, resto.take(120), if (todas.isEmpty() && erro.isBlank()) "Nenhuma rádio online encontrada para este estado." else erro) }
-        }.start()
+        }
     }
 }
 
