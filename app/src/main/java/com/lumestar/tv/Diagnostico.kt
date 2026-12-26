@@ -51,8 +51,8 @@ object Diagnostico {
                 linha("Memória do app: ${(rt.totalMemory() - rt.freeMemory()) / 1_048_576} de ${rt.maxMemory() / 1_048_576} MB · modo ${Perf.reason}")
                 linha("Conta: " + (if (Conta.logado) "entrou" else if (Conta.convidado) "convidado" else "fora da conta") + " · sincronização ${Sincronia.quando()} · versão no painel conferida pelo app")
                 linha("Som: modo ${PP.audioMode}${if (PP.audioPcm) " (som direto já falhou nesta TV: usando PCM)" else ""} · vídeo ${PP.videoMode}${if (PP.diretoFalhou) " (direto já falhou)" else ""}")
-                val vel = velocidade()
-                if (vel == null) ruim("Internet: não consegui medir a velocidade.") else { linha("Internet: %.1f Mbps".format(vel)); if (vel < 8) ruim("Internet abaixo de 8 Mbps: pode travar em HD.") }
+                val (vel, motivoVel) = velocidade()
+                if (vel == null) ruim("Internet: não consegui medir a velocidade" + (if (motivoVel.isNotBlank()) " (" + Reporter.limpar(motivoVel) + ")." else ".")) else { linha("Internet: %.1f Mbps".format(vel)); if (vel < 8) ruim("Internet abaixo de 8 Mbps: pode travar em HD.") }
                 linha("Listas: ${Catalog.items.size} itens (${Catalog.items.count { it.kind == LIVE }} canais, ${Catalog.items.count { it.kind == MOVIE }} filmes, ${Catalog.items.count { it.kind == SERIES }} episódios de série)")
 
                 // ---- 2. fluidez: abre as abas e anda com o controle ----
@@ -124,7 +124,8 @@ object Diagnostico {
 
     fun parar() { job?.cancel() }
 
-    private suspend fun velocidade(): Double? = suspendCancellableCoroutine { c -> quickSpeed { m, _ -> if (c.isActive) c.resume(m) } }
+    /** Velocidade em Mbps e, quando não deu para medir, o motivo (ex.: "o servidor demorou demais para responder"). */
+    private suspend fun velocidade(): Pair<Double?, String> = suspendCancellableCoroutine { c -> quickSpeed { m, por -> if (c.isActive) c.resume(m to por) } }
 
     /** Aperta uma tecla do controle dentro do app (como o usuário faria) e espera [ms]. */
     private suspend fun tecla(act: Activity, codigo: Int, ms: Long = 400) {
