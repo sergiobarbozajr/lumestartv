@@ -418,14 +418,17 @@ private fun TopBar(st: AppState) {
     LaunchedEffect(Unit) { if (CrashLog.fresh) { delay(4000); st.say("O app fechou sozinho da última vez. O motivo está em Configurações › Sobre o aparelho.") } }
     LaunchedEffect(Unit) { var n = 0; while (true) { now = Date(); if (n++ % 8 == 0 && st.prefs.weather) Weather.refresh(st.prefs.city, pos = st.prefs.cityPos); delay(15000) } }
     val pt = Locale("pt", "BR")
+    // Cristal: antes era uma barra de largura inteira com "LumeStarTV" por cima de todas as abas (cobria o topo de
+    // Filmes, Séries, Rádio…). Agora é só uma pílula de vidro em volta do relógio, no canto direito, como nos outros temas;
+    // o nome já está no menu lateral.
     val cristal = C.cristal
+    Box(Modifier.fillMaxWidth().padding(top = 16.dp, end = 24.dp), contentAlignment = Alignment.TopEnd) {
     Row(
-        Modifier.fillMaxWidth().padding(top = 16.dp, end = 24.dp).graphicsLayer { alpha = Opening.block(st.openT, 0) }
+        Modifier.graphicsLayer { alpha = Opening.block(st.openT, 0) }
             .then(if (cristal) Modifier.clip(RoundedCornerShape(18.dp)).background(Brush.horizontalGradient(if (Rolagem.rolado) listOf(Color(0xE60B1024), Color(0xD10B1024)) else listOf(Color(0x99101630), Color(0x80181F44))))
-                .border(1.dp, if (Rolagem.rolado) Color(0x6100F0FF) else Color(0x24FFFFFF), RoundedCornerShape(18.dp)).padding(horizontal = 22.dp, vertical = 10.dp) else Modifier),
-        horizontalArrangement = if (cristal) Arrangement.SpaceBetween else Arrangement.End, verticalAlignment = Alignment.CenterVertically
+                .border(1.dp, if (Rolagem.rolado) Color(0x6100F0FF) else Color(0x24FFFFFF), RoundedCornerShape(18.dp)).padding(horizontal = 16.dp, vertical = 6.dp) else Modifier),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        if (cristal) T("LumeStarTV", 22, C.a1, FontWeight.ExtraBold)
         Row(verticalAlignment = Alignment.CenterVertically) {
         val w = Weather.now
         if (w != null && st.prefs.weather && st.prefs.city.isNotBlank()) {
@@ -438,6 +441,7 @@ private fun TopBar(st: AppState) {
         Spacer(Modifier.width(14.dp))
         T(SimpleDateFormat("HH:mm", pt).format(now), 17, C.fg, FontWeight.Bold)
         }
+    }
     }
 }
 
