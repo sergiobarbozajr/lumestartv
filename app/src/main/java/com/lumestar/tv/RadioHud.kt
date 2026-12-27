@@ -336,8 +336,7 @@ private fun CartaoEstacao(ctx: Context, i: Int, e: Estacao, primeiro: Boolean, c
     var f by remember { mutableStateOf(false) }
     // o Rádio lembra a estação em foco ao ir ao menu e voltar; na 1ª entrada começa no alto da lista (antes caía na
     // estação que estivesse na altura do menu, quase sempre a última da tela)
-    val meuFoco = remember { FocusRequester() }; val naAba = LocalNaAba.current
-    if (primeiro && naAba != null) LaunchedEffect(Unit) { if (FocoAba.alvo(naAba) == null) FocoAba.guardar(naAba, meuFoco) }
+    val meuFoco = remember { FocusRequester() }
     // só o cartão que passou a tocar (ou parou) se refaz, não a lista inteira
     val ativo by remember(e.id) { derivedStateOf { Radio.tocando?.id == e.id } }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -345,7 +344,7 @@ private fun CartaoEstacao(ctx: Context, i: Int, e: Estacao, primeiro: Boolean, c
             Modifier.weight(1f).height(alto).clip(RoundedCornerShape(6.dp))
                 .background(if (f) Color(0x4D3D55B0) else if (ativo) Color(0x332A3570) else Color(0x80101634))
                 .border(if (f) 2.dp else 1.dp, if (f) SolidColor(Color.White) else if (ativo) GRAD else SolidColor(Color(0x404F6BD8)), RoundedCornerShape(6.dp))
-                .focusRequester(meuFoco).then(lembrarLugar(null, meuFoco)).focusProperties { canFocus = !locked }
+                .focusRequester(meuFoco).then(lembrarLugar(null, meuFoco, comeco = primeiro)).focusProperties { canFocus = !locked }
                 .onFocusChanged { val n = it.isFocused; if (n && !f) { Sfx.tick(); aoFocar(e); android.util.Log.i("LumeStar", "foco: rádio ${i + 1}") }; f = n }
                 .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); Radio.tocar(ctx, e) }
                 .padding(end = 10.dp),

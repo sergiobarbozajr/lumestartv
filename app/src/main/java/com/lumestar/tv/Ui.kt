@@ -360,10 +360,10 @@ fun Hero(st: AppState, list: List<HeroEntry>, locked: Boolean) {
             if (e.meta.isNotBlank()) T(e.meta, 12, C.muted, FontWeight.SemiBold, maxLines = 1)
             if (e.text.isNotBlank()) T(e.text, 13, Color(0xFFC9D1F3), maxLines = 2, lineHeight = 19)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
-                if (e.news != null) Btn("☰ Ler resumo", locked = locked, primary = true) { st.newsOpen = e.news }
+                if (e.news != null) Btn("☰ Ler resumo", locked = locked, primary = true, comeco = true) { st.newsOpen = e.news }
                 else if (e.item != null) {
                     val p = Store.progress[e.item.id]
-                    Btn(if (e.item.kind == LIVE) "▶ Assistir ao vivo" else if (p != null) "▶ Continuar" else "▶ Assistir", locked = locked, primary = true) {
+                    Btn(if (e.item.kind == LIVE) "▶ Assistir ao vivo" else if (p != null) "▶ Continuar" else "▶ Assistir", locked = locked, primary = true, comeco = true) {
                         if (e.item.kind == SERIES) st.detail = e.item else st.play(PlayReq(e.item.id, e.item.title, e.item.url, e.item.kind == LIVE, p?.pos ?: 0L, e.item.group, e.item.ext))
                     }
                     if (e.item.kind != LIVE) Btn("Mais informações", locked = locked) { st.detail = e.item }

@@ -6,6 +6,11 @@ import android.os.Build
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -515,6 +520,15 @@ private fun NavItem(st: AppState, n: Nav, idx: Int, center: Offset, locked: Bool
     val req = st.navReq[n.id] ?: st.exitReq
     val fm = androidx.compose.ui.platform.LocalFocusManager.current
     val scope = rememberCoroutineScope()
+    // Entra na aba escolhida: no lugar em que o usuário estava, no começo da aba ou no que houver à direita.
+    // Logo ao abrir (ou ao trocar de aba) o conteúdo ainda está nascendo e a seta se perdia: insiste por até 2 s,
+    // e para assim que o foco sai deste item (entrou, andou no menu, abriu a pergunta de sair).
+    fun entrar() {
+        val trocou = st.page != n.id; st.page = n.id
+        fun tentar() { try { FocoAba.alvo(n.id)?.requestFocus() ?: fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Right) } catch (e: Exception) {} }
+        if (!trocou) tentar()   // na hora, para a próxima tecla já valer no conteúdo
+        scope.launch { repeat(20) { repeat(2) { androidx.compose.runtime.withFrameNanos { } }; if (!focused) return@launch; tentar(); delay(70) } }
+    }
     Row(
         Modifier.fillMaxWidth().height(25.dp)
             .onGloballyPositioned { pos = it.boundsInRoot().center }
@@ -530,15 +544,15 @@ private fun NavItem(st: AppState, n: Nav, idx: Int, center: Offset, locked: Bool
             .background(if (focused) Brush.horizontalGradient(listOf(C.a1, C.a2)) else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)))
             .focusRequester(req)
             .focusProperties { canFocus = !locked }
+            .onKeyEvent { if (n.id != "sair" && it.key == Key.DirectionRight && it.type == KeyEventType.KeyDown) { if (it.nativeKeyEvent.repeatCount == 0) entrar(); true } else false }
             .onFocusChanged { val f = it.isFocused; if (f && !focused) { Sfx.tick(); android.util.Log.i("LumeStar", "foco: menu ${n.id}") }
                 if (!f && focused) android.util.Log.i("LumeStar", "foco: saiu do menu (${n.id})")   // diagnóstico: o foco foi para outro lugar
                 focused = f }
             .clickable(remember { MutableInteractionSource() }, null) {
                 Sfx.ok()
                 // aba principal: OK (como a seta para a direita) entra no lugar escolhido; voltar traz de novo para este item
-                if (n.id == "sair") st.exitAsk = true else { st.page = n.id; scope.launch { delay(140); try { fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Right) } catch (e: Exception) {} } }
+                if (n.id == "sair") st.exitAsk = true else entrar()
             }
-            
             .padding(start = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -728,9 +742,9 @@ fun Compact(scale: Float = 0.8f, content: @Composable () -> Unit) {
 }
 
 @Composable
-fun Btn(label: String, on: Boolean = false, locked: Boolean, primary: Boolean = false, onClick: () -> Unit) {
+fun Btn(label: String, on: Boolean = false, locked: Boolean, primary: Boolean = false, comeco: Boolean = false, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
-    val lugar = lembrarLugar("botão $label")
+    val lugar = lembrarLugar("botão $label", comeco = comeco)
     Box(
         lugar.then(Modifier.graphicsLayer { scaleX = if (f) 1.06f else 1f; scaleY = scaleX })
             .clip(RoundedCornerShape(11.dp))

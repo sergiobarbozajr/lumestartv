@@ -20,13 +20,16 @@ val LocalNaAba = compositionLocalOf<String?> { null }
  */
 object FocoAba {
     private val lugar = HashMap<String, FocusRequester>()
+    // por onde a aba começa enquanto o usuário ainda não escolheu nada nela (botão principal do destaque, 1ª rádio)
+    private val comeco = HashMap<String, FocusRequester>()
     // Quantos nós da tela estão presos a cada FocusRequester agora. O DisposableEffect só roda DEPOIS que o
     // Compose já tirou o nó da tela e recalculou o foco; nesse meio-tempo a entrada na aba recebia um alvo
     // solto e fechava o app ("FocusRequester is not initialized", TCL A400M 0.12.3). O nó avisa na hora em que sai.
     private val presos = java.util.IdentityHashMap<FocusRequester, Int>()
     fun guardar(aba: String, r: FocusRequester) { lugar[aba] = r }
-    fun esquecer(aba: String, r: FocusRequester) { if (lugar[aba] === r) lugar.remove(aba) }
-    fun alvo(aba: String): FocusRequester? = lugar[aba]?.takeIf { (presos[it] ?: 0) > 0 }
+    fun comecar(aba: String, r: FocusRequester) { comeco[aba] = r }
+    fun esquecer(aba: String, r: FocusRequester) { if (lugar[aba] === r) lugar.remove(aba); if (comeco[aba] === r) comeco.remove(aba) }
+    fun alvo(aba: String): FocusRequester? = listOf(lugar[aba], comeco[aba]).firstOrNull { it != null && (presos[it] ?: 0) > 0 }
     internal fun preso(r: FocusRequester) { presos[r] = (presos[r] ?: 0) + 1 }
     internal fun solto(r: FocusRequester) { val n = (presos[r] ?: 0) - 1; if (n > 0) presos[r] = n else presos.remove(r) }
 }
@@ -48,12 +51,15 @@ private class PresencaFocoNo(var r: FocusRequester) : Modifier.Node() {
     override fun onDetach() { FocoAba.solto(r) }
 }
 
-/** Modificador para botões, chips e cartões: guarda o lugar na aba e escreve "foco: …" no log (diagnóstico). */
+/**
+ * Modificador para botões, chips e cartões: guarda o lugar na aba e escreve "foco: …" no log (diagnóstico).
+ * [comeco]: é por aqui que a aba começa. Sem isso a seta escolhe pelo desenho da tela, e o botão principal fica embaixo do menu aberto.
+ */
 @Composable
-fun lembrarLugar(nome: String?, req: FocusRequester? = null): Modifier {
+fun lembrarLugar(nome: String?, req: FocusRequester? = null, comeco: Boolean = false): Modifier {
     val aba = LocalNaAba.current
     val r = req ?: remember { FocusRequester() }
-    if (aba != null) DisposableEffect(aba, r) { onDispose { FocoAba.esquecer(aba, r) } }
+    if (aba != null) DisposableEffect(aba, r, comeco) { if (comeco) FocoAba.comecar(aba, r); onDispose { FocoAba.esquecer(aba, r) } }
     return (if (req == null) Modifier.focusRequester(r) else Modifier).then(PresencaFoco(r)).onFocusChanged {
         if (it.isFocused) {
             if (aba != null) FocoAba.guardar(aba, r)
