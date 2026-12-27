@@ -294,8 +294,13 @@ class HeroEntry(val title: String, val eyebrow: String, val meta: String, val te
 fun Hero(st: AppState, list: List<HeroEntry>, locked: Boolean) {
     if (list.isEmpty()) return
     var idx by remember(list) { mutableIntStateOf(0) }
-    LaunchedEffect(list) { while (true) { delay(10_000); idx = (idx + 1) % list.size } }
-    val e0 = list[idx % list.size]
+    // com o foco num botão do destaque ele não troca, nem pelo tempo nem quando chegam notícias: o botão sumia debaixo do
+    // usuário e o foco caía no menu (ou o OK abria outro título)
+    var dentro by remember { mutableStateOf(false) }
+    val atual = remember { arrayOfNulls<HeroEntry>(1) }
+    LaunchedEffect(list, dentro) { while (!dentro) { delay(10_000); idx = (idx + 1) % list.size } }
+    if (!dentro || atual[0] == null) atual[0] = list[idx % list.size]
+    val e0 = atual[0]!!
     Tmdb.rev.let { }
     val m = e0.item?.let { Tmdb.meta(it) }
     val e = if (m == null) e0 else HeroEntry(e0.title, e0.eyebrow,
@@ -359,7 +364,7 @@ fun Hero(st: AppState, list: List<HeroEntry>, locked: Boolean) {
             T(e.title, 30, C.fg, FontWeight.ExtraBold, maxLines = 1, lineHeight = 33)
             if (e.meta.isNotBlank()) T(e.meta, 12, C.muted, FontWeight.SemiBold, maxLines = 1)
             if (e.text.isNotBlank()) T(e.text, 13, Color(0xFFC9D1F3), maxLines = 2, lineHeight = 19)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp).onFocusChanged { dentro = it.hasFocus }) {
                 if (e.news != null) Btn("☰ Ler resumo", locked = locked, primary = true, comeco = true) { st.newsOpen = e.news }
                 else if (e.item != null) {
                     val p = Store.progress[e.item.id]

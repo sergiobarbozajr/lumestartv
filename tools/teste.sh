@@ -333,6 +333,7 @@ for i in $(seq 1 20); do
   key KEYCODE_DPAD_DOWN 0.9
 done
 shot "diag_nav_fim"
+adb logcat -d -v time | grep "LumeStar" | grep -E "foco|versões|notícias" > teste/diag_nav_tempo.txt   # quando cada foco aconteceu: mostra quem devolveu o foco ao menu
 if [ -n "$travou" ]; then
   echo "FALHOU diagnóstico: o foco ficou preso no menu em:$travou" >> teste/resumo_extra.txt; echo "navegação: foco preso no menu em:$travou" >> teste/falhou.txt
 else echo "ok   diagnóstico: menu → conteúdo → menu em $(wc -l < teste/diag_nav.txt) abas" >> teste/resumo_extra.txt; fi

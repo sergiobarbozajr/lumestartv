@@ -14,10 +14,21 @@ class EntrarNaAbaTest : ComControle() {
     /** Num teste só: o Compose guarda o relógio da 1ª abertura e um segundo @Test na mesma execução fica parado. */
     @Test fun setaDoMenuEntraNoConteudo() {
         assumeTrue("rodar com -Pteste", BuildConfig.TESTE)
-        inicioComNoticiaNoDestaque(); filmesEntraNoAssistir(); radioContinuaNaPrimeira(); setaLogoDepoisDeTrocarDeAbaNaoSePerde()
+        destaqueNaoTrocaComOFocoNele(); inicioComNoticiaNoDestaque(); filmesEntraNoAssistir(); radioContinuaNaPrimeira(); setaLogoDepoisDeTrocarDeAbaNaoSePerde()
     }
     private fun inicioComNoticiaNoDestaque() {
         abrir("inicio") { filmes(); noticia() }
+        tecla(KeyEvent.KEYCODE_DPAD_RIGHT, 16); entrou("botão ☰ Ler resumo")
+    }
+    private fun destaqueNaoTrocaComOFocoNele() {
+        NewsState.loaded = false; abrir("inicio") { filmes() }
+        ate { NewsState.loaded }; NewsState.list = emptyList(); espera(500)   // as de verdade (internet) já chegaram e não atrapalham
+        tecla(KeyEvent.KEYCODE_DPAD_RIGHT, 16); entrou("botão ▶ Assistir")
+        noticia(); espera(1500); assertEquals("as notícias chegaram", "botão ▶ Assistir", focoEm())
+        val fim = System.nanoTime() + 11_000_000_000; ate { focoEm() != "botão ▶ Assistir" }; ate { System.nanoTime() > fim }
+        assertEquals("passou a hora de trocar o destaque", "botão ▶ Assistir", focoEm())
+        // fora do destaque ele volta a trocar: a notícia, que vem primeiro, aparece
+        tecla(KeyEvent.KEYCODE_BACK, 1500); assertEquals("menu inicio", focoEm())
         tecla(KeyEvent.KEYCODE_DPAD_RIGHT, 16); entrou("botão ☰ Ler resumo")
     }
     private fun filmesEntraNoAssistir() {
