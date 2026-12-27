@@ -159,7 +159,11 @@ class Prefs(c: Context) {
     var weather: Boolean
         get() = sp.getBoolean("clima", true)
         set(v) = sp.edit().putBoolean("clima", v).apply()
-    /** teclas do controle trocadas: "codigoApertado=codigoQueVale,..." */
+    /** botões de cada controle (JSON do KeyMap, desde a 0.16.9) */
+    var controles: String
+        get() = sp.getString("controles", "") ?: ""
+        set(v) = sp.edit().putString("controles", v).apply()
+    /** teclas trocadas no formato antigo (até a 0.16.8): "codigoApertado=codigoQueVale,..." — só leitura, para migrar */
     var keymap: String
         get() = sp.getString("teclas", "") ?: ""
         set(v) = sp.edit().putString("teclas", v).apply()
@@ -183,10 +187,9 @@ fun ThemeBackdrop() {
     val cenaPronta = C.pal.anim != ANIM_DERIVA
     val mexe = !Perf.lite && !cenaPronta
     // o valor só é lido dentro do desenho (graphicsLayer/Canvas): a animação não recompõe a tela
-    val tS: androidx.compose.runtime.State<Float> = if (mexe) {
-        val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "tema")
-        inf.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(24000, easing = androidx.compose.animation.core.LinearEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "deriva")
-    } else androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(.5f) }
+    // 0..1..0 em 48 s (a imagem anda ~1 ponto por segundo: não precisa de 60 quadros por segundo)
+    val relogio = Ritmo.usar(mexe)
+    val tS: androidx.compose.runtime.State<Float> = androidx.compose.runtime.remember(mexe) { if (mexe) androidx.compose.runtime.derivedStateOf { val u = (relogio.value / 24f) % 2f; if (u > 1f) 2f - u else u } else androidx.compose.runtime.mutableFloatStateOf(.5f) }
     val crop = androidx.compose.ui.layout.ContentScale.Crop
     val cena = Modifier.fillMaxSize().graphicsLayer { val t = tS.value; val k = 1.08f; scaleX = k; scaleY = k; translationX = (t - .5f) * -26f * density; translationY = (t - .5f) * -6f * density }
     if (cenaPronta) {

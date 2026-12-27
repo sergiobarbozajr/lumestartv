@@ -3,7 +3,6 @@ package com.lumestar.tv
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -29,13 +29,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
 import java.text.Normalizer
@@ -67,12 +66,20 @@ class Regiao(val nome: String, val uf: String, val grupo: String, val aneis: Lis
         var i = 0; while (i + 1 < a.size) { x0 = min(x0, a[i]); x1 = max(x1, a[i]); y0 = min(y0, a[i + 1]); y1 = max(y1, a[i + 1]); i += 2 }
         cx = (x0 + x1) / 2; cy = (y0 + y1) / 2
     }
+    // já sem acento: comparar o nome de 3 mil rádios com 50 estados refazia isto 150 mil vezes
+    val nNome = Mapas.norm(nome); val nUf = Mapas.norm(uf); val nGrupo = if (grupo.isBlank()) "" else Mapas.norm(grupo)
+    /** Seno e cosseno de cada ponto (só o globo usa): a conta por quadro vira só multiplicação. */
+    val globo: Array<FloatArray> by lazy { Array(aneis.size) { k -> val a = aneis[k]; val n = a.size / 2; FloatArray(n * 3) { i ->
+        val lon = Math.toRadians(a[(i / 3) * 2].toDouble()); val lat = Math.toRadians(a[(i / 3) * 2 + 1].toDouble())
+        when (i % 3) { 0 -> cos(lat) * sin(lon); 1 -> cos(lat) * cos(lon); else -> sin(lat) }.toFloat() } } }
 }
 class Mapa(val x0: Float, val y0: Float, val x1: Float, val y1: Float, val regioes: List<Regiao>)
 
 object Mapas {
     private val cache = HashMap<String, Mapa>()
     private val pedidos = HashSet<String>()
+    /** países cujo mapa não abriu: a tela usa o globo em vez de esperar para sempre */
+    private val falhou = HashSet<String>()
     /** muda quando um mapa termina de carregar (a tela redesenha) */
     var rev by mutableIntStateOf(0); private set
     var mundo: List<Regiao>? = null; private set
@@ -91,11 +98,12 @@ object Mapas {
                 Mapa(bb.getInt(0) / 100f, bb.getInt(1) / 100f, bb.getInt(2) / 100f, bb.getInt(3) / 100f,
                     (0 until rs.length()).map { i -> rs.getJSONObject(i).let { r -> Regiao(r.optString("n"), r.optString("a"), r.optString("g"), aneis(r.getJSONArray("p"))) } })
             } catch (e: Throwable) { null }
-            android.os.Handler(android.os.Looper.getMainLooper()).post { if (m != null) cache[cc] = m; rev++ }
+            android.os.Handler(android.os.Looper.getMainLooper()).post { if (m != null) cache[cc] = m else falhou.add(cc); rev++ }
         }.start()
         return null
     }
-    fun temMapa(cc: String) = cc in setOf("BR", "PT", "US", "GB", "FR", "ES", "IT", "DE", "AR", "MX", "CA", "JP")
+    private val COM_MAPA = setOf("BR", "PT", "US", "GB", "FR", "ES", "IT", "DE", "AR", "MX", "CA", "JP")
+    fun temMapa(cc: String) = cc in COM_MAPA && cc !in falhou
 
     fun carregarMundo(ctx: Context) {
         if (mundo != null || !pedidos.add("*")) return
@@ -109,7 +117,8 @@ object Mapas {
         }.start()
     }
 
-    private fun norm(t: String) = Normalizer.normalize(t, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase().replace(Regex("[^a-z0-9]"), "")
+    private val RX_ACENTO by lazy { Regex("\\p{Mn}+") }; private val RX_FORA by lazy { Regex("[^a-z0-9]") }
+    fun norm(t: String) = Normalizer.normalize(t, Normalizer.Form.NFD).replace(RX_ACENTO, "").lowercase().replace(RX_FORA, "")
 
     private fun dentro(a: FloatArray, x: Float, y: Float): Boolean {
         var c = false; var i = 0; var j = a.size - 2
@@ -128,10 +137,10 @@ object Mapas {
     fun porNome(m: Mapa, uf: String, estado: String): Regiao? {
         if (uf.isNotBlank()) m.regioes.firstOrNull { it.uf.equals(uf, true) }?.let { return it }
         val n = norm(estado); if (n.isBlank()) return null
-        return m.regioes.firstOrNull { norm(it.nome) == n || norm(it.uf) == n }
+        return m.regioes.firstOrNull { it.nNome == n || it.nUf == n }
     }
     /** Estado/região pela posição; se não houver, pelo nome. */
-    fun regiao(m: Mapa, lat: Double, lon: Double, estado: String): Regiao? = porPonto(m, lat, lon) ?: porNome(m, "", estado) ?: m.regioes.firstOrNull { it.grupo.isNotBlank() && norm(it.grupo) == norm(estado) }
+    fun regiao(m: Mapa, lat: Double, lon: Double, estado: String): Regiao? = porPonto(m, lat, lon) ?: porNome(m, "", estado) ?: norm(estado).let { n -> if (n.isBlank()) null else m.regioes.firstOrNull { it.nGrupo == n } }
 
     /**
      * De onde a rádio transmite, com certeza:
@@ -159,7 +168,7 @@ object Mapas {
         }
     }
     /** Todas as partes do mesmo grupo (ex.: condados da Inglaterra) quando a rádio só diz a região. */
-    fun grupo(m: Mapa, estado: String): List<Regiao> { val n = norm(estado); return if (n.isBlank()) emptyList() else m.regioes.filter { it.grupo.isNotBlank() && norm(it.grupo) == n } }
+    fun grupo(m: Mapa, estado: String): List<Regiao> { val n = norm(estado); return if (n.isBlank()) emptyList() else m.regioes.filter { it.nGrupo == n } }
 }
 
 // ---------- mapa do país ----------
@@ -195,24 +204,30 @@ private fun DrawScope.pino(x: Float, y: Float, r: Float) {
 
 @Composable
 private fun MapaPais(m: Mapa, acesa: Set<Regiao>, pinLat: Double, pinLon: Double, modifier: Modifier) {
-    var tam by remember { mutableStateOf(IntSize.Zero) }
-    val proj = remember(m, tam) { if (tam.width > 0) Projecao(m, tam.width.toFloat(), tam.height.toFloat()) else null }
-    val caminhos = remember(proj) { proj?.let { p -> m.regioes.map { it to p.caminho(it) } } ?: emptyList() }
-    Canvas(modifier.onSizeChanged { tam = it }) {
-        val p = proj ?: return@Canvas
+    // os contornos ficam guardados por tamanho: acender outro estado só repinta, sem refazer os traçados,
+    // e o mapa já sai desenhado no primeiro quadro (antes esperava a tela medir e se refazer)
+    val pronto = remember(m) { arrayOfNulls<Any>(2) }
+    Spacer(modifier.drawWithCache {
+        val velho = pronto[0] as Projecao?
+        val p = if (velho != null && velho.w == size.width && velho.h == size.height) velho else Projecao(m, size.width, size.height).also { n -> pronto[0] = n; pronto[1] = m.regioes.map { it to n.caminho(it) } }
+        @Suppress("UNCHECKED_CAST") val caminhos = pronto[1] as List<Pair<Regiao, Path>>
+        val todos = Path().apply { caminhos.forEach { (r, c) -> if (r !in acesa) addPath(c) } }
         val traco = Brush.linearGradient(listOf(Color(0xFF7FC4FF), LILAS, Color(0xFFC79BFF)), Offset.Zero, Offset(size.width, size.height))
-        clipRect {
-            caminhos.forEach { (r, c) ->
-                if (r in acesa) drawPath(c, Brush.linearGradient(listOf(Color(0xFFCDB8FF), Color(0xFF8FC8FF)), Offset(p.x(r.cx) - 60f, p.y(r.cy) - 60f), Offset(p.x(r.cx) + 60f, p.y(r.cy) + 60f)))
-                else drawPath(c, Color(0x5520285A))
-            }
-            caminhos.forEach { (_, c) -> drawPath(c, traco, alpha = .85f, style = Stroke(1.3f)) }
-            if (!pinLat.isNaN() && !pinLon.isNaN()) {
-                val x = p.x(pinLon.toFloat()); val y = p.y(pinLat.toFloat())
-                if (x in 0f..size.width && y in 0f..size.height) pino(x, y, size.minDimension * .022f)
+        val tinta = Stroke(1.3f)
+        onDrawBehind {
+            clipRect {
+                drawPath(todos, Color(0x5520285A)); drawPath(todos, traco, alpha = .85f, style = tinta)
+                caminhos.forEach { (r, c) -> if (r in acesa) {
+                    drawPath(c, Brush.linearGradient(listOf(Color(0xFFCDB8FF), Color(0xFF8FC8FF)), Offset(p.x(r.cx) - 60f, p.y(r.cy) - 60f), Offset(p.x(r.cx) + 60f, p.y(r.cy) + 60f)))
+                    drawPath(c, traco, alpha = .85f, style = tinta)
+                } }
+                if (!pinLat.isNaN() && !pinLon.isNaN()) {
+                    val x = p.x(pinLon.toFloat()); val y = p.y(pinLat.toFloat())
+                    if (x in 0f..size.width && y in 0f..size.height) pino(x, y, size.minDimension * .022f)
+                }
             }
         }
-    }
+    })
 }
 
 // ---------- globo (Mundo) ----------
@@ -222,55 +237,56 @@ private val CIDADES = listOf(139.7f to 35.7f, -0.1f to 51.5f, -74f to 40.7f, 151
 private fun Globo(paises: List<Regiao>?, alvo: String, modifier: Modifier) {
     // gira devagar; quando há uma rádio tocando, balança em volta do país dela (ele fica sempre à vista)
     val centro = remember(paises, alvo) { paises?.filter { it.uf == alvo }?.maxByOrNull { r -> r.aneis.sumOf { it.size } }?.let { it.cx to it.cy } }
-    var t by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
-        var ult = 0L
-        while (true) withFrameNanos { n -> if (n - ult >= 33_000_000L) { if (ult != 0L) t += (n - ult) / 1e9f; ult = n } }
-    }
+    val relogio = Ritmo.usar()   // parado no modo leve e durante a navegação
     val giro = remember { Path() }
     Canvas(modifier) {
+        val t = relogio.value
         val R = size.minDimension * .42f; val cx = size.width / 2; val cy = size.height / 2
-        val lon0 = Math.toRadians((centro?.let { it.first + 28f * sin(t * .25f) } ?: (t * 8f % 360f)).toDouble())
+        val lon0 = Math.toRadians((centro?.let { it.first + 28f * sin(t * .25f) } ?: (t * 8f % 360f - 50f)).toDouble())
         val lat0 = Math.toRadians((centro?.second?.coerceIn(-35f, 35f) ?: 15f).toDouble())
-        val s0 = sin(lat0); val c0 = cos(lat0)
-        // projeção ortográfica; o que fica atrás vai para a borda
-        fun proj(lon: Float, lat: Float, out: FloatArray): Boolean {
-            val l = Math.toRadians(lon.toDouble()) - lon0; val f = Math.toRadians(lat.toDouble())
-            val cf = cos(f); val x = cf * sin(l); val y = c0 * sin(f) - s0 * cf * cos(l)
-            val vis = s0 * sin(f) + c0 * cf * cos(l) >= 0
-            if (vis) { out[0] = cx + (x * R).toFloat(); out[1] = cy - (y * R).toFloat() }
-            else { val d = sqrt(x * x + y * y).coerceAtLeast(1e-6); out[0] = cx + (x / d * R).toFloat(); out[1] = cy - (y / d * R).toFloat() }
+        val s0 = sin(lat0).toFloat(); val c0 = cos(lat0).toFloat(); val sl = sin(lon0).toFloat(); val cl = cos(lon0).toFloat()
+        val o = FloatArray(2)
+        // projeção ortográfica a partir de cos(lat)·sen(lon), cos(lat)·cos(lon) e sen(lat); o que fica atrás vai para a borda
+        fun proj3(a: Float, b: Float, c: Float): Boolean {
+            val x = a * cl - b * sl; val f = b * cl + a * sl   // giro em torno do eixo, sem seno nem cosseno por ponto
+            val y = c0 * c - s0 * f; val vis = s0 * c + c0 * f >= 0f
+            if (vis) { o[0] = cx + x * R; o[1] = cy - y * R }
+            else { val d = sqrt(x * x + y * y).coerceAtLeast(1e-6f); o[0] = cx + x / d * R; o[1] = cy - y / d * R }
             return vis
         }
-        val o = FloatArray(2)
+        fun proj(lon: Float, lat: Float): Boolean { val l = Math.toRadians(lon.toDouble()); val f = Math.toRadians(lat.toDouble()); return proj3((cos(f) * sin(l)).toFloat(), (cos(f) * cos(l)).toFloat(), sin(f).toFloat()) }
         // atmosfera discreta (sem clarão)
         drawCircle(Brush.radialGradient(listOf(Color(0x334FA3FF), Color(0x229B5CFF), Color.Transparent), Offset(cx, cy), R * 1.22f), R * 1.22f, Offset(cx, cy))
         drawCircle(Brush.radialGradient(listOf(Color(0xFF15204A), Color(0xFF0A1028)), Offset(cx - R * .3f, cy - R * .3f), R * 1.4f), R, Offset(cx, cy))
-        // grade de latitude/longitude
-        for (la in -60..60 step 30) { giro.reset(); var ini = true; for (lo in -180..180 step 6) { if (proj(lo.toFloat(), la.toFloat(), o)) { if (ini) giro.moveTo(o[0], o[1]) else giro.lineTo(o[0], o[1]); ini = false } else ini = true }; drawPath(giro, Color(0x224FA3FF), style = Stroke(1f)) }
-        for (lo in -180 until 180 step 30) { giro.reset(); var ini = true; for (la in -90..90 step 6) { if (proj(lo.toFloat(), la.toFloat(), o)) { if (ini) giro.moveTo(o[0], o[1]) else giro.lineTo(o[0], o[1]); ini = false } else ini = true }; drawPath(giro, Color(0x224FA3FF), style = Stroke(1f)) }
-        // países
-        paises?.forEach { r ->
-            giro.reset(); var algum = false
-            r.aneis.forEach { a ->
-                var i = 0; var vis = false
-                while (i + 1 < a.size) { if (proj(a[i], a[i + 1], o)) vis = true; if (i == 0) giro.moveTo(o[0], o[1]) else giro.lineTo(o[0], o[1]); i += 2 }
-                giro.close(); if (vis) algum = true
+        // grade de latitude/longitude: um traçado só
+        giro.reset()
+        for (la in -60..60 step 30) { var ini = true; for (lo in -180..180 step 10) if (proj(lo.toFloat(), la.toFloat())) { if (ini) giro.moveTo(o[0], o[1]) else giro.lineTo(o[0], o[1]); ini = false } else ini = true }
+        for (lo in -180 until 180 step 30) { var ini = true; for (la in -90..90 step 10) if (proj(lo.toFloat(), la.toFloat())) { if (ini) giro.moveTo(o[0], o[1]) else giro.lineTo(o[0], o[1]); ini = false } else ini = true }
+        drawPath(giro, Color(0x224FA3FF), style = Stroke(1f))
+        // países: todos num traçado (antes eram ~350 desenhos por quadro); só o da rádio vai à parte, aceso
+        fun contorno(r: Regiao) {
+            r.globo.forEach { g ->
+                var vis = false; var i = 0
+                while (i < g.size) { if (proj3(g[i], g[i + 1], g[i + 2])) { vis = true; break }; i += 3 }
+                if (vis) { i = 0; while (i < g.size) { proj3(g[i], g[i + 1], g[i + 2]); if (i == 0) giro.moveTo(o[0], o[1]) else giro.lineTo(o[0], o[1]); i += 3 }; giro.close() }
             }
-            if (!algum) return@forEach
-            if (r.uf == alvo) drawPath(giro, Brush.linearGradient(listOf(Color(0xFFCDB8FF), Color(0xFF8FC8FF)), Offset(cx - R, cy - R), Offset(cx + R, cy + R)))
-            else drawPath(giro, Color(0x4426306A))
-            drawPath(giro, Color(0xAA8FB4FF), style = Stroke(1f))
+        }
+        giro.reset(); paises?.forEach { if (it.uf != alvo) contorno(it) }
+        drawPath(giro, Color(0x4426306A)); drawPath(giro, Color(0xAA8FB4FF), style = Stroke(1f))
+        if (centro != null) {
+            giro.reset(); paises?.forEach { if (it.uf == alvo) contorno(it) }
+            drawPath(giro, Brush.linearGradient(listOf(Color(0xFFCDB8FF), Color(0xFF8FC8FF)), Offset(cx - R, cy - R), Offset(cx + R, cy + R)))
         }
         // linhas de rede do país da rádio até as grandes cidades
         centro?.let { (ax, ay) ->
+            giro.reset()
             CIDADES.forEach { (bx, by) ->
-                giro.reset(); var ini = true
-                for (k in 0..24) { val u = k / 24f; if (proj(ax + (bx - ax) * u, ay + (by - ay) * u + 12f * sin(u * PI.toFloat()), o)) { if (ini) giro.moveTo(o[0], o[1]) else giro.lineTo(o[0], o[1]); ini = false } else ini = true }
-                drawPath(giro, Brush.linearGradient(listOf(AZUL, ROXO), Offset(cx - R, cy), Offset(cx + R, cy)), alpha = .55f, style = Stroke(1.4f))
-                if (proj(bx, by, o)) drawCircle(Color(0xFFBFD8FF), 2.4f, Offset(o[0], o[1]))
+                var ini = true
+                for (k in 0..16) { val u = k / 16f; if (proj(ax + (bx - ax) * u, ay + (by - ay) * u + 12f * sin(u * PI.toFloat()))) { if (ini) giro.moveTo(o[0], o[1]) else giro.lineTo(o[0], o[1]); ini = false } else ini = true }
             }
-            if (proj(ax, ay, o)) pino(o[0], o[1], R * .05f)
+            drawPath(giro, Brush.linearGradient(listOf(AZUL, ROXO), Offset(cx - R, cy), Offset(cx + R, cy)), alpha = .55f, style = Stroke(1.4f))
+            CIDADES.forEach { (bx, by) -> if (proj(bx, by)) drawCircle(Color(0xFFBFD8FF), 2.4f, Offset(o[0], o[1])) }
+            if (proj(ax, ay)) pino(o[0], o[1], R * .05f)
         }
         drawCircle(Brush.sweepGradient(listOf(AZUL, LILAS, ROXO, AZUL), Offset(cx, cy)), R, Offset(cx, cy), style = Stroke(1.6f))
     }
@@ -283,14 +299,14 @@ private fun Foco(f: Boolean) = if (f) Modifier.border(2.dp, Color.White, Rounded
 private fun AbaTopo(nome: String, on: Boolean, locked: Boolean, txt: Int, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
     Column(
-        Modifier.clip(RoundedCornerShape(8.dp)).then(Foco(f)).focusProperties { canFocus = !locked }
+        Modifier.width(IntrinsicSize.Max).clip(RoundedCornerShape(8.dp)).then(Foco(f)).focusProperties { canFocus = !locked }
             .onFocusChanged { val n = it.isFocused; if (n && !f) Sfx.tick(); f = n }
             .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); onClick() }
             .padding(horizontal = 14.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        T(nome, txt, if (on) Color.White else if (f) TEXTO else APAGADO, if (on) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
-        Box(Modifier.padding(top = 6.dp).width(if (on) 110.dp else 0.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(GRAD))
+        T(nome, txt, if (on) Color.White else if (f) TEXTO else APAGADO, FontWeight.SemiBold, maxLines = 1)   // mesma fonte ligada ou não: trocar de aba não empurra as outras
+        Box(Modifier.padding(top = 5.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).then(if (on) Modifier.background(GRAD) else Modifier))
     }
 }
 
@@ -301,10 +317,10 @@ private fun Moldura(modifier: Modifier, content: @Composable BoxScope.() -> Unit
 /** Barrinhas de equalizador do cartão: mexem só na rádio que está tocando. */
 @Composable
 private fun Equalizador(vivo: Boolean, modifier: Modifier) {
-    val t = if (vivo) androidx.compose.animation.core.rememberInfiniteTransition(label = "eq").animateFloat(0f, 6.2832f,
-        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1400, easing = androidx.compose.animation.core.LinearEasing)), label = "t").value else 0f
+    val relogio = Ritmo.usar(vivo)
     Canvas(modifier) {
-        val n = 48; val w = size.width / n
+        val t = if (vivo) relogio.value * 4.488f else 0f   // uma volta a cada 1,4 s
+        val n = 16; val w = size.width / n
         for (i in 0 until n) {
             val u = i / (n - 1f); val env = .25f + .75f * abs(sin(u * 9.4f + 1f)) * (1 - abs(u - .5f))
             val a = if (vivo) env * (.4f + .6f * abs(sin(t * 2 + i * .7f))) else env * .45f
@@ -316,34 +332,37 @@ private fun Equalizador(vivo: Boolean, modifier: Modifier) {
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-private fun CartaoEstacao(ctx: Context, i: Int, e: Estacao, ativo: Boolean, estrela: Boolean, txt: Int, locked: Boolean, aoFocar: (Estacao) -> Unit) {
+private fun CartaoEstacao(ctx: Context, i: Int, e: Estacao, primeiro: Boolean, comPais: Boolean, estrela: Boolean, txt: Int, alto: androidx.compose.ui.unit.Dp, locked: Boolean, aoFocar: (Estacao) -> Unit) {
     var f by remember { mutableStateOf(false) }
-    val tocando = Radio.tocando?.id == e.id
+    // o Rádio lembra a estação em foco ao ir ao menu e voltar; na 1ª entrada começa no alto da lista (antes caía na
+    // estação que estivesse na altura do menu, quase sempre a última da tela)
+    val meuFoco = remember { FocusRequester() }; val naAba = LocalNaAba.current
+    if (primeiro && naAba != null) LaunchedEffect(Unit) { if (FocoAba.alvo(naAba) == null) FocoAba.guardar(naAba, meuFoco) }
+    // só o cartão que passou a tocar (ou parou) se refaz, não a lista inteira
+    val ativo by remember(e.id) { derivedStateOf { Radio.tocando?.id == e.id } }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.weight(1f).clip(RoundedCornerShape(4.dp))
-                .background(if (f) Color(0x332A3570) else Color(0x99101634))
-                .border(if (ativo || f) 1.6.dp else 1.dp, if (f) Brush.linearGradient(listOf(Color.White, Color.White)) else if (ativo) Brush.linearGradient(listOf(AZUL, LILAS, ROXO)) else Brush.linearGradient(listOf(Color(0x664F6BD8), Color(0x667A5CD8))), RoundedCornerShape(4.dp))
-                .focusProperties { canFocus = !locked }
-                .onFocusChanged { val n = it.isFocused; if (n && !f) { Sfx.tick(); aoFocar(e) }; f = n }
+            Modifier.weight(1f).height(alto).clip(RoundedCornerShape(6.dp))
+                .background(if (f) Color(0x4D3D55B0) else if (ativo) Color(0x332A3570) else Color(0x80101634))
+                .border(if (f) 2.dp else 1.dp, if (f) SolidColor(Color.White) else if (ativo) GRAD else SolidColor(Color(0x404F6BD8)), RoundedCornerShape(6.dp))
+                .focusRequester(meuFoco).then(lembrarLugar(null, meuFoco)).focusProperties { canFocus = !locked }
+                .onFocusChanged { val n = it.isFocused; if (n && !f) { Sfx.tick(); aoFocar(e); android.util.Log.i("LumeStar", "foco: rádio ${i + 1}") }; f = n }
                 .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); Radio.tocar(ctx, e) }
-                .padding(vertical = 7.dp),
+                .padding(end = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            T("%02d".format(i + 1), txt - 3, Color(0xFF8FA3E8), modifier = Modifier.width(40.dp).padding(start = 12.dp))
-            Box(Modifier.width(1.dp).height(30.dp).background(Color(0x554F6BD8)))
-            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    T(e.nome, txt, NOME, FontWeight.Medium, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
-                    T(" [${e.pais}]", txt, Color(0xFF9D8CFF), maxLines = 1)
-                }
-                Equalizador(tocando && !Radio.pausado, Modifier.fillMaxWidth().height(8.dp).padding(top = 2.dp))
+            Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) { T("%02d".format(i + 1), txt - 3, if (f) TEXTO else Color(0xFF8FA3E8)) }
+            T(e.nome, txt, if (ativo) Color.White else NOME, if (ativo) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, modifier = Modifier.weight(1f))
+            if (comPais) T(e.pais, txt - 3, Color(0xFF9D8CFF), FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
+            if (ativo) {
+                if (Radio.estado.startsWith("Conectando")) DesenhoEspera(Espera.RADIO, 24.dp, Modifier.padding(start = 8.dp))
+                else Equalizador(!Radio.pausado, Modifier.padding(start = 10.dp).width(44.dp).height(16.dp))
             }
         }
         if (estrela) {
             var fs by remember { mutableStateOf(false) }
             val fav = Radio.favorita(e)
-            Box(Modifier.padding(start = 6.dp).size(42.dp).clip(RoundedCornerShape(21.dp)).then(Foco(fs)).focusProperties { canFocus = !locked }
+            Box(Modifier.padding(start = 6.dp).size(alto).clip(RoundedCornerShape(alto / 2)).then(Foco(fs)).focusProperties { canFocus = !locked }
                 .onFocusChanged { val n = it.isFocused; if (n && !fs) Sfx.tick(); fs = n }
                 .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); Radio.alternarFavorita(e) }, contentAlignment = Alignment.Center) {
                 T(if (fav) "★" else "☆", txt + 6, if (fav) LILAS else Color(0xFF8C7BDA))
@@ -399,8 +418,11 @@ private fun MiniPlayer(modifier: Modifier, txt: Int) {
     val e = Radio.tocando
     Moldura(modifier) {
         Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            OndaMini(e != null && !Radio.pausado && Radio.estado.isBlank(), Modifier.weight(.45f).fillMaxHeight().padding(vertical = 10.dp))
-            Column(Modifier.weight(.55f).padding(start = 14.dp)) {
+            Box(Modifier.weight(.38f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                if (e != null && Radio.estado.startsWith("Conectando")) DesenhoEspera(Espera.RADIO, 32.dp)
+                else OndaMini(e != null && !Radio.pausado && Radio.estado.isBlank(), Modifier.fillMaxSize().padding(vertical = 10.dp))
+            }
+            Column(Modifier.weight(.62f).padding(start = 14.dp)) {
                 if (e == null) T("Escolha uma rádio na lista", txt, APAGADO, maxLines = 1)
                 else {
                     Row { T(e.nome, txt + 1, NOME, FontWeight.Medium, maxLines = 1, modifier = Modifier.weight(1f, fill = false)); T(" [${e.pais}]", txt + 1, Color(0xFF9D8CFF), maxLines = 1) }
@@ -413,9 +435,9 @@ private fun MiniPlayer(modifier: Modifier, txt: Int) {
 
 @Composable
 private fun OndaMini(vivo: Boolean, modifier: Modifier) {
-    val t = if (vivo) androidx.compose.animation.core.rememberInfiniteTransition(label = "onda").animateFloat(0f, 6.2832f,
-        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1500, easing = androidx.compose.animation.core.LinearEasing)), label = "t").value else 0f
+    val relogio = Ritmo.usar(vivo)
     Canvas(modifier) {
+        val t = if (vivo) relogio.value * 4.189f else 0f   // uma volta a cada 1,5 s
         val n = 64; val w = size.width / n; val m = size.height / 2
         for (i in 0 until n) {
             val u = i / (n - 1f); val env = sin(u * PI.toFloat()).let { it * it }
@@ -433,13 +455,16 @@ fun TextoCabe(t: String, sp: Int, cor: Color, peso: FontWeight = FontWeight.Medi
     var tam by remember(t, sp) { mutableFloatStateOf(sp.toFloat()) }
     var pronto by remember(t, sp) { mutableStateOf(false) }
     val estilo = if (brush != null) androidx.compose.ui.text.TextStyle(brush = brush, fontSize = androidx.compose.ui.unit.TextUnit(tam, androidx.compose.ui.unit.TextUnitType.Sp), fontFamily = F.body, fontWeight = peso)
-        else androidx.compose.ui.text.TextStyle(color = cor, fontSize = androidx.compose.ui.unit.TextUnit(tam, androidx.compose.ui.unit.TextUnitType.Sp), fontFamily = F.body, fontWeight = peso)
+        else androidx.compose.ui.text.TextStyle(shadow = LocalSombraTexto.current, color = cor, fontSize = androidx.compose.ui.unit.TextUnit(tam, androidx.compose.ui.unit.TextUnitType.Sp), fontFamily = F.body, fontWeight = peso)
     androidx.compose.foundation.text.BasicText(t, modifier.drawWithContent { if (pronto) drawContent() }, style = estilo, maxLines = 1, softWrap = false,
         overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
         onTextLayout = { r -> if (r.hasVisualOverflow && tam > minimo) tam = (tam * .9f).coerceAtLeast(minimo.toFloat()) else pronto = true })
 }
 
 // ---------- a tela ----------
+/** Quanto o foco precisa ficar parado numa rádio (ms) para o mapa ir até ela. */
+private const val PAUSA_MAPA = 180L
+
 private enum class Aba(val titulo: String) { NACIONAL("NACIONAL"), INTERNACIONAL("INTERNACIONAL"), MUNDO("MUNDO"), FAVORITOS("FAVORITOS") }
 
 /** Item da lista: uma rádio ou um título de grupo (ex.: o estado, dentro da lista de um país). */
@@ -451,6 +476,20 @@ private fun comGrupos(l: List<Estacao>, grupo: ((Estacao) -> String)?): List<Ite
     val out = ArrayList<ItemRadio>(l.size + 40); var ult: String? = null
     for (e in l) { val g = grupo(e); if (g != ult) { out.add(ItemRadio(null, g)); ult = g }; out.add(ItemRadio(e)) }
     return out
+}
+
+/** Grupos de um país inteiro: o estado conferido no mapa (código oficial ou nome), não o texto livre da rádio. */
+@androidx.annotation.OptIn(UnstableApi::class)
+private fun porRegiao(l: List<Estacao>, cc: String, m: Mapa?): List<ItemRadio> {
+    val sem = "Região não informada"
+    // a resposta depende só do código e do nome do estado: são poucas dezenas de combinações, não uma por rádio
+    val vistos = HashMap<String, String>()
+    val g: (Estacao) -> String = { e -> vistos.getOrPut(e.uf + "|" + e.estado) {
+        if (m == null) e.estado.takeIf { it.isNotBlank() && it != e.paisNome } ?: sem
+        else (Mapas.porNome(m, e.uf, if (e.estado == e.paisNome) "" else e.estado) ?: Mapas.grupo(m, e.estado).firstOrNull())
+            ?.let { r -> if (r.grupo.isNotBlank() && cc in setOf("GB", "FR", "IT", "ES")) r.grupo else r.nome } ?: sem
+    } }
+    return comGrupos(Radio.ordenarPor(l, g, sem), g)
 }
 
 @Composable
@@ -481,9 +520,9 @@ fun RadioPage(st: AppState, locked: Boolean) {
     }
     var aba by remember { mutableStateOf(Aba.values().firstOrNull { it.name == pedido } ?: Aba.values().firstOrNull { it.name == (try { PP.sp.getString("radioAba", "") } catch (e: Throwable) { "" }) } ?: Aba.NACIONAL) }
     var pais by remember { mutableStateOf(try { PP.sp.getString("radioPais", "US") ?: "US" } catch (e: Throwable) { "US" }) }
-    var daCidade by remember { mutableStateOf<List<Estacao>?>(null) }
-    var doEstado by remember { mutableStateOf<List<Estacao>>(emptyList()) }
-    var doPais by remember { mutableStateOf<List<Estacao>?>(null) }
+    var daCidade by remember { mutableStateOf(Radio.lembradaCidade(PP.radioCidade.substringBefore(','), PP.radioEstado)) }
+    var doEstado by remember { mutableStateOf(Radio.lembradoEstado(PP.radioEstado) ?: emptyList()) }
+    var doPais by remember { mutableStateOf(Radio.lembradoPais(pais)) }
     var doMundo by remember { mutableStateOf<List<Estacao>?>(null) }
     // busca: por região (lista completa da região) ou por estação (nome da rádio)
     var regiao by remember { mutableStateOf<Radio.Regiao?>(null) }
@@ -491,21 +530,24 @@ fun RadioPage(st: AppState, locked: Boolean) {
     var buscaTxt by remember { mutableStateOf("") }
     var buscaTipo by remember { mutableStateOf("") }
     var msg by remember { mutableStateOf("") }
-    var focada by remember { mutableStateOf<Estacao?>(null) }
+    // lida só pelo painel do mapa: andar na lista não refaz a página inteira
+    val focadaE = remember { mutableStateOf<Estacao?>(null) }; var focada by focadaE
     val reqRegiao = remember { FocusRequester() }
     val reqEstacao = remember { FocusRequester() }
-    Mapas.rev.let { }; Radio.cidadeRev.let { }
     Radio.carregarFavoritas()
     if (PP.radioEstado.isBlank()) { PP.radioCidade = "Rio de Janeiro, Rio de Janeiro"; PP.radioEstado = "Rio de Janeiro"; PP.radioPos = "-22.9068,-43.1729" }
     val pos = PP.radioPos.split(',').mapNotNull { it.toDoubleOrNull() }
     LaunchedEffect(PP.radioCidade) {
-        daCidade = null
-        Radio.listaCidade("BR", PP.radioCidade.substringBefore(','), PP.radioEstado, pos.getOrNull(0) ?: Double.NaN, pos.getOrNull(1) ?: Double.NaN) { l, m -> daCidade = l; if (aba == Aba.NACIONAL && l.isEmpty()) msg = m }
-        Radio.listaEstado("BR", PP.radioEstado) { l, _ -> doEstado = l }
+        val cid = PP.radioCidade; val c = cid.substringBefore(','); val est = PP.radioEstado
+        daCidade = Radio.lembradaCidade(c, est); doEstado = Radio.lembradoEstado(est) ?: emptyList()
+        Radio.listaCidade("BR", c, est, pos.getOrNull(0) ?: Double.NaN, pos.getOrNull(1) ?: Double.NaN) { l, m -> if (cid != PP.radioCidade) return@listaCidade; if (!Radio.iguais(daCidade, l)) daCidade = l; if (aba == Aba.NACIONAL && l.isEmpty()) msg = m }
+        Radio.listaEstado("BR", est) { l, _ -> if (est == PP.radioEstado && !Radio.iguais(doEstado, l)) doEstado = l }
     }
     LaunchedEffect(aba, pais) {
         when (aba) {
-            Aba.INTERNACIONAL -> { doPais = null; val alvo = pais; Radio.listaPais(alvo) { l, m -> if (pais == alvo && aba == Aba.INTERNACIONAL) { doPais = l; msg = m } } }
+            Aba.INTERNACIONAL -> { val alvo = pais; val pronta = Radio.lembradoPais(alvo); doPais = pronta
+                // com a lista inteira na memória, as páginas parciais da renovação não encolhem a tela
+                Radio.listaPais(alvo) { l, m -> if (pais == alvo && aba == Aba.INTERNACIONAL) { if ((pronta == null || m.isBlank()) && !Radio.iguais(doPais, l)) doPais = l; if (pronta == null) msg = m } } }
             Aba.MUNDO -> if (doMundo == null) Radio.buscarPais("") { l, m -> doMundo = Radio.ordenar(l, porPais = true); msg = m }
             else -> {}
         }
@@ -536,46 +578,31 @@ fun RadioPage(st: AppState, locked: Boolean) {
     }
 
     // ---- a lista (playlist) da tela ----
-    // (guardada: só é refeita quando os dados mudam, não a cada movimento do foco — listas de milhares de rádios)
+    // montada fora da linha da tela e só quando os dados mudam (ordenar e agrupar 3 mil rádios travava a TV)
     val favs = Radio.favoritas
-    // grupos de um país inteiro: o estado conferido no mapa (código oficial ou posição), não o texto livre da rádio
-    fun porRegiao(l: List<Estacao>, cc: String): List<ItemRadio> {
-        val m = if (Mapas.temMapa(cc)) Mapas.pais(ctx, cc) else null
-        val sem = "Região não informada"
-        val g: (Estacao) -> String = if (m != null) { e ->
-            // só pelo código oficial/nome (rápido); a posição fica para o mapa da rádio escolhida
-            (Mapas.porNome(m, e.uf, if (e.estado == e.paisNome) "" else e.estado) ?: Mapas.grupo(m, e.estado).firstOrNull())?.let { r -> if (r.grupo.isNotBlank() && cc in setOf("GB", "FR", "IT", "ES")) r.grupo else r.nome } ?: sem
-        } else { e -> e.estado.takeIf { it.isNotBlank() && it != e.paisNome } ?: sem }
-        val cache = HashMap<String, String>(); val gc: (Estacao) -> String = { e -> cache.getOrPut(e.id) { g(e) } }
-        return comGrupos(Radio.ordenarPor(l, gc, sem), gc)
+    val ccLista = when { achadas != null -> regiao?.takeIf { it.tipo == "pais" }?.cc ?: ""; aba == Aba.INTERNACIONAL -> pais; else -> "" }
+    val mapaLista = if (ccLista.isNotBlank() && Mapas.temMapa(ccLista)) Mapas.rev.let { Mapas.pais(ctx, ccLista) } else null
+    val chaveLista = listOf(achadas, regiao, aba, pais, daCidade, doEstado, doPais, doMundo, favs, PP.radioCidade, mapaLista)
+    val montada by produceState<Pair<List<Any?>, List<ItemRadio>?>?>(null, chaveLista) {
+        val (ac, rg, ab) = Triple(achadas, regiao, aba); val dc = daCidade; val de = doEstado; val dp = doPais; val dm = doMundo; val cid = PP.radioCidade.substringBefore(','); val est = PP.radioEstado
+        value = chaveLista to kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { when {
+            ac != null -> if (rg?.tipo == "pais") porRegiao(ac, rg.cc, mapaLista) else comGrupos(ac, null)
+            ab == Aba.NACIONAL -> dc?.let { c ->
+                val ids = c.map { it.id }.toHashSet(); val resto = de.filter { it.id !in ids }
+                (if (c.isNotEmpty()) listOf(ItemRadio(null, cid)) + c.map { ItemRadio(it) } else emptyList()) +
+                    (if (resto.isNotEmpty()) listOf(ItemRadio(null, "Todo o estado · $est")) + resto.map { ItemRadio(it) } else emptyList())
+            }
+            ab == Aba.INTERNACIONAL -> dp?.let { l -> porRegiao(l, pais, mapaLista) }
+            ab == Aba.MUNDO -> dm?.let { l -> comGrupos(l) { e -> e.paisNome.ifBlank { e.pais } } }
+            else -> Radio.ordenar(favs).map { ItemRadio(it) }
+        } }
     }
-    val itens: List<ItemRadio>? = remember(achadas, regiao, aba, pais, daCidade, doEstado, doPais, doMundo, favs, PP.radioCidade, Mapas.rev) { when {
-        achadas != null -> if (regiao?.tipo == "pais") porRegiao(achadas!!, regiao!!.cc) else comGrupos(achadas!!, null)
-        aba == Aba.NACIONAL -> daCidade?.let { c ->
-            val cid = PP.radioCidade.substringBefore(','); val ids = c.map { it.id }.toHashSet()
-            val resto = doEstado.filter { it.id !in ids }
-            (if (c.isNotEmpty()) listOf(ItemRadio(null, cid)) + c.map { ItemRadio(it) } else emptyList()) +
-                (if (resto.isNotEmpty()) listOf(ItemRadio(null, "Todo o estado · " + PP.radioEstado)) + resto.map { ItemRadio(it) } else emptyList())
-        }
-        aba == Aba.INTERNACIONAL -> doPais?.let { l -> porRegiao(l, pais) }
-        aba == Aba.MUNDO -> doMundo?.let { l -> comGrupos(l) { e -> e.paisNome.ifBlank { e.pais } } }
-        else -> Radio.ordenar(favs).map { ItemRadio(it) }
-    } }
+    // enquanto a próxima versão da MESMA aba é montada, vale a atual; ao trocar de aba ou de busca, nunca a de outra
+    val itens: List<ItemRadio>? = montada?.takeIf { it.first == chaveLista || (it.first[0] == null) == (achadas == null) && it.first[1] === regiao && it.first[2] == aba && it.first[3] == pais && it.first[9] == PP.radioCidade }?.second
     val estacoes = remember(itens) { itens?.mapNotNull { it.e } ?: emptyList() }
-    val ids = remember(estacoes) { estacoes.map { it.id }.toHashSet() }
     val numeros = remember(itens) { var n = 0; IntArray(itens?.size ?: 0) { i -> if (itens!![i].e != null) ++n else 0 } }
-    val ref = focada ?: Radio.tocando?.takeIf { t -> t.id in ids } ?: if (aba == Aba.FAVORITOS) estacoes.firstOrNull() else null
-    val ccMapa = when {
-        ref != null -> ref.pais
-        regiao != null -> regiao!!.cc
-        aba == Aba.NACIONAL -> "BR"
-        aba == Aba.INTERNACIONAL -> pais
-        aba == Aba.FAVORITOS -> "BR"
-        else -> ""
-    }.let { if (aba == Aba.MUNDO && ref == null && regiao == null) "" else it }
-    val globo = aba == Aba.MUNDO && regiao == null || ccMapa.isBlank() || !Mapas.temMapa(ccMapa)
-    if (globo) Mapas.carregarMundo(ctx)
 
+    val ids = remember(estacoes) { estacoes.map { it.id }.toHashSet() }
     BoxWithConstraints(Modifier.fillMaxSize().background(FUNDO)) {
         val retrato = maxHeight > maxWidth
         val mapaAlt = minOf(maxWidth / 1.5f, maxHeight * .28f)
@@ -585,17 +612,19 @@ fun RadioPage(st: AppState, locked: Boolean) {
         FundoRadialStudio(FundoStudio.RADIO)
         EstrelasStudio(.8f)
         val pad = if (pequeno) 10.dp else 28.dp
-        val alto = if (pequeno) 44.dp else 46.dp
+        val alto = if (pequeno) 44.dp else 40.dp
+        val naTv = LocalNaAba.current != null   // na TV o relógio fica no canto direito desta mesma linha
         // celular em pé: a página inteira rola quando a tela é baixa, e a lista nunca fica menor que 300 dp
         val listaAlt = maxOf(300.dp, maxHeight - mapaAlt - 300.dp)
-        Column(Modifier.fillMaxSize().then(if (retrato) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(horizontal = pad, vertical = if (pequeno) 8.dp else 18.dp), verticalArrangement = Arrangement.spacedBy(if (pequeno) 8.dp else 14.dp)) {
-            // ---- topo: abas + busca por região (menor) + busca por estação ----
+        Column(Modifier.fillMaxSize().then(if (retrato) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+            .padding(start = pad, end = pad, top = if (naTv) 0.dp else 8.dp, bottom = if (pequeno) 8.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(if (pequeno) 8.dp else 10.dp)) {
+            // ---- topo: só as abas (na TV, na faixa do relógio, que fica livre à direita) ----
             val abas: @Composable (Modifier) -> Unit = { m ->
                 Column(m) {
                     Row(Modifier.horizontalScroll(rememberScrollState()).focusGroup(), verticalAlignment = Alignment.Bottom) {
-                        Aba.values().forEach { a -> AbaTopo(a.titulo, aba == a, locked, txt + 1) { mudarAba(a) } }
+                        Aba.values().forEach { a -> AbaTopo(a.titulo, aba == a, locked, if (naTv) txt else txt + 1) { mudarAba(a) } }
                     }
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(Brush.horizontalGradient(listOf(Color(0x664FA3FF), Color(0x669B5CFF)))))
+                    if (!naTv) Box(Modifier.fillMaxWidth().height(1.dp).background(Brush.horizontalGradient(listOf(Color(0x664FA3FF), Color(0x669B5CFF)))))
                 }
             }
             val buscas: @Composable (Modifier, Modifier) -> Unit = { mr, me ->
@@ -606,56 +635,9 @@ fun RadioPage(st: AppState, locked: Boolean) {
                     st.kb = KbTarget("Estação", "", hint = "Nome da rádio (ex.: Jovem Pan, CBN, BBC)", search = true, ret = reqEstacao) { buscarEstacao(it) }
                 }
             }
-            if (retrato) {
-                abas(Modifier.fillMaxWidth())
-                Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { buscas(Modifier.weight(.4f), Modifier.weight(.6f)) }
-            } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                abas(Modifier.weight(.6f))
-                Row(Modifier.weight(.4f).focusGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) { buscas(Modifier.weight(.38f), Modifier.weight(.62f)) }
-            }
 
-            // ---- mapa + lista ----
             val mapa: @Composable (Modifier) -> Unit = { m ->
-                Moldura(m) {
-                    val estrelas = remember { List(70) { Triple(Math.random().toFloat(), Math.random().toFloat(), (Math.random() * 1.6 + .4).toFloat()) } }
-                    Canvas(Modifier.fillMaxSize()) { estrelas.forEach { (x, y, r) -> drawCircle(Color(0x88C9D4FF), r, Offset(x * size.width, y * size.height)) } }
-                    val mp = if (!globo) Mapas.pais(ctx, ccMapa) else null
-                    var legenda = ""
-                    when {
-                        mp != null -> {
-                            val o: Mapas.Origem = when {
-                                ref != null -> Mapas.origem(mp, ref)
-                                regiao != null && regiao!!.tipo == "cidade" -> Mapas.Origem(setOfNotNull(Mapas.porPonto(mp, regiao!!.lat, regiao!!.lon)), regiao!!.lat, regiao!!.lon, true)
-                                regiao != null && regiao!!.tipo == "estado" -> Mapas.Origem(setOfNotNull(Mapas.porNome(mp, Radio.ufBR(regiao!!.estado), regiao!!.estado)) + Mapas.grupo(mp, regiao!!.estado), Double.NaN, Double.NaN, false)
-                                regiao != null -> Mapas.Origem(emptySet(), Double.NaN, Double.NaN, false)
-                                aba == Aba.NACIONAL -> Mapas.Origem(setOfNotNull(Mapas.porPonto(mp, pos.getOrNull(0) ?: Double.NaN, pos.getOrNull(1) ?: Double.NaN) ?: Mapas.porNome(mp, Radio.ufBR(PP.radioEstado), PP.radioEstado)), pos.getOrNull(0) ?: Double.NaN, pos.getOrNull(1) ?: Double.NaN, true)
-                                else -> Mapas.Origem(emptySet(), Double.NaN, Double.NaN, false)
-                            }
-                            MapaPais(mp, o.acesa, o.lat, o.lon, Modifier.fillMaxSize())
-                            val paisNome = java.util.Locale("", ccMapa).getDisplayCountry(java.util.Locale("pt", "BR"))
-                            val estadoTxt = o.acesa.firstOrNull()?.let { r -> (if (o.acesa.size > 1 && r.grupo.isNotBlank()) r.grupo else r.nome) } ?: ""
-                            legenda = when {
-                                ref != null && o.exato -> listOf(Radio.cidadeDe(ref) ?: "", estadoTxt, paisNome).filter { it.isNotBlank() }.distinct().joinToString(", ") + " · local exato"
-                                ref != null && estadoTxt.isNotBlank() -> "$estadoTxt, $paisNome · estado informado pela rádio (sem posição exata)"
-                                ref != null -> "$paisNome · a rádio não informa o estado"
-                                regiao != null -> regiao!!.titulo
-                                aba == Aba.NACIONAL -> PP.radioCidade.substringBefore(',') + ", " + PP.radioEstado + " – Brasil"
-                                else -> paisNome
-                            }
-                        }
-                        globo -> {
-                            Globo(Mapas.mundo, (ref ?: Radio.tocando)?.pais ?: regiao?.cc ?: "", Modifier.fillMaxSize())
-                            legenda = ref?.let { e -> listOf(e.estado.takeIf { it != e.paisNome } ?: "", e.paisNome).filter { it.isNotBlank() }.joinToString(", ") } ?: regiao?.titulo ?: "Rádios mais ouvidas do mundo"
-                        }
-                        else -> T("Carregando o mapa…", txt, APAGADO, modifier = Modifier.align(Alignment.Center))
-                    }
-                    if (aba == Aba.INTERNACIONAL && regiao == null && achadas == null) Row(Modifier.align(Alignment.TopStart).padding(10.dp).horizontalScroll(rememberScrollState()).focusGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Radio.PAISES.filter { it.first.isNotEmpty() }.forEach { (cc, nome) -> Chip(nome, pais == cc, locked) { mudarPais(cc); focada = null } }
-                    }
-                    if (legenda.isNotBlank()) Row(Modifier.align(Alignment.BottomStart).padding(12.dp).fillMaxWidth(.92f).wrapContentWidth(Alignment.Start).clip(RoundedCornerShape(6.dp)).background(Color(0xE6080C14)).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon("pin", LILAS, 15.dp); TextoCabe(legenda, txt - 2, TEXTO, modifier = Modifier.padding(start = 6.dp))
-                    }
-                }
+                PainelMapa(m, focadaE, regiao, aba, pais, ids, if (aba == Aba.FAVORITOS) estacoes.firstOrNull() else null, pos, txt, paisesAberto = aba == Aba.INTERNACIONAL && regiao == null && achadas == null, locked = locked) { cc -> mudarPais(cc); focada = null }
             }
             val listaUi: @Composable (Modifier) -> Unit = { m ->
                 Moldura(m) {
@@ -669,27 +651,36 @@ fun RadioPage(st: AppState, locked: Boolean) {
                             aba == Aba.INTERNACIONAL -> Radio.PAISES.firstOrNull { it.first == pais }?.second ?: pais
                             else -> "Mundo"
                         }
+                        val esperando = itens == null || (achadas == null && buscaTipo.isNotBlank() && !msg.startsWith("Não"))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextoCabe(cab + if (n > 0) " · $n rádios" else "", txt - 2, Color(0xFF9FB0F0), modifier = Modifier.weight(1f))
-                            if (achadas != null) Box(Modifier.padding(start = 6.dp)) { Btn("✕", locked = locked) { limparBusca() } }
+                            TextoCabe(cab + if (n > 0) " · $n rádios" + (if (msg.startsWith("Carregando mais")) " (chegando mais…)" else "") else "", txt - 2, Color(0xFF9FB0F0), modifier = Modifier.weight(1f))
+                            if (achadas != null || buscaTipo.isNotBlank()) Box(Modifier.padding(start = 6.dp)) { Btn("✕", locked = locked) { limparBusca() } }
                         }
                         val vazio = when {
-                            itens == null || (achadas == null && buscaTipo.isNotBlank()) -> msg.ifBlank { if (aba == Aba.INTERNACIONAL) "Carregando todas as rádios no ar do país (pode levar alguns segundos)…" else "Buscando rádios no ar…" }
-                            itens.isEmpty() && aba == Aba.FAVORITOS && achadas == null -> "Nenhuma favorita ainda. Use a estrela ao lado da rádio (resultado de busca ou Favoritos) ou \"Favoritar\" na tela de reprodução."
+                            esperando -> ""
+                            achadas == null && buscaTipo.isNotBlank() -> msg
+                            itens!!.isEmpty() && aba == Aba.FAVORITOS && achadas == null -> "Nenhuma favorita ainda. Use a estrela ao lado da rádio (resultado de busca ou Favoritos) ou \"Favoritar\" na tela de reprodução."
                             itens.isEmpty() -> msg.ifBlank { "Nenhuma rádio no ar agora." }
                             else -> ""
                         }
                         if (vazio.isNotBlank()) T(vazio, txt - 1, APAGADO, lineHeight = txt + 6)
-                        else if (msg.startsWith("Carregando mais")) TextoCabe(msg, txt - 3, APAGADO)
-                        val l = itens ?: emptyList()
+                        val l = if (esperando) emptyList() else itens ?: emptyList()
+                        val altoCartao = if (retrato) 44.dp else 38.dp
+                        // 1ª vez sem nada guardado: a lista já nasce no formato final, com a espera em pixel no meio
+                        if (esperando) Box(Modifier.weight(1f).fillMaxWidth()) {
+                            LinhasVazias(if (retrato) 5 else 7, altoCartao)
+                            Carregando(Espera.RADIO, msg.ifBlank { "Buscando rádios no ar…" }, Modifier.align(Alignment.Center).clip(RoundedCornerShape(12.dp)).background(Color(0xE60B1124)).padding(horizontal = 20.dp, vertical = 12.dp), lado = 64.dp, tamanho = txt - 2)
+                        } else {
                         val estado = androidx.compose.foundation.lazy.rememberLazyListState()
                         LaunchedEffect(aba, pais, regiao, buscaTxt) { if (estado.firstVisibleItemIndex > 0) estado.scrollToItem(0) }
-                        LazyColumn(Modifier.weight(1f).focusGroup(), state = estado, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val comPais = aba == Aba.MUNDO || aba == Aba.FAVORITOS && achadas == null
+                        LazyColumn(Modifier.weight(1f).focusGroup(), state = estado, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(l.size, key = { i -> l[i].e?.id ?: ("g$i" + l[i].titulo) }, contentType = { i -> if (l[i].e == null) 0 else 1 }) { i ->
                                 val it = l[i]
-                                if (it.e == null) TextoCabe(it.titulo.uppercase(), txt - 3, Color(0xFF8C7BDA), FontWeight.SemiBold, Modifier.padding(top = 6.dp, start = 4.dp))
-                                else CartaoEstacao(ctx, numeros[i] - 1, it.e, ativo = Radio.tocando?.id == it.e.id, estrela = aba == Aba.FAVORITOS || achadas != null, txt = if (retrato) txt else txt - 2, locked = locked) { focada = it }
+                                if (it.e == null) TextoCabe(it.titulo.uppercase(), txt - 4, Color(0xFF9A8BEA), FontWeight.SemiBold, Modifier.padding(top = 4.dp, start = 4.dp))
+                                else CartaoEstacao(ctx, numeros.getOrElse(i) { 1 } - 1, it.e, primeiro = numeros.getOrElse(i) { 0 } == 1, comPais = comPais, estrela = aba == Aba.FAVORITOS || achadas != null, txt = if (retrato) txt else txt - 1, alto = altoCartao, locked = locked) { focada = it }
                             }
+                        }
                         }
                     }
                 }
@@ -716,19 +707,97 @@ fun RadioPage(st: AppState, locked: Boolean) {
                 }
             }
             if (retrato) {
+                abas(Modifier.fillMaxWidth())
+                Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { buscas(Modifier.weight(.4f), Modifier.weight(.6f)) }
                 mapa(Modifier.fillMaxWidth().height(mapaAlt))
                 listaUi(Modifier.fillMaxWidth().height(listaAlt))
                 MiniPlayer(Modifier.fillMaxWidth().height(h), txt)
                 Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { temaBtn(Modifier.weight(1f)); abrir(Modifier.weight(1.6f)) }
-            } else Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(if (pequeno) 10.dp else 18.dp)) {
-                // TV e tablet deitado (simulador, 22/11): lista à esquerda; à direita o mapa, o mini player e os dois botões
-                listaUi(Modifier.weight(.32f).fillMaxHeight())
-                Column(Modifier.weight(.68f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(if (pequeno) 8.dp else 10.dp)) {
-                    mapa(Modifier.fillMaxWidth().weight(1f))
-                    MiniPlayer(Modifier.fillMaxWidth().height(h), txt - 1)
-                    Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(if (pequeno) 8.dp else 12.dp)) { abrir(Modifier.weight(1f)); temaBtn(Modifier.weight(1f)) }
+            } else {
+                Box(Modifier.fillMaxWidth().then(if (naTv) Modifier.height(Medidas.faixaTitulo) else Modifier), contentAlignment = Alignment.CenterStart) { abas(Modifier.fillMaxWidth(if (naTv) .66f else 1f)) }
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(if (pequeno) 10.dp else 16.dp)) {
+                    // TV e tablet deitado: busca e lista à esquerda (mais larga: o nome da rádio cabe inteiro);
+                    // à direita o mapa, o mini player e os dois botões
+                    Column(Modifier.weight(.42f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(if (pequeno) 8.dp else 10.dp)) {
+                        Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) { buscas(Modifier.weight(.45f), Modifier.weight(.55f)) }
+                        listaUi(Modifier.fillMaxWidth().weight(1f))
+                    }
+                    Column(Modifier.weight(.58f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(if (pequeno) 8.dp else 10.dp)) {
+                        mapa(Modifier.fillMaxWidth().weight(1f))
+                        MiniPlayer(Modifier.fillMaxWidth().height(h), txt - 1)
+                        Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(if (pequeno) 8.dp else 12.dp)) { abrir(Modifier.weight(1f)); temaBtn(Modifier.weight(1f)) }
+                    }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Mapa (ou globo) com a legenda. É um pedaço à parte de propósito: ele acompanha a rádio em foco, então só ele se refaz
+ * enquanto o usuário anda na lista — e só depois que o foco para um instante ([PAUSA_MAPA]), sem redesenhar a cada seta
+ * nem pedir o nome da cidade de cada rádio por onde o foco passou.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun PainelMapa(modifier: Modifier, focada: State<Estacao?>, regiao: Radio.Regiao?, aba: Aba, pais: String, ids: Set<String>, primeiraFavorita: Estacao?, pos: List<Double>, txt: Int, paisesAberto: Boolean, locked: Boolean, aoEscolherPais: (String) -> Unit) {
+    val ctx = LocalContext.current
+    Mapas.rev.let { }; Radio.cidadeRev.let { }
+    val parada by produceState<Estacao?>(null, focada.value) { if (focada.value != null) kotlinx.coroutines.delay(PAUSA_MAPA); value = focada.value }
+    val ref = parada ?: Radio.tocando?.takeIf { t -> t.id in ids } ?: primeiraFavorita
+    val ccMapa = when {
+        ref != null -> ref.pais
+        regiao != null -> regiao.cc
+        aba == Aba.NACIONAL || aba == Aba.FAVORITOS -> "BR"
+        aba == Aba.INTERNACIONAL -> pais
+        else -> ""
+    }
+    val globo = aba == Aba.MUNDO && regiao == null || ccMapa.isBlank() || !Mapas.temMapa(ccMapa)
+    if (globo) Mapas.carregarMundo(ctx)
+    Moldura(modifier) {
+        val estrelas = remember { val r = java.util.Random(5); List(70) { Triple(r.nextFloat(), r.nextFloat(), r.nextFloat() * 1.6f + .4f) } }
+        Canvas(Modifier.fillMaxSize()) { estrelas.forEach { (x, y, r) -> drawCircle(Color(0x88C9D4FF), r, Offset(x * size.width, y * size.height)) } }
+        val mp = if (!globo) Mapas.pais(ctx, ccMapa) else null
+        // os países ficam numa faixa própria: não cobrem mais o alto do mapa
+        Column(Modifier.fillMaxSize()) {
+        if (paisesAberto) Row(Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp).horizontalScroll(rememberScrollState()).focusGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Radio.PAISES.filter { it.first.isNotEmpty() }.forEach { (cc, nome) -> Chip(nome, pais == cc, locked) { aoEscolherPais(cc) } }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+        var legenda = ""
+        when {
+            mp != null -> {
+                val o: Mapas.Origem = remember(mp, ref, regiao, aba, PP.radioCidade) { when {
+                    ref != null -> Mapas.origem(mp, ref)
+                    regiao != null && regiao.tipo == "cidade" -> Mapas.Origem(setOfNotNull(Mapas.porPonto(mp, regiao.lat, regiao.lon)), regiao.lat, regiao.lon, true)
+                    regiao != null && regiao.tipo == "estado" -> Mapas.Origem(setOfNotNull(Mapas.porNome(mp, Radio.ufBR(regiao.estado), regiao.estado)) + Mapas.grupo(mp, regiao.estado), Double.NaN, Double.NaN, false)
+                    regiao != null -> Mapas.Origem(emptySet(), Double.NaN, Double.NaN, false)
+                    aba == Aba.NACIONAL -> Mapas.Origem(setOfNotNull(Mapas.porPonto(mp, pos.getOrNull(0) ?: Double.NaN, pos.getOrNull(1) ?: Double.NaN) ?: Mapas.porNome(mp, Radio.ufBR(PP.radioEstado), PP.radioEstado)), pos.getOrNull(0) ?: Double.NaN, pos.getOrNull(1) ?: Double.NaN, true)
+                    else -> Mapas.Origem(emptySet(), Double.NaN, Double.NaN, false)
+                } }
+                MapaPais(mp, o.acesa, o.lat, o.lon, Modifier.fillMaxSize())
+                val paisNome = java.util.Locale("", ccMapa).getDisplayCountry(java.util.Locale("pt", "BR"))
+                val estadoTxt = o.acesa.firstOrNull()?.let { r -> (if (o.acesa.size > 1 && r.grupo.isNotBlank()) r.grupo else r.nome) } ?: ""
+                legenda = when {
+                    ref != null && o.exato -> listOf(Radio.cidadeDe(ref) ?: "", estadoTxt, paisNome).filter { it.isNotBlank() }.distinct().joinToString(", ") + " · local exato"
+                    ref != null && estadoTxt.isNotBlank() -> "$estadoTxt, $paisNome · estado informado pela rádio (sem posição exata)"
+                    ref != null -> "$paisNome · a rádio não informa o estado"
+                    regiao != null -> regiao.titulo
+                    aba == Aba.NACIONAL -> PP.radioCidade.substringBefore(',') + ", " + PP.radioEstado + " – Brasil"
+                    else -> paisNome
+                }
+            }
+            globo -> {
+                Globo(Mapas.mundo, (ref ?: Radio.tocando)?.pais ?: regiao?.cc ?: "", Modifier.fillMaxSize())
+                // o nome do país em português (o banco de rádios manda em inglês)
+                legenda = ref?.let { e -> listOf(e.estado.takeIf { it != e.paisNome } ?: "", java.util.Locale("", e.pais).getDisplayCountry(java.util.Locale("pt", "BR"))).filter { it.isNotBlank() }.joinToString(", ") } ?: regiao?.titulo ?: "Rádios mais ouvidas do mundo"
+            }
+            else -> Carregando(Espera.ESTRELA, "Abrindo o mapa…", Modifier.align(Alignment.Center))
+        }
+        if (legenda.isNotBlank()) Row(Modifier.align(Alignment.BottomStart).padding(12.dp).fillMaxWidth(.92f).wrapContentWidth(Alignment.Start).clip(RoundedCornerShape(6.dp)).background(Color(0xE6080C14)).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon("pin", LILAS, 15.dp); TextoCabe(legenda, txt - 2, TEXTO, modifier = Modifier.padding(start = 6.dp))
+        }
+        }
         }
     }
 }

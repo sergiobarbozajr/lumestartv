@@ -667,7 +667,7 @@ private fun MDetail(st: AppState, it: Item) {
                     }
                     if (it.kind == SERIES) {
                         val l = eps
-                        if (l == null) T("Carregando episódios…", 13, C.muted)
+                        if (l == null) Carregando(Espera.TV, "Buscando os episódios…", deitado = true)
                         else if (l.isEmpty()) T("Nenhum episódio encontrado.", 13, C.muted)
                         else LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) { items(l.map { e -> e.season }.distinct()) { s -> MChip("Temporada $s", s == season) { season = s } } }
                     }

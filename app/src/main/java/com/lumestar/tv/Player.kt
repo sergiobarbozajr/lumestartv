@@ -826,7 +826,7 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
             T("TESTE DE DESEMPENHO", 10, C.a1, FontWeight.Bold)
             T(testeMsg, 14, C.fg, FontWeight.SemiBold, lineHeight = 20)
         }
-        if (buffering && err == null && convOferta == null && !convendo) Box(Modifier.align(Alignment.Center).clip(RoundedCornerShape(12.dp)).background(Color(0xCC050816)).padding(horizontal = 18.dp, vertical = 10.dp)) { T("Carregando…", 14, C.fg, FontWeight.Bold) }
+        if (buffering && err == null && convOferta == null && !convendo) Box(Modifier.align(Alignment.Center).clip(RoundedCornerShape(14.dp)).background(Color(0xCC050816)).padding(horizontal = 26.dp, vertical = 14.dp)) { Carregando(if (req.live) Espera.TV else Espera.ESTRELA, if (req.live) "Sintonizando…" else "Carregando…", lado = 64.dp, tamanho = 14, atraso = 0) }
         convOferta?.let { modo ->
             Column(Modifier.align(Alignment.Center).width(520.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xEE0E1538)).border(1.dp, C.a1, RoundedCornerShape(16.dp))
                 .then(if (touchMode) Modifier.clickable { converter() } else Modifier).padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

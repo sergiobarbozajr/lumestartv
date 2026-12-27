@@ -104,10 +104,22 @@ android {
     packaging {
         resources.excludes.add("META-INF/*")
     }
+    // TelasTest: abre o app de verdade no computador (Robolectric), navega com o controle e fotografa cada aba
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all { t ->
+                t.maxHeapSize = "3g"
+                listOf("telas", "temas", "saida", "modo").forEach { k -> project.findProperty("lume.$k")?.let { v -> t.systemProperty("lume.$k", v) } }
+            }
+        }
+    }
 }
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.13")
+    testImplementation("androidx.test:core:1.6.1")
     testImplementation("org.json:json:20240303")   // org.json de verdade nos testes (o do Android é só um esboço)
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
     val composeBom = platform("androidx.compose:compose-bom:2024.09.03")

@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -74,6 +75,8 @@ import kotlinx.coroutines.launch
 
 /** Quanto o cartão em foco cresce. O espaço da fileira já é reservado por este valor, então nada é empurrado. */
 const val ZOOM = 1.03f
+/** Tempo (ms) para o 2º OK favoritar. Todo OK espera isto antes de abrir, então quanto menor, mais rápido o app responde (era 450). */
+const val ESPERA_DUPLO = 320L
 
 /** Medidas dos templates ajustadas no editor do simulador (TV). */
 object Medidas {
@@ -135,14 +138,14 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
             .onFocusChanged { x -> val n = x.isFocused; if (n && !f) { Fluidez.novoFoco(); Sfx.tick(); st.mostrarFundo(it); android.util.Log.i("LumeStar", "foco: cartão") }; if (n != f) aoFocar(n); f = n }
             .clickable(remember { MutableInteractionSource() }, null) {
                 val now = SystemClock.uptimeMillis()
-                if (st.lastTapId == it.id && now - st.lastTapAt < 450) {
+                if (st.lastTapId == it.id && now - st.lastTapAt < ESPERA_DUPLO) {
                     st.pendingOpen?.cancel(); st.lastTapId = null
                     val on = Store.toggleFav(it.id)
                     Sfx.ok(); st.say(if (on) "♥ Adicionado à Minha lista" else "Removido da Minha lista")
                 } else {
                     st.lastTapId = it.id; st.lastTapAt = now
                     st.pendingOpen?.cancel()
-                    st.pendingOpen = scope.launch { delay(450); Sfx.ok(); st.voltarFoco = meuFoco; if (onOpen != null) onOpen() else openItem(st, it) }
+                    st.pendingOpen = scope.launch { delay(ESPERA_DUPLO); Sfx.ok(); st.voltarFoco = meuFoco; if (onOpen != null) onOpen() else openItem(st, it) }
                 }
             },
         verticalArrangement = Arrangement.spacedBy(5.dp)
@@ -155,8 +158,8 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
                 .border(if (f) 2.dp else if (C.cristal) 1.dp else 0.dp, if (f) (if (C.cristal) C.a1 else Color.White) else if (C.cristal) Color(0x24FFFFFF) else Color.Transparent, RoundedCornerShape(if (C.cristal) 14.dp else 10.dp))
         ) {
 
-            Tmdb.rev.let { }
-            val cover = if (it.kind == LIVE) it.logo.ifBlank { Logos.rev.let { _ -> Logos.find(it.title) } } else Tmdb.poster(it).ifBlank { it.logo }
+            // só este cartão se refaz quando a capa DELE chega (antes toda resposta do TMDB refazia todos os cartões da tela)
+            val cover by remember(it.id) { androidx.compose.runtime.derivedStateOf { Tmdb.rev.let { }; if (it.kind == LIVE) it.logo.ifBlank { Logos.rev.let { _ -> Logos.find(it.title) } } else Tmdb.poster(it).ifBlank { it.logo } } }
             if (wide && it.kind == LIVE) {
                 CanalArte(it, cover)
             } else if (wide) {
@@ -177,10 +180,10 @@ fun Card(st: AppState, it: Item, locked: Boolean, wide: Boolean = it.kind == LIV
                 Box(Modifier.fillMaxWidth((prog.pos.toFloat() / prog.dur).coerceIn(0f, 1f)).height(3.dp).background(Brush.horizontalGradient(listOf(C.a1, C.a2))))
             }
             if (f) Box(Modifier.matchParentSize().background(Brush.linearGradient(0f to Color.White.copy(alpha = .22f), .45f to Color.Transparent)))
-            if (f) Box(Modifier.matchParentSize().border(2.dp, C.a1, RoundedCornerShape(10.dp)))
+            if (f) Box(Modifier.matchParentSize().border(2.dp, C.a1, RoundedCornerShape(if (C.cristal) 14.dp else 10.dp)))
         }
-        Box(Modifier.fillMaxWidth().height(13.dp), contentAlignment = Alignment.CenterStart) {
-            T(caption ?: if (wide) Tmdb.title(it) else listOf(if (infantil(it)) Tmdb.title(it) else it.group, if (it.year > 0) it.year.toString() else "").filter { it.isNotBlank() }.joinToString(" · "), 8, if (f) C.fg else C.muted, maxLines = 1)
+        Box(Modifier.fillMaxWidth().height(15.dp), contentAlignment = Alignment.CenterStart) {
+            T(caption ?: if (wide) Tmdb.title(it) else (if (infantil(it)) listOf(Tmdb.title(it), if (it.year > 0) it.year.toString() else "") else listOf(if (it.year > 0) it.year.toString() else "", it.group)).filter { it.isNotBlank() }.joinToString(" · "), 10, if (f) C.fg else C.muted, maxLines = 1)
         }
     }
 }
@@ -194,15 +197,17 @@ fun ItemRow(st: AppState, title: String, items: List<Item>, locked: Boolean, cap
             T("${items.size}", 11, C.dim, FontWeight.SemiBold)
         }
         val largo = items.firstOrNull()?.kind == LIVE
-        val alt = ((if (largo) 95.dp else Medidas.capaA) + 18.dp) * ZOOM + Medidas.folga
+        val alt = ((if (largo) 95.dp else Medidas.capaA) + 20.dp) * ZOOM + Medidas.folga
         val estado = rememberLazyListState()
         val scope = rememberCoroutineScope()
         val reqs = remember(items) { HashMap<Int, FocusRequester>() }
         val chave = st.page + "|" + title
         LazyRow(
-            Modifier.height(alt).focusGroup(),
+            // a 1ª capa começa na mesma linha do título da fileira (antes ficava 20 dp para dentro);
+            // os 6 dp são o espaço do zoom e do brilho do cartão em foco
+            Modifier.offset(x = (-6).dp).height(alt).focusGroup(),
             state = estado,
-            contentPadding = PaddingValues(start = 20.dp, end = 60.dp),
+            contentPadding = PaddingValues(start = 6.dp, end = 60.dp),
             horizontalArrangement = Arrangement.spacedBy(Medidas.espaco),
             verticalAlignment = Alignment.CenterVertically
         ) {

@@ -54,6 +54,11 @@ class Estacao(val id: String, val nome: String, val url: String, val logo: Strin
     var uf: String = ""
     /** Nome do país como a rádio informa. */
     var paisNome: String = ""
+    // calculados uma vez por rádio: ordenar 3 mil rádios refazia estas contas (expressões regulares) dezenas de milhares de vezes
+    /** Frequência no nome (FM em MHz, AM = 1000 + kHz), ou -1. */
+    val freq: Double by lazy(LazyThreadSafetyMode.PUBLICATION) { Radio.frequencia(nome) ?: -1.0 }
+    /** Nome sem acento e em minúsculas, para a ordem alfabética. */
+    val chaveNome: String by lazy(LazyThreadSafetyMode.PUBLICATION) { Radio.chave(nome) }
 }
 
 /** Pasta do cache das buscas de rádio (definida no início do app): com ela a rádio abre na hora a partir da 2ª vez. */
@@ -205,20 +210,24 @@ object Radio {
         return erro
     }
 
-    private fun ler(u: String, todas: LinkedHashMap<String, Estacao>) = lerTexto(pegar(u), todas)
+    /** Junta a resposta em [todas]; devolve quantas linhas o servidor mandou (para saber se há mais páginas). */
+    private fun ler(u: String, todas: LinkedHashMap<String, Estacao>): Int = lerTexto(pegar(u), todas)
 
-    private fun lerTexto(json: String, todas: LinkedHashMap<String, Estacao>) {
+    private fun lerTexto(json: String, todas: LinkedHashMap<String, Estacao>): Int {
         val a = JSONArray(json)
+        // a mesma rádio aparece várias vezes no banco (cadastros repetidos com o mesmo endereço): fica só a primeira
+        val enderecos = todas.values.mapTo(HashSet()) { it.url.substringAfter("://") }
         for (i in 0 until a.length()) {
             val o = a.getJSONObject(i)
             val url = o.optString("url_resolved").ifBlank { o.optString("url") }
             if (url.isBlank() || o.optInt("lastcheckok", 1) != 1) continue
             val id = o.optString("stationuuid")
-            if (todas.containsKey(id)) continue
+            if (todas.containsKey(id) || !enderecos.add(url.substringAfter("://"))) continue
             todas[id] = Estacao(id, o.optString("name").trim(), url, o.optString("favicon"), "", o.optString("state").ifBlank { o.optString("country") },
                 o.optDouble("geo_lat", Double.NaN), o.optDouble("geo_long", Double.NaN), o.optString("tags"), o.optInt("votes"), o.optInt("bitrate"))
                 .also { it.pais = o.optString("countrycode").ifBlank { "BR" }.uppercase(); it.uf = o.optString("iso_3166_2").substringAfter('-', "").uppercase(); it.paisNome = o.optString("country") }
         }
+        return a.length()
     }
 
     private fun aoPrincipal(f: () -> Unit) = android.os.Handler(android.os.Looper.getMainLooper()).post(f)
@@ -234,24 +243,47 @@ object Radio {
         RX_AM.find(nome)?.let { m -> val v = (m.groupValues[1].ifBlank { m.groupValues[2] }).toDoubleOrNull() ?: return@let; if (v in 530.0..1710.0) return 1000 + v }
         return null
     }
-    private fun chave(t: String) = semAcento(t).lowercase().replace(Regex("[^a-z0-9 ]"), " ").trim()
+    private val RX_FORA = Regex("[^a-z0-9 ]"); private val RX_ACENTO = Regex("\\p{Mn}+")
+    fun chave(t: String) = semAcento(t).lowercase().replace(RX_FORA, " ").trim()
+    private val PADRAO = compareBy<Estacao>({ if (it.freq < 0) 1 else 0 }, { if (it.freq < 0) 0.0 else it.freq }, { it.chaveNome })
+    /** Chave de um texto que se repete muito (estado, país), guardada durante uma ordenação. */
+    private fun memo(): (String) -> String { val m = HashMap<String, String>(); return { t -> m.getOrPut(t) { chave(t) } } }
+
+    // ---------- última lista de cada busca, na memória: voltar ao Rádio mostra a lista no mesmo instante ----------
+    private val memoria = java.util.concurrent.ConcurrentHashMap<String, List<Estacao>>()
+    fun lembradaCidade(cidade: String, estado: String) = memoria["cidade|BR|$cidade|$estado"]
+    fun lembradoEstado(estado: String) = memoria["estado|BR|$estado"]
+    fun lembradoPais(cc: String) = memoria["pais|$cc"]
+    fun lembradoMundo() = memoria["mundo"]
+    /** Mesmas rádios na mesma ordem? (a renovação em segundo plano não mexe na tela à toa) */
+    fun iguais(a: List<Estacao>?, b: List<Estacao>): Boolean = a != null && a.size == b.size && a.indices.all { a[it].id == b[it].id }
+    private var aquecido = false
+    /** Com o app parado, já deixa prontas a cidade do usuário e o mapa: a aba Rádio abre sem espera. */
+    fun aquecer(c: Context) {
+        if (aquecido) return; aquecido = true
+        val cid = PP.radioCidade.ifBlank { "Rio de Janeiro, Rio de Janeiro" }.substringBefore(','); val est = PP.radioEstado.ifBlank { "Rio de Janeiro" }
+        val pos = PP.radioPos.ifBlank { "-22.9068,-43.1729" }.split(',').mapNotNull { it.toDoubleOrNull() }
+        Mapas.pais(c, "BR")
+        listaCidade("BR", cid, est, pos.getOrNull(0) ?: Double.NaN, pos.getOrNull(1) ?: Double.NaN) { _, _ -> }
+        listaEstado("BR", est) { _, _ -> }
+    }
     /**
      * Ordem padrão: numérica pela frequência (FM, depois AM); sem frequência, ordem alfabética.
      * Lista de um país inteiro: agrupada por estado/região (em ordem alfabética), com a mesma regra dentro de cada um.
      */
     fun ordenar(l: List<Estacao>, porEstado: Boolean = false, porPais: Boolean = false): List<Estacao> {
-        val c = compareBy<Estacao>({ if (frequencia(it.nome) == null) 1 else 0 }, { frequencia(it.nome) ?: 0.0 }, { chave(it.nome) })
+        val c = PADRAO; val k = memo()
         return when {
-            porPais -> l.sortedWith(compareBy<Estacao> { chave(it.paisNome.ifBlank { "zzz" }) }.then(c))
-            porEstado -> l.sortedWith(compareBy<Estacao> { if (it.estado.isBlank() || it.estado == it.paisNome) "zzz" else chave(it.estado) }.then(c))
+            porPais -> l.sortedWith(compareBy<Estacao> { k(it.paisNome.ifBlank { "zzz" }) }.then(c))
+            porEstado -> l.sortedWith(compareBy<Estacao> { if (it.estado.isBlank() || it.estado == it.paisNome) "zzz" else k(it.estado) }.then(c))
             else -> l.sortedWith(c)
         }
     }
 
     /** Ordem padrão dentro de grupos dados (ex.: estado já conferido no mapa); grupos em ordem alfabética, "sem região" por último. */
     fun ordenarPor(l: List<Estacao>, grupo: (Estacao) -> String, ultimo: String): List<Estacao> {
-        val c = compareBy<Estacao>({ if (frequencia(it.nome) == null) 1 else 0 }, { frequencia(it.nome) ?: 0.0 }, { chave(it.nome) })
-        return l.sortedWith(compareBy<Estacao>({ if (grupo(it) == ultimo) 1 else 0 }, { chave(grupo(it)) }).then(c))
+        val k = memo()
+        return l.sortedWith(compareBy<Estacao>({ if (grupo(it) == ultimo) 1 else 0 }, { k(grupo(it)) }).then(PADRAO))
     }
 
     // ---------- listas por região (todas as rádios no ar) ----------
@@ -261,14 +293,16 @@ object Radio {
         emSegundoPlano {
             val todas = LinkedHashMap<String, Estacao>(); var erro = ""; var off = 0
             while (off < 6000) {
-                val antes = todas.size
-                try { ler("$API?countrycode=$cc&hidebroken=true&order=votes&reverse=true&limit=500&offset=$off", todas) } catch (e: Throwable) { erro = "Não consegui buscar: " + Net.why(e); break }
-                val fim = todas.size - antes < 450
+                // a 1ª página é pequena: as 100 mais votadas aparecem logo, e o resto entra enquanto o usuário já escolhe
+                val pagina = if (off == 0) 100 else 500; val veio: Int
+                try { veio = ler("$API?countrycode=$cc&hidebroken=true&order=votes&reverse=true&limit=$pagina&offset=$off", todas) } catch (e: Throwable) { erro = "Não consegui buscar: " + Net.why(e); break }
+                val fim = veio < pagina
                 val l = ordenar(todas.values.toList(), porEstado = true)
                 val m = if (fim) "" else "Carregando mais rádios… ${todas.size} até agora"
+                if (fim) memoria["pais|$cc"] = l
                 aoPrincipal { cb(l, m) }
                 if (fim) break
-                off += 500
+                off += pagina
             }
             if (todas.isEmpty()) aoPrincipal { cb(emptyList(), erro.ifBlank { "Nenhuma rádio no ar neste país agora." }) }
         }
@@ -282,6 +316,7 @@ object Radio {
             val todas = LinkedHashMap<String, Estacao>(); var erro = ""
             lerVarios(urlsEstado(cc, estado), todas)?.let { e -> erro = "Não consegui buscar: " + Net.why(e) }
             val l = ordenar(todas.values.toList())
+            if (l.isNotEmpty()) memoria["estado|$cc|$estado"] = l
             aoPrincipal { cb(l, if (l.isEmpty() && erro.isBlank()) "Nenhuma rádio no ar em $estado agora." else erro) }
         }
     }
@@ -297,7 +332,9 @@ object Radio {
                 if (!e.lat.isNaN() && !e.lon.isNaN() && !(e.lat == 0.0 && e.lon == 0.0)) { e.km = distancia(lat, lon, e.lat, e.lon); e.km <= 35.0 }
                 else nc.length >= 3 && chave("${e.nome} ${e.tags}").contains(nc)
             }
-            aoPrincipal { cb(ordenar(l), if (l.isEmpty() && erro.isBlank()) "Nenhuma rádio no ar em $cidade agora." else erro) }
+            val pronta = ordenar(l)
+            if (todas.isNotEmpty()) memoria["cidade|$cc|$cidade|$estado"] = pronta
+            aoPrincipal { cb(pronta, if (l.isEmpty() && erro.isBlank()) "Nenhuma rádio no ar em $cidade agora." else erro) }
         }
     }
 
@@ -412,7 +449,7 @@ object Radio {
         }
     }
 
-    private fun semAcento(t: String) = Normalizer.normalize(t, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+    private fun semAcento(t: String) = Normalizer.normalize(t, Normalizer.Form.NFD).replace(RX_ACENTO, "")
 
     private fun distancia(a: Double, b: Double, c: Double, d: Double): Double {
         val r = 6371.0; val dLat = Math.toRadians(c - a); val dLon = Math.toRadians(d - b)
@@ -646,13 +683,15 @@ private fun LinhaEstacao(ctx: Context, e: Estacao, locked: Boolean) {
     }
 }
 
+private val SOMBRA_REPRODUCAO = androidx.compose.ui.graphics.Shadow(Color(0xCC000000), androidx.compose.ui.geometry.Offset(0f, 1.5f), 5f)
+
 /** Tela de reprodução: o cenário escolhido na Temática (vidro sobre a paisagem), aberta pelo botão da tela inicial do Rádio. */
 @Composable
 fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId: String, aoVoltar: () -> Unit) {
     val ctx = LocalContext.current
     var cena by remember { mutableStateOf(Cena.values().firstOrNull { it.id == (try { PP.sp.getString("radioCena", "") } catch (e: Throwable) { "" }) } ?: Cena.NACIONAL) }
-    var perto by remember { mutableStateOf<List<Estacao>?>(null) }
-    var doEstado by remember { mutableStateOf<List<Estacao>>(emptyList()) }
+    var perto by remember { mutableStateOf(Radio.lembradaCidade(PP.radioCidade.substringBefore(','), PP.radioEstado)) }
+    var doEstado by remember { mutableStateOf(Radio.lembradoEstado(PP.radioEstado) ?: emptyList()) }
     var erro by remember { mutableStateOf("") }
     var opcoes by remember { mutableStateOf<List<Weather.Place>>(emptyList()) }
     var busca by remember { mutableStateOf("") }
@@ -663,6 +702,8 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId
     var paisMsg by remember { mutableStateOf("") }
     var doMundo by remember { mutableStateOf<List<Estacao>?>(null) }
     var mundoMsg by remember { mutableStateOf("") }
+    // esta tela tem os botões dela no canto de cima: o relógio sai enquanto ela estiver aberta
+    androidx.compose.runtime.DisposableEffect(Unit) { st.relogio = false; onDispose { st.relogio = true } }
     var soFavoritas by remember { mutableStateOf(false) }
     var filtroAberto by remember { mutableStateOf(false) }
     // nota do simulador (27/11): botão para ocultar a lista de Estações; um botão pequeno "Estações" traz de volta
@@ -671,7 +712,7 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId
     var avisos by remember { mutableStateOf(try { PP.sp.getBoolean("radioAvisos", true) } catch (e: Throwable) { true }) }
     LaunchedEffect(cena, pais) {
         when (cena) {
-            Cena.INTERNACIONAL -> { doPais = null; paisMsg = ""; Radio.listaPais(pais) { l, m -> doPais = l; paisMsg = m } }
+            Cena.INTERNACIONAL -> { doPais = Radio.lembradoPais(pais); paisMsg = ""; Radio.listaPais(pais) { l, m -> doPais = l; paisMsg = m } }
             Cena.MUNDO -> if (doMundo == null) Radio.buscarPais("") { l, m -> doMundo = Radio.ordenar(l, porPais = true); mundoMsg = m }
             Cena.NACIONAL -> {}
         }
@@ -681,7 +722,7 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId
     if (PP.radioEstado.isBlank()) { PP.radioCidade = "Rio de Janeiro, Rio de Janeiro"; PP.radioEstado = "Rio de Janeiro"; PP.radioPos = "-22.9068,-43.1729" }
     val pos = PP.radioPos.split(',').mapNotNull { it.toDoubleOrNull() }
     LaunchedEffect(PP.radioCidade) {
-        perto = null; erro = ""
+        perto = Radio.lembradaCidade(PP.radioCidade.substringBefore(','), PP.radioEstado); erro = ""
         Radio.listaCidade("BR", PP.radioCidade.substringBefore(','), PP.radioEstado, pos.getOrNull(0) ?: Double.NaN, pos.getOrNull(1) ?: Double.NaN) { p, m -> perto = p; erro = m }
         Radio.listaEstado("BR", PP.radioEstado) { e, m -> doEstado = e; if (erro.isBlank()) erro = m }
     }
@@ -696,7 +737,7 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId
     }
     val msgLista = when {
         soFavoritas && Radio.favoritas.isEmpty() -> "Nenhuma favorita ainda. Toque no coração com uma rádio tocando."
-        lista == null -> "Buscando rádios no ar…"
+        lista == null -> ""   // a espera em pixel aparece no lugar da lista
         lista.isEmpty() -> (if (achadas != null) buscaMsg else if (cena == Cena.NACIONAL) erro else if (cena == Cena.INTERNACIONAL) paisMsg else mundoMsg).ifBlank { "Nenhuma rádio no ar agora." }
         else -> ""
     }
@@ -710,7 +751,7 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId
         Cena.INTERNACIONAL -> Radio.PAISES.firstOrNull { it.first == pais }?.second ?: "Internacional"
         Cena.MUNDO -> "Mais ouvidas do mundo"
     }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalSombraTexto provides SOMBRA_REPRODUCAO) { BoxWithConstraints(Modifier.fillMaxSize()) {
         // celular em pé: tudo empilhado (no ar em cima, Estações no meio, barra embaixo)
         val estreito = maxWidth < 760.dp
         // o ambiente do filtro escolhido, atrás de tudo
@@ -767,6 +808,7 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId
             if (cena == Cena.INTERNACIONAL && !soFavoritas && achadas == null) Row(Modifier.horizontalScroll(rememberScrollState()).focusGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Radio.PAISES.filter { it.first.isNotEmpty() }.forEach { (cc, nome) -> Chip(nome, pais == cc, locked) { pais = cc; achadas = null } }
             }
+            if (lista == null) Carregando(Espera.RADIO, "Buscando rádios no ar…", Modifier.fillMaxWidth().padding(top = 24.dp))
             if (msgLista.isNotBlank()) T(msgLista, 12, Color(0xD9FFFFFF), lineHeight = 17)
             // a localização fica só no cabeçalho de cada grupo (cidade, estado ou país); as linhas mostram só a rádio
             val grupos = remember(lista) { agrupar(lista ?: emptyList(), cena) }
@@ -789,7 +831,8 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId
         val noAr: @Composable (Modifier) -> Unit = { m -> Column(m, verticalArrangement = Arrangement.spacedBy(if (estreito) 5.dp else 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFFD8ECFF)).padding(horizontal = 9.dp, vertical = 4.dp)) {
-                    T(cena.titulo.uppercase() + " • " + if (Radio.tocando != null && !Radio.pausado) "AO VIVO" else "PARADA", 11, Color(0xFF0B1020), FontWeight.Bold)
+                    // letra escura em selo claro: sem a sombra dos outros textos
+                    androidx.compose.runtime.CompositionLocalProvider(LocalSombraTexto provides null) { T(cena.titulo.uppercase() + " • " + if (Radio.tocando != null && !Radio.pausado) "AO VIVO" else "PARADA", 11, Color(0xFF0B1020), FontWeight.Bold) }
                 }
                 Icon("pin", Color.White, 16.dp)
                 TextoCabe(local, 13, Color.White, FontWeight.SemiBold)
@@ -865,9 +908,12 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId
             // no meio e uma barra mínima embaixo (Favoritos, anterior, play, próxima, Filtro)
             // 0.16.5 (aprovado no Studio): as ondas do mar (grave) ocupam a base inteira; a barra sobe e fica logo acima delas
             OndasOceano(tocandoAgora, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(maxHeight * .185f))
+            // celular deitado: pouca altura. A lista usa a altura toda e os outros blocos ficam ao lado dela
+            // (com as medidas da TV cabia uma rádio só e os blocos se encostavam)
+            val baixo = maxHeight < 430.dp
             if (estOculta) Row(Modifier.align(Alignment.TopStart).padding(start = 22.dp, top = 18.dp).vidroTema(pal, nivelVidro).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 BotaoBarra("lista", "Estações", locked = locked) { estOculta = false }
-            } else Column(Modifier.align(Alignment.TopStart).padding(start = 22.dp, top = 18.dp).width(258.dp).fillMaxHeight(.5f)
+            } else Column(Modifier.align(Alignment.TopStart).padding(start = 22.dp, top = 18.dp).width(258.dp).fillMaxHeight(if (baixo) .94f else .5f)
                 .vidroTema(pal, nivelVidro).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     T(if (soFavoritas) "Favoritas" else if (regiaoTitulo.isNotBlank() && achadas != null) "Estações · $regiaoTitulo" else "Estações", 18, Color.White, FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
@@ -879,6 +925,7 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId
                 if (cena == Cena.INTERNACIONAL && !soFavoritas && achadas == null) Row(Modifier.horizontalScroll(rememberScrollState()).focusGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Radio.PAISES.filter { it.first.isNotEmpty() }.forEach { (cc, nome) -> Chip(nome, pais == cc, locked) { pais = cc; achadas = null } }
                 }
+                if (lista == null) Carregando(Espera.RADIO, "Buscando rádios no ar…", Modifier.fillMaxWidth().padding(top = 24.dp))
                 if (msgLista.isNotBlank()) T(msgLista, 12, Color(0xD9FFFFFF), lineHeight = 17)
                 val grupos = remember(lista) { agrupar(lista ?: emptyList(), cena) }
                 androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f).focusGroup(), verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -893,19 +940,20 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId
                 }
             }
             // alto à direita: voltar + volume, intensidade do vidro, sino
-            Row(Modifier.align(Alignment.TopEnd).padding(end = 20.dp, top = 36.dp).focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.vidroTema(pal, nivelVidro, 12.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            // os três blocos têm a mesma altura e começam na mesma linha do painel de Estações
+            Row(Modifier.align(Alignment.TopEnd).padding(end = 20.dp, top = 18.dp).height(58.dp).focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxHeight().vidroTema(pal, nivelVidro, 12.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     BotaoBarra("prev", null, locked = locked) { aoVoltar() }
                     BotaoBarra("vol_menos", null, locked = locked) { Radio.mudarVolume(Radio.volume - .1f); st.say("Volume ${Math.round(Radio.volume * 100)}%") }
                     BarraVolume(Modifier.width(110.dp))
                     BotaoBarra("vol_mais", null, locked = locked) { Radio.mudarVolume(Radio.volume + .1f); st.say("Volume ${Math.round(Radio.volume * 100)}%") }
                 }
-                Box(Modifier.vidroTema(pal, nivelVidro, 12.dp)) {
+                Box(Modifier.fillMaxHeight().vidroTema(pal, nivelVidro, 12.dp), contentAlignment = Alignment.Center) {
                     BotaoBarra("vidro", "Vidro: ${NOMES_VIDRO[nivelVidro]}", locked = locked) {
                         nivelVidro = (nivelVidro + 1) % 3; try { PP.sp.edit().putInt("radioVidro", nivelVidro).apply() } catch (e: Throwable) {}
                     }
                 }
-                Box(Modifier.vidroTema(pal, nivelVidro, 12.dp)) {
+                Box(Modifier.fillMaxHeight().vidroTema(pal, nivelVidro, 12.dp), contentAlignment = Alignment.Center) {
                     BotaoBarra("bell", null, ativo = !avisos, locked = locked) {
                         avisos = !avisos; try { PP.sp.edit().putBoolean("radioAvisos", avisos).apply() } catch (e: Throwable) {}
                         st.say(if (avisos) "Avisos da rádio ligados" else "Avisos da rádio desligados")
@@ -914,12 +962,12 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId
             }
             // no ar: selo, local, nome e a onda em barras, no meio da tela
             // 0.16.6: preso logo acima da barra (cresce para cima) — com o nome da música ele não encosta mais na barra
-            Column(Modifier.align(Alignment.BottomStart).padding(start = maxWidth * .366f, bottom = maxHeight * .27f + 84.dp).width(maxWidth * .4f).vidroTema(pal, nivelVidro).padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.align(Alignment.BottomStart).padding(start = if (baixo) 300.dp else maxWidth * .366f, bottom = if (baixo) 118.dp else maxHeight * .27f + 84.dp).width(maxWidth * .4f).vidroTema(pal, nivelVidro).padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 noAr(Modifier.fillMaxWidth())
                 OndaBarras(tocandoAgora, Modifier.fillMaxWidth().height(40.dp))
             }
             // barra mínima acima das ondas, com o menu do Filtro logo acima dela
-            Column(Modifier.align(Alignment.BottomCenter).padding(bottom = maxHeight * .27f), horizontalAlignment = Alignment.End) {
+            Column(Modifier.align(Alignment.BottomCenter).padding(start = if (baixo) 280.dp else 0.dp, bottom = if (baixo) 26.dp else maxHeight * .27f), horizontalAlignment = Alignment.End) {
                 if (filtroAberto) Column(Modifier.padding(bottom = 8.dp).width(170.dp).vidroTema(pal, nivelVidro, 14.dp).padding(6.dp).focusGroup(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Cena.values().forEach { c ->
                         BotaoFiltro(c.titulo, cena == c && !soFavoritas, locked) {
@@ -938,7 +986,8 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId
             }
         }
         if (!estreito) T("Fonte: Radio Browser (radio-browser.info), rádios com transmissão pública. Continua tocando fora do app.", 9, Color(0x99FFFFFF),
-            modifier = Modifier.align(Alignment.BottomStart).padding(start = 30.dp, bottom = 3.dp))
+            modifier = Modifier.align(if (maxHeight < 430.dp) Alignment.BottomEnd else Alignment.BottomStart).padding(horizontal = 30.dp, vertical = 3.dp))
+    }
     }
 }
 

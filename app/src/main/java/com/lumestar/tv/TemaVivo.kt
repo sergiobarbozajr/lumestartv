@@ -37,8 +37,11 @@ import kotlin.math.sin
 fun TemaVivo(anim: Int) {
     val tempo = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(anim) {
-        val ini = withFrameNanos { it }
-        while (true) { val agora = withFrameNanos { it }; tempo.floatValue = ((agora - ini) / 1e9).toFloat() }
+        // até 30 quadros por segundo; para enquanto o usuário navega ou com vídeo por cima, e continua de onde parou
+        while (true) {
+            kotlinx.coroutines.delay(33)
+            if (Ritmo.anda(android.os.SystemClock.uptimeMillis(), Thumbs.ultimaTecla, VideoOut.tocando)) { withFrameNanos { }; tempo.floatValue += .034f }
+        }
     }
     val tubo = if (anim == ANIM_DNA) ImageBitmap.imageResource(R.drawable.tema_doutor_tubo) else null
     Canvas(Modifier.fillMaxSize()) {

@@ -64,6 +64,7 @@ class YoutubeTela : Activity() {
     private var tentando: String? = null       // original do vídeo que está tentando pelo yout-ube
     private var semTroca: String? = null       // original que já voltou para o YouTube (não troca de novo)
     private var cheio: View? = null
+    private var cliente: WebChromeClient? = null
     private var cheioCb: WebChromeClient.CustomViewCallback? = null
     private val prazo = Runnable { tentando?.let { voltar(it, "demorou mais de 8 s") } }
 
@@ -81,11 +82,13 @@ class YoutubeTela : Activity() {
             cacheMode = WebSettings.LOAD_DEFAULT; loadWithOverviewMode = true; useWideViewPort = true
         }
         web.isFocusable = true; web.isFocusableInTouchMode = true
-        web.webChromeClient = object : WebChromeClient() {
+        // guardado aqui porque ler web.webChromeClient só existe no Android 8+ (no 5 a 7, Voltar em tela cheia fechava o app)
+        cliente = object : WebChromeClient() {
             // tela cheia do vídeo
             override fun onShowCustomView(v: View, cb: CustomViewCallback) { cheio = v; cheioCb = cb; raiz.addView(v, FrameLayout.LayoutParams(-1, -1)); barra.visibility = View.GONE }
             override fun onHideCustomView() { cheio?.let { raiz.removeView(it) }; cheio = null; cheioCb?.onCustomViewHidden(); barra.visibility = View.VISIBLE }
         }
+        web.webChromeClient = cliente
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean = r.isForMainFrame && interceptar(r.url.toString())
             // o YouTube troca de página sem recarregar (navegação interna): pega a mudança de endereço aqui
@@ -144,7 +147,7 @@ class YoutubeTela : Activity() {
 
     override fun onKeyDown(k: Int, e: KeyEvent?): Boolean {
         if (k == KeyEvent.KEYCODE_BACK) {
-            if (cheio != null) { web.webChromeClient?.onHideCustomView(); return true }
+            if (cheio != null) { cliente?.onHideCustomView(); return true }
             if (web.canGoBack()) { web.goBack(); return true }
         }
         return super.onKeyDown(k, e)
