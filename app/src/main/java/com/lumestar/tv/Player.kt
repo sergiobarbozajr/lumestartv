@@ -188,6 +188,14 @@ private fun erroDoSom(e: PlaybackException): Boolean =
         it.type == androidx.media3.exoplayer.ExoPlaybackException.TYPE_RENDERER && MimeTypes.isAudio(it.rendererFormat?.sampleMimeType)
     } == true
 
+/** O decodificador recebeu um formato que o próprio aparelho já dizia não aguentar (ex.: H.264 High 4:4:4, avc1.F4…, com
+ *  NO_EXCEEDS_CAPABILITIES no realme RMX5107): a culpa é do arquivo, não do vídeo direto; o clássico usa o mesmo decodificador. */
+@OptIn(UnstableApi::class)
+private fun formatoAlemDaTv(e: PlaybackException): Boolean =
+    (e as? androidx.media3.exoplayer.ExoPlaybackException)?.let {
+        it.type == androidx.media3.exoplayer.ExoPlaybackException.TYPE_RENDERER && it.rendererFormat != null && it.rendererFormatSupport != MC.FORMAT_HANDLED
+    } == true
+
 /** Erro do decodificador cujo formato é de áudio (o som já estava sendo decodificado no app: trocar para PCM não muda nada). */
 private fun audioFalhaDecoder(e: PlaybackException): Boolean = e.errorCode in 4001..4003 && erroDoSom(e)
 
@@ -199,7 +207,7 @@ private class Engine(ctx: android.content.Context, cacheMs: Int, live: Boolean =
     val player: ExoPlayer
     val avDelay = AvDelay()
     init {
-        val b = OkHttpClient.Builder().proxy(PP.proxy()).followRedirects(true).followSslRedirects(true)
+        val b = OkHttpClient.Builder().semConexaoRepetida().proxy(PP.proxy()).followRedirects(true).followSslRedirects(true)
             .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
         if (PP.proxyType == "http" && PP.proxyUser.isNotBlank()) {
             val cred = Credentials.basic(PP.proxyUser, PP.proxyPass)
@@ -588,9 +596,10 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
                 if ((somSaida || audioFalhaDecoder(e)) && falhaSom(e.errorCodeName, somSaida)) return
                 // teste: rede/formato (e, no clássico, decodificador que não aguenta o 4K) passam para o próximo vídeo de reserva
                 if (req.teste) PlayerDiag.lastError = e.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')
-                if (req.teste && (e.errorCode in 2000..3999 || (!direto && e.errorCode in 4000..4999)) && testeReserva < VideoOut.TESTE_RESERVA.size) { url = VideoOut.TESTE_RESERVA[testeReserva++]; attempt++; return }
+                if (req.teste && (e.errorCode in 2000..3999 || ((!direto || formatoAlemDaTv(e)) && e.errorCode in 4000..4999)) && testeReserva < VideoOut.TESTE_RESERVA.size) { url = VideoOut.TESTE_RESERVA[testeReserva++]; attempt++; return }
                 // erro de som (decodificador de áudio) não desliga o vídeo direto: o vídeo não tem culpa (emulador: c2.android.mp3.decoder)
-                if (direto && !erroDoSom(e) && (e.errorCode in 7000..7999 || e.errorCode in 4000..4999)) {
+                // formato acima do que o aparelho aguenta também não: segue para a oferta de converter
+                if (direto && !erroDoSom(e) && !formatoAlemDaTv(e) && (e.errorCode in 7000..7999 || e.errorCode in 4000..4999)) {
                     // vídeo direto não funcionou nesta TV: volta para o clássico e lembra para os próximos vídeos
                     direto = false; if (PP.videoMode == "auto") PP.diretoFalhou = true; ai.key = ""
                     Reporter.evento(ctx, "video-direto", "Vídeo direto falhou (${e.errorCodeName}); voltou para o clássico", e)
@@ -817,7 +826,7 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
             T("TESTE DE DESEMPENHO", 10, C.a1, FontWeight.Bold)
             T(testeMsg, 14, C.fg, FontWeight.SemiBold, lineHeight = 20)
         }
-        if (buffering && err == null && convOferta == null && !convendo) Box(Modifier.align(Alignment.Center).clip(RoundedCornerShape(12.dp)).background(Color(0xCC050816)).padding(horizontal = 18.dp, vertical = 10.dp)) { T("Carregando…", 14, C.fg, FontWeight.Bold) }
+        if (buffering && err == null && convOferta == null && !convendo) Box(Modifier.align(Alignment.Center).clip(RoundedCornerShape(14.dp)).background(Color(0xCC050816)).padding(horizontal = 26.dp, vertical = 14.dp)) { Carregando(if (req.live) Espera.TV else Espera.ESTRELA, if (req.live) "Sintonizando…" else "Carregando…", lado = 64.dp, tamanho = 14, atraso = 0) }
         convOferta?.let { modo ->
             Column(Modifier.align(Alignment.Center).width(520.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xEE0E1538)).border(1.dp, C.a1, RoundedCornerShape(16.dp))
                 .then(if (touchMode) Modifier.clickable { converter() } else Modifier).padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

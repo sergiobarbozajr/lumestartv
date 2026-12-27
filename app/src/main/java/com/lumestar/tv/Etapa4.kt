@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -185,15 +186,16 @@ fun AppsGrid(st: AppState, apps: List<TvApp>, locked: Boolean, perRow: Int = 4, 
 
 @Composable
 fun StreamingPage(st: AppState, locked: Boolean) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 28.dp, end = 28.dp, top = 56.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // rola abaixo da faixa do relógio: os cartões não passam mais por trás dele
+    Column(Modifier.fillMaxSize().padding(top = Medidas.faixaTitulo).verticalScroll(rememberScrollState()).padding(start = 28.dp, end = 28.dp, top = 12.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         T("Streaming", 30, C.fg, FontWeight.ExtraBold)
         T("Escolha um serviço: Assinatura externa abre o app oficial com a sua conta; Acesso interno mostra o que já está nas suas listas com o nome do serviço na categoria.", 13, C.muted, lineHeight = 19, modifier = Modifier.width(640.dp))
         Spacer(Modifier.height(6.dp))
-        AppsGrid(st, STREAM_APPS, locked, escolha = true)
+        AppsGrid(st, STREAM_APPS, locked, perRow = 5, escolha = true)   // 5 × 160 + 4 × 14 = a largura inteira da página
         Spacer(Modifier.height(10.dp))
         T("Filmes e séries dublados grátis", 20, C.fg, FontWeight.ExtraBold)
         T("Serviços gratuitos e legais, pagos por anúncios: filmes e séries dublados em português do Brasil e cinema nacional. Os que não estão instalados abrem na Play Store.", 13, C.muted, lineHeight = 19, modifier = Modifier.width(620.dp))
-        AppsGrid(st, FREE_APPS, locked)
+        AppsGrid(st, FREE_APPS, locked, perRow = 5)
     }
 }
 
@@ -506,7 +508,8 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
         Row(
             Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(16.dp)).vidro(RoundedCornerShape(16.dp), tom = C.panel.copy(alpha = .84f), borda = C.a1.copy(alpha = .5f))
         ) {
-            Box(Modifier.width(170.dp).fillMaxHeight().padding(bottom = 12.dp), contentAlignment = Alignment.BottomCenter) {
+            // sem o rosto animado, a conversa ocupa a caixa inteira (antes sobrava um vão vazio de 170 dp à esquerda)
+            if (IA_ANIMADA) Box(Modifier.width(170.dp).fillMaxHeight().padding(bottom = 12.dp), contentAlignment = Alignment.BottomCenter) {
                 Box(Modifier.width(150.dp).height(22.dp).clip(androidx.compose.foundation.shape.CircleShape)
                     .background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color(0x997FC8FF), Color.Transparent))))
                 Box(Modifier.padding(bottom = 8.dp)) {
@@ -521,7 +524,7 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
             ) {
                 items(msgs) { m ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.me) Arrangement.End else Arrangement.Start) {
-                        Column(Modifier.width(if (m.me) 260.dp else 380.dp).clip(RoundedCornerShape(14.dp)).background(if (m.me) C.a1.copy(alpha = .25f) else C.panel2).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.widthIn(max = if (m.me) 300.dp else 440.dp).clip(RoundedCornerShape(14.dp)).background(if (m.me) C.a1.copy(alpha = .25f) else C.panel2).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             T(m.text, 13, C.fg, if (m.me) FontWeight.SemiBold else FontWeight.Medium, lineHeight = 19)
                             m.actions.forEach { (l, a) -> Btn(l, locked = locked, primary = true) { a() } }
                         }

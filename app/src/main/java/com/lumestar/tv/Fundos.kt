@@ -18,6 +18,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.animation.core.VectorConverter
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -59,6 +64,14 @@ object Fundos {
         val c = android.graphics.Canvas(bm)
         synchronized(Space) { Space.blackHole(c, 180f, 180f, 30f, 1.3f, 1f, .6f) }
         val b = bm.asImageBitmap(); cosmo = b; return b
+    }
+
+    /** Mancha de luz redonda (centro → meio → nada) numa imagem pequena, para esticar. */
+    fun mancha(centro: Int, meio: Int): ImageBitmap {
+        val n = 192; val bm = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888); val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
+        p.shader = RadialGradient(n / 2f, n / 2f, n / 2f, intArrayOf(centro, meio, 0), floatArrayOf(0f, .5f, 1f), Shader.TileMode.CLAMP)
+        android.graphics.Canvas(bm).drawRect(0f, 0f, n.toFloat(), n.toFloat(), p)
+        return bm.asImageBitmap()
     }
 
     /** Céu escuro com estrelas finas e a faixa leitosa da galáxia na diagonal (poeira clara e uma faixa escura no meio). */
@@ -224,17 +237,40 @@ private fun silhueta(d: DrawScope, base: Float, amp: Float, freq: Float, fase: F
 }
 
 
-/** Fundo vivo do tema Cristal: duas auroras (roxa e ciano) à deriva e uma luz suave que segue o cartão em foco. Parado no modo leve. */
+/**
+ * Fundo vivo do tema Cristal: duas auroras (roxa e ciano) à deriva e uma luz suave que segue o cartão em foco. Parado no modo leve.
+ * As manchas são imagens pequenas prontas (antes eram degradês recalculados na tela inteira 60 vezes por segundo, em todas
+ * as abas): o movimento só muda a posição de cada camada na placa de vídeo, sem refazer nem redesenhar nada.
+ */
 @Composable
 fun FundoCristal() {
-    val t = if (Perf.lite) 0f else androidx.compose.animation.core.rememberInfiniteTransition(label = "cristal").animateFloat(
-        0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(18000, easing = androidx.compose.animation.core.LinearEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "t").value
-    val alvo = Fluidez.foco
-    val luz = androidx.compose.animation.core.animateOffsetAsState(alvo ?: Offset(-9999f, -9999f), androidx.compose.animation.core.tween(600), label = "luz").value
-    Canvas(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF161E42), C.bg), center = Offset(1600f, 150f), radius = 2200f))) {
-        val w = size.width; val h = size.height
-        drawRect(Brush.radialGradient(listOf(Color(0x2E8A2BE2), Color(0x148A2BE2), Color.Transparent), center = Offset(w * (.25f + .2f * t), h * (.3f + .15f * t)), radius = w * .6f))
-        drawRect(Brush.radialGradient(listOf(Color(0x2600F0FF), Color(0x121E3A8A), Color.Transparent), center = Offset(w * (.8f - .2f * t), h * (.7f - .2f * t)), radius = w * .55f))
-        if (alvo != null) drawRect(Brush.radialGradient(listOf(Color(0x2400F0FF), Color(0x0F8A2BE2), Color.Transparent), center = luz, radius = w * .32f))
+    val t = Ritmo.usar()
+    val roxa = remember { Fundos.mancha(0x2E8A2BE2, 0x148A2BE2) }
+    val ciano = remember { Fundos.mancha(0x2600F0FF, 0x121E3A8A) }
+    val luz = remember { Fundos.mancha(0x2400F0FF, 0x0F8A2BE2) }
+    val lugar = remember { androidx.compose.animation.core.Animatable(Offset(-9999f, -9999f), Offset.VectorConverter) }
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { Fluidez.foco }.collectLatest { f ->
+            if (f == null) return@collectLatest
+            if (Perf.lite || lugar.value.x < -9000f) lugar.snapTo(f) else lugar.animateTo(f, androidx.compose.animation.core.tween(450))
+        }
+    }
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().drawWithCache {
+        val b = Brush.radialGradient(listOf(Color(0xFF161E42), C.bg), center = Offset(size.width * .83f, size.height * .14f), radius = size.width * 1.15f)
+        onDrawBehind { drawRect(b) }
+    }) {
+        val w = constraints.maxWidth.toFloat(); val h = constraints.maxHeight.toFloat()
+        val d = androidx.compose.ui.platform.LocalDensity.current
+        /** Mancha redonda de raio [r] (px) com o centro em [em]; a posição é lida só na hora de compor a camada. */
+        @Composable fun camada(img: ImageBitmap, r: Float, em: () -> Offset) {
+            Image(img, null, Modifier.requiredSize(with(d) { (r * 2).toDp() }).graphicsLayer {
+                val p = em(); translationX = p.x - w / 2; translationY = p.y - h / 2
+            }, contentScale = ContentScale.FillBounds)
+        }
+        Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+            camada(roxa, w * .6f) { val v = Ritmo.vaiEVem(t.value, 36f); Offset(w * (.25f + .2f * v), h * (.3f + .15f * v)) }
+            camada(ciano, w * .55f) { val v = Ritmo.vaiEVem(t.value, 36f); Offset(w * (.8f - .2f * v), h * (.7f - .2f * v)) }
+            camada(luz, w * .32f) { lugar.value }
+        }
     }
 }

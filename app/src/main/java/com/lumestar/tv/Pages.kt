@@ -49,6 +49,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,16 +65,18 @@ fun itemFor(key: String): Item? = Catalog.byId[key] ?: if (key.contains(":e")) C
 
 @Composable
 private fun Head(title: String, desc: String) {
-    Column(Modifier.padding(start = 28.dp, top = 56.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        T(title, 28, C.fg, FontWeight.ExtraBold)
+    // a aba já tem o nome na faixa de cima: não repete o título, só a explicação
+    val faixa = LocalNaAba.current?.let { temTitulo(it) } == true
+    Column(Modifier.padding(start = 28.dp, top = if (faixa) 16.dp else 56.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        if (!faixa) T(title, 28, C.fg, FontWeight.ExtraBold)
         if (desc.isNotBlank()) T(desc, 13, C.muted, lineHeight = 19, modifier = Modifier.width(620.dp))
     }
 }
 
 @Composable
 private fun Loading() {
-    if (Catalog.loading) Box(Modifier.padding(start = 28.dp, top = 8.dp).clip(RoundedCornerShape(20.dp)).background(C.panel2).padding(horizontal = 14.dp, vertical = 6.dp)) {
-        T("⟳ " + Catalog.status, 12, C.muted, FontWeight.SemiBold)
+    if (Catalog.loading) Box(Modifier.padding(start = 28.dp, top = 8.dp).clip(RoundedCornerShape(20.dp)).background(C.bg.copy(alpha = .8f)).padding(horizontal = 14.dp, vertical = 4.dp)) {
+        Carregando(Espera.TV, Catalog.status, lado = 24.dp, deitado = true, atraso = 0)
     }
 }
 
@@ -117,7 +120,7 @@ fun HomePage(st: AppState, locked: Boolean) {
         }
         // "Comece por aqui" (quando ainda não há lista) e, ao lado direito, o balão de sugestões
         item(key = "sugestoes") {
-            Row(Modifier.padding(start = 28.dp, top = 12.dp, end = 28.dp).focusGroup(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
+            Row(Modifier.naoEncolhe().padding(start = 28.dp, top = 12.dp, end = 28.dp).focusGroup(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
                 if (Catalog.items.isEmpty() && !Catalog.loading) EmptySources(st, locked)
                 SuggestBox(st, locked)
             }
@@ -134,7 +137,8 @@ fun HomePage(st: AppState, locked: Boolean) {
                 val shown = news.filter { ncat == "Tudo" || it.cat == ncat }
                 // altura FIXA (cartão 118 + 24): carregar, trocar ou esvaziar as notícias nunca mexe nas fileiras de baixo
                 Box(Modifier.fillMaxWidth().height(142.dp)) {
-                    if (shown.isEmpty()) T(if (NewsState.loaded) "Sem notícias agora. Confira a internet." else "Carregando notícias…", 12, C.dim, modifier = Modifier.padding(top = 10.dp))
+                    if (shown.isEmpty() && !NewsState.loaded) Carregando(Espera.ESTRELA, "Buscando as notícias…", Modifier.padding(top = 40.dp), deitado = true)
+                    else if (shown.isEmpty()) T("Sem notícias agora. Confira a internet.", 12, C.dim, modifier = Modifier.padding(top = 10.dp))
                     else LazyRow(contentPadding = PaddingValues(top = 12.dp, bottom = 12.dp, end = 40.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         items(shown) { n -> NewsCard(st, n, locked) }
                     }
@@ -144,7 +148,7 @@ fun HomePage(st: AppState, locked: Boolean) {
         val novas = fileiras.first
         if (novas.isNotEmpty()) item(key = "novidades") { Box(Modifier.padding(start = 28.dp)) { ItemRow(st, "Novidades da semana", novas, locked) } }
         item(key = "continuar") {
-            Column(Modifier.padding(start = 28.dp)) {
+            Column(Modifier.naoEncolhe().padding(start = 28.dp)) {
                 if (cont.isNotEmpty()) ItemRow(st, "Continuar assistindo", cont.map { it.first }, locked,
                     cont.associate { (i, p) -> i.id to "Faltam ${((p.dur - p.pos) / 60000).coerceAtLeast(1)} min" })
                 else Hint("Continuar assistindo", "Tudo o que você pausar aparece aqui.")
@@ -159,6 +163,20 @@ fun HomePage(st: AppState, locked: Boolean) {
     // aviso de carregamento flutuando (aparecer e sumir não empurra mais as fileiras)
     Box(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 120.dp)) { Loading() }
     }
+}
+
+/**
+ * Bloco do Início que só cresce, nunca encolhe, enquanto a página está aberta (tremor #38).
+ * "Comece por aqui" some quando a lista chega ou quando o catálogo recarrega (Catalog.loading), e "Continuar/Visto"
+ * troca a dica pela fileira: o bloco perdia 19–31 px e tudo abaixo subia com o controle parado. Guardando a maior
+ * altura já medida, o que some deixa o espaço vazio em vez de puxar as fileiras.
+ */
+@Composable
+private fun Modifier.naoEncolhe(): Modifier {
+    var maior by remember { mutableIntStateOf(0) }
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    return this.onSizeChanged { if (it.height > maior) maior = it.height }
+        .heightIn(min = with(d) { maior.toDp() })
 }
 
 @Composable
@@ -310,7 +328,7 @@ fun SearchPage(st: AppState, locked: Boolean) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon("search", C.muted, 18.dp); Spacer(Modifier.width(12.dp))
-            T(st.query.ifBlank { "Buscar filmes, séries e canais…" }, 15, if (st.query.isBlank()) C.dim else C.fg, FontWeight.SemiBold, maxLines = 1)
+            T(st.query.ifBlank { "Buscar filmes, séries e canais…" }, 15, if (st.query.isBlank()) C.dim else C.fg, FontWeight.Medium, maxLines = 1)
         }
         if (st.query.isBlank()) {
             if (popular.isNotEmpty()) {
@@ -416,7 +434,7 @@ fun DetailDialog(st: AppState, it: Item) {
                     T("EPISÓDIOS", 10, C.a1, FontWeight.Bold)
                     val l = eps
                     when {
-                        l == null -> T("Carregando episódios…", 12, C.muted)
+                        l == null -> Carregando(Espera.TV, "Buscando os episódios…", deitado = true)
                         l.isEmpty() -> T("Não encontrei episódios desta série no servidor.", 12, C.muted)
                         else -> {
                             val seasons = l.map { e -> e.season }.distinct()

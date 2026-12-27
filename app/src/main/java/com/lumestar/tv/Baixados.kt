@@ -146,7 +146,8 @@ object Baixados {
                 val c = Net.open(partes[0], 60000, cab)
                 val code = c.responseCode
                 val retoma = code == 206 && ja > 0
-                val corpo = c.contentLengthLong
+                // getContentLengthLong só existe no Android 7+: no 5 e no 6 (Fire TV Stick 2) o download derrubava o app
+                val corpo = c.getHeaderField("Content-Length")?.trim()?.toLongOrNull() ?: -1L
                 it.total = if (retoma) ja + corpo else corpo.coerceAtLeast(0)
                 if (it.total > 0) {
                     val folga = if (it.q4k) 5 else 1

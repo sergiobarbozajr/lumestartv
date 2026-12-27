@@ -1,10 +1,5 @@
 package com.lumestar.tv
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -23,6 +18,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -105,10 +101,9 @@ fun DrawScope.textoQueCabe(tm: TextMeasurer, texto: String, r: Rect, cor: Color,
 /** Selo pequeno "● AO VIVO" com a bolinha vermelha piscando de leve. */
 @Composable
 fun AoVivo(modifier: Modifier = Modifier) {
-    val t = rememberInfiniteTransition(label = "aovivo")
-    val a by t.animateFloat(1f, .35f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "pisca")
+    val t = Ritmo.usar()   // todos os selos piscam juntos, lendo o tempo só na camada da bolinha
     Row(modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xD9050816)).padding(horizontal = 5.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(5.dp).clip(CircleShape).background(Color(0xFFFF3B3B).copy(alpha = a)))
+        Box(Modifier.size(5.dp).graphicsLayer { alpha = 1f - .65f * Ritmo.vaiEVem(t.value, 1.8f) }.clip(CircleShape).background(Color(0xFFFF3B3B)))
         Spacer(Modifier.width(3.dp))
         BasicText("AO VIVO", style = TextStyle(color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.Bold))
     }

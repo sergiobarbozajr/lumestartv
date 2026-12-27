@@ -40,7 +40,7 @@ object Diagnostico {
     fun iniciar(st: AppState, act: Activity) {
         if (rodando) return
         job = escopo.launch {
-            val r = StringBuilder(); var prob = 0
+            val r = StringBuilder(); var prob = 0; var interrompido = false
             fun linha(t: String) { r.append(t).append('\n') }
             fun ruim(t: String) { prob++; linha("⚠ $t") }
             try {
@@ -49,10 +49,14 @@ object Diagnostico {
                 val rt = Runtime.getRuntime()
                 linha("LumeStarTV ${BuildConfig.VERSION_NAME} · ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · chip ${Build.HARDWARE}")
                 linha("Memória do app: ${(rt.totalMemory() - rt.freeMemory()) / 1_048_576} de ${rt.maxMemory() / 1_048_576} MB · modo ${Perf.reason}")
+                val hz = frequenciaDaTela(act)
+                // quadro "no tempo" = até 1,5 quadro da tela (mín. 34 ms, como era em 60 Hz): numa TV em 24/25 Hz todo quadro dura 40 ms e não é travamento
+                val limite = maxOf(34, kotlin.math.ceil(1500.0 / hz).toInt())
+                linha("Tela: %.0f Hz (quadro lento = mais de %d ms)".format(hz, limite) + " · tema ${C.pal.name}${if (Vidro.ativo) " com vidro" else ""}")
                 linha("Conta: " + (if (Conta.logado) "entrou" else if (Conta.convidado) "convidado" else "fora da conta") + " · sincronização ${Sincronia.quando()} · versão no painel conferida pelo app")
                 linha("Som: modo ${PP.audioMode}${if (PP.audioPcm) " (som direto já falhou nesta TV: usando PCM)" else ""} · vídeo ${PP.videoMode}${if (PP.diretoFalhou) " (direto já falhou)" else ""}")
-                val vel = velocidade()
-                if (vel == null) ruim("Internet: não consegui medir a velocidade.") else { linha("Internet: %.1f Mbps".format(vel)); if (vel < 8) ruim("Internet abaixo de 8 Mbps: pode travar em HD.") }
+                val (vel, motivoVel) = velocidade()
+                if (vel == null) ruim("Internet: não consegui medir a velocidade" + (if (motivoVel.isNotBlank()) " (" + Reporter.limpar(motivoVel) + ")." else ".")) else { linha("Internet: %.1f Mbps".format(vel)); if (vel < 8) ruim("Internet abaixo de 8 Mbps: pode travar em HD.") }
                 linha("Listas: ${Catalog.items.size} itens (${Catalog.items.count { it.kind == LIVE }} canais, ${Catalog.items.count { it.kind == MOVIE }} filmes, ${Catalog.items.count { it.kind == SERIES }} episódios de série)")
 
                 // ---- 2. fluidez: abre as abas e anda com o controle ----
@@ -70,7 +74,7 @@ object Diagnostico {
                             repeat(4) { tecla(act, KeyEvent.KEYCODE_DPAD_RIGHT, 220) }; repeat(6) { tecla(act, KeyEvent.KEYCODE_DPAD_UP, 280) }
                         }
                     }
-                    val lentos = quadros.count { it > 34 }; val pior = quadros.maxOrNull() ?: 0
+                    val lentos = quadros.count { it > limite }; val pior = quadros.maxOrNull() ?: 0
                     val pct = if (quadros.isEmpty()) 0.0 else 100.0 * (quadros.size - lentos) / quadros.size
                     val trem = Fluidez.tremores - tremAntes
                     val txt = "$nome: %.1f%% dos quadros no tempo · pior %d ms%s".format(pct, pior, if (trem > 0) " · $trem tremor(es) do cartão" else "")
@@ -109,12 +113,14 @@ object Diagnostico {
                 estado = "Lendo o registro do app…"
                 val log = withContext(Dispatchers.IO) { registro() }
                 if (log.isNotBlank()) { linha("\nREGISTRO (últimos avisos e erros do app)"); linha(log) }
-            } catch (e: kotlinx.coroutines.CancellationException) { linha("\n(diagnóstico interrompido)"); throw e
+            } catch (e: kotlinx.coroutines.CancellationException) { interrompido = true; linha("\n(diagnóstico interrompido)"); throw e
             } catch (e: Throwable) { ruim("O diagnóstico parou: ${PlayerDiag.causas(e)}") }
             finally {
                 try { if (st.player != null) st.closePlayer() } catch (e: Throwable) {}
                 try { irPara?.invoke("assistente") ?: run { st.page = "assistente" } } catch (e: Throwable) {}
-                val cab = if (prob == 0) "Diagnóstico completo: tudo certo." else "Diagnóstico completo: $prob ponto(s) para corrigir."
+                // parado no meio (tecla Voltar): não chamar de "completo", senão o relatório parcial parece um erro do app
+                val cab = if (interrompido) "Diagnóstico interrompido (tecla Voltar) antes do fim" + (if (prob > 0) ": $prob ponto(s) até ali." else ".")
+                    else if (prob == 0) "Diagnóstico completo: tudo certo." else "Diagnóstico completo: $prob ponto(s) para corrigir."
                 relatorio = "$cab\n\n$r".trim(); problemas = prob; estado = ""; versao++
                 android.util.Log.i("LumeStar", "diagnóstico: pronto ($prob problema(s))\n$relatorio")
                 if (!BuildConfig.TESTE) try { Reporter.evento(act.applicationContext, "diagnostico", relatorio, null) } catch (e: Throwable) {} // o do teste automático não vai ao suporte
@@ -124,7 +130,14 @@ object Diagnostico {
 
     fun parar() { job?.cancel() }
 
-    private suspend fun velocidade(): Double? = suspendCancellableCoroutine { c -> quickSpeed { m, _ -> if (c.isActive) c.resume(m) } }
+    /** Frequência atual da tela (Hz). Algumas TVs ficam em 24/25/30 Hz; sem leitura, 60. */
+    @Suppress("DEPRECATION")
+    private fun frequenciaDaTela(act: Activity): Float = try {
+        act.windowManager.defaultDisplay.refreshRate.takeIf { it in 10f..240f } ?: 60f
+    } catch (e: Throwable) { 60f }
+
+    /** Velocidade em Mbps e, quando não deu para medir, o motivo (ex.: "o servidor demorou demais para responder"). */
+    private suspend fun velocidade(): Pair<Double?, String> = suspendCancellableCoroutine { c -> quickSpeed { m, por -> if (c.isActive) c.resume(m to por) } }
 
     /** Aperta uma tecla do controle dentro do app (como o usuário faria) e espera [ms]. */
     private suspend fun tecla(act: Activity, codigo: Int, ms: Long = 400) {

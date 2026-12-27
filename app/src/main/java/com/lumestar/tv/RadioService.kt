@@ -33,6 +33,8 @@ class RadioService : MediaSessionService() {
         val p = ExoPlayer.Builder(this, fabrica)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(MC.USAGE_MEDIA).setContentType(MC.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true)
+            // rádio ao vivo começa com 0,8 s guardado (o padrão do player, feito para vídeo, espera 2,5 s)
+            .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 50_000, 800, 2_000).build())
             .build()
         // música tocando agora (metadado ICY que a rádio manda): vai para o mini player
         p.addListener(object : androidx.media3.common.Player.Listener {

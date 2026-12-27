@@ -45,7 +45,8 @@ import kotlinx.coroutines.delay
 
 /** Campo que abriu o teclado: o texto atual e o que fazer com o texto ao apertar Pronto. */
 class KbTarget(val label: String, val value: String, val secret: Boolean = false, val hint: String = "", val search: Boolean = false, val ret: FocusRequester? = null,
-               /** Voltar também guarda o que foi digitado (formulários como a tela Entrar) */ val salvarAoVoltar: Boolean = false, val done: (String) -> Unit)
+               /** Voltar também guarda o que foi digitado (formulários como a tela Entrar) */ val salvarAoVoltar: Boolean = false,
+               /** abre já ouvindo (atalho "Pesquisar falando" do controle) */ val ouvir: Boolean = false, val done: (String) -> Unit)
 
 private val ROWS = listOf("1234567890", "qwertyuiop", "asdfghjklç", "zxcvbnm,.-", ":/_@?=&#~%")
 
@@ -64,6 +65,14 @@ fun Keyboard(st: AppState, t: KbTarget) {
         val txt = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (!txt.isNullOrBlank()) { draft = txt; heard = "" } else heard = "Não entendi. Tente de novo."
     }
+    fun falar() {
+        try {
+            voice.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR").putExtra(RecognizerIntent.EXTRA_PROMPT, t.label))
+        } catch (e: Exception) { heard = "Este aparelho não tem reconhecimento de voz para apps. Use a voz do celular em Configurações › Controle pelo celular." }
+    }
+    LaunchedEffect(t) { if (t.ouvir) falar() }
     fun close() {
         st.kb = null
         val r = t.ret
@@ -114,13 +123,7 @@ fun Keyboard(st: AppState, t: KbTarget) {
                 Key("⌫ apagar", Modifier.weight(2f)) { draft = draft.dropLast(1); Sfx.kb() }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Key("🎤 falar", Modifier.weight(1.5f), small = true) {
-                    try {
-                        voice.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR").putExtra(RecognizerIntent.EXTRA_PROMPT, t.label))
-                    } catch (e: Exception) { heard = "Este aparelho não tem reconhecimento de voz." }
-                }
+                Key("🎤 falar", Modifier.weight(1.5f), small = true) { falar() }
                 Key("cancelar", Modifier.weight(1f), small = true) { close() }
                 Key("apagar tudo", Modifier.weight(1.5f), small = true) { draft = ""; Sfx.kb() }
                 Key("✓ pronto", Modifier.weight(1.5f), small = true, on = true) { val d = draft; close(); t.done(d) }

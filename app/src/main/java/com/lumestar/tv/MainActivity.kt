@@ -10,7 +10,7 @@ import androidx.activity.compose.setContent
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        CrashLog.init(applicationContext)
+        CrashLog.init(applicationContext); prepararImagens(applicationContext)
         Capacidades.init(applicationContext)
         Gate.init(applicationContext)
         // abertura a frio (Fase 0): mede até o primeiro quadro desenhado
@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
                 h.postDelayed(sonda, 20_000)
             }
         }
-        KeyMap.init(prefs)
+        KeyMap.init(prefs); KeyMap.aoApertar = { k -> apertar(k) }
         CustomTheme.init(this)
         // atalhos de teste: --es tema <id>, --ez movimento true
         intent?.getStringExtra("tema")?.let { t -> if (THEMES.containsKey(t)) prefs.theme = t }
@@ -71,7 +71,6 @@ class MainActivity : ComponentActivity() {
     private var createdAt = 0L
     private var phone = false
     private val pressed = HashSet<Int>()
-    private val swallow = HashSet<Int>()
 
     /**
      * Ao abrir pelo ícone, o "soltar" do OK apertado na tela da TV chega aqui.
@@ -89,17 +88,30 @@ class MainActivity : ComponentActivity() {
         } else if (event.action == KeyEvent.ACTION_UP) {
             if (!pressed.remove(code)) return true
         }
-        // controle remapeado (Configurações › Mapear controle remoto)
-        if (event.action == KeyEvent.ACTION_UP && swallow.remove(code)) return true
-        val mapped = KeyMap.handle(code, event.action == KeyEvent.ACTION_DOWN)
-        if (mapped == null) { if (event.action == KeyEvent.ACTION_DOWN) swallow.add(code); return true }
-        if (mapped != code) return safeDispatch(KeyEvent(event.downTime, event.eventTime, event.action, mapped, event.repeatCount, event.metaState, event.deviceId, event.scanCode, event.flags, event.source))
+        // controle remapeado (Configurações › Mapear controle remoto); na abertura qualquer tecla só pula
+        if (IntroSkip.handler == null) {
+            val dev = event.device
+            when (val s = KeyMap.chegou(dev?.descriptor ?: "*", dev?.name ?: "", code, event.scanCode, event.action == KeyEvent.ACTION_DOWN, event.repeatCount)) {
+                KeyMap.Saida.Segue -> {}
+                KeyMap.Saida.Engole -> return true
+                is KeyMap.Saida.Vira -> return safeDispatch(comoTecla(event, s.tecla))
+                is KeyMap.Saida.Curto -> { apertar(s.tecla); return true }
+            }
+        }
         val skip = IntroSkip.handler
         if (skip != null) {
             if (event.action == KeyEvent.ACTION_UP) skip()
             return true
         }
         return safeDispatch(event)
+    }
+
+    private fun comoTecla(e: KeyEvent, k: Int) = KeyEvent(e.downTime, e.eventTime, e.action, k, e.repeatCount, e.metaState, e.deviceId, e.scanCode, e.flags, e.source)
+    /** Aperta e solta uma tecla dentro do app. */
+    private fun apertar(k: Int) {
+        val t = android.os.SystemClock.uptimeMillis()
+        val d = KeyEvent(t, t, KeyEvent.ACTION_DOWN, k, 0); val u = KeyEvent(t, t, KeyEvent.ACTION_UP, k, 0)
+        safeDispatch(d); safeDispatch(u)
     }
 
     /**

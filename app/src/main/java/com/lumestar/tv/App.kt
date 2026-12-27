@@ -6,6 +6,11 @@ import android.os.Build
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -171,13 +176,11 @@ private val logoBrush = Brush.linearGradient(listOf(Color(0xFF4F9DFF), Color(0xF
 /** Texto com o degradê da logo (azul → lilás). */
 @Composable
 fun GradientText(text: String, style: TextStyle, modifier: Modifier = Modifier, brush: Brush = logoBrush) {
-    BasicText(
-        text, style = style.copy(color = Color.White),
-        modifier = modifier
-            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-            .drawWithContent { drawContent(); drawRect(brush, blendMode = BlendMode.SrcIn) }
-    )
+    BasicText(text, style = style.merge(TextStyle(brush = brush)), modifier = modifier)
 }
+
+/** Sombra curta atrás dos textos quando o fundo é uma foto ou vídeo claro (tela de reprodução do Rádio). */
+val LocalSombraTexto = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.ui.graphics.Shadow?> { null }
 
 @Composable
 fun T(text: String, size: Int, color: Color = C.fg, weight: FontWeight = FontWeight.Medium, modifier: Modifier = Modifier, lineHeight: Int = 0, maxLines: Int = Int.MAX_VALUE) {
@@ -186,8 +189,8 @@ fun T(text: String, size: Int, color: Color = C.fg, weight: FontWeight = FontWei
     BasicText(
         if (titulo) text.uppercase() else text, modifier = modifier, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
         style = if (titulo) TextStyle(fontFamily = F.titulo, fontSize = (size * 1.12f).sp, fontWeight = if (weight >= FontWeight.Bold) FontWeight.Bold else FontWeight.SemiBold,
-            color = color, letterSpacing = (size * .04f).sp, lineHeight = if (lineHeight > 0) (lineHeight * 1.05f).sp else (size * 1.3f).sp)
-        else TextStyle(fontFamily = F.body, fontSize = size.sp, fontWeight = weight, color = color, lineHeight = if (lineHeight > 0) lineHeight.sp else (size * 1.4f).sp)
+            color = color, shadow = LocalSombraTexto.current, letterSpacing = (size * .04f).sp, lineHeight = if (lineHeight > 0) (lineHeight * 1.05f).sp else (size * 1.3f).sp)
+        else TextStyle(fontFamily = F.body, fontSize = size.sp, fontWeight = weight, color = color, shadow = LocalSombraTexto.current, lineHeight = if (lineHeight > 0) lineHeight.sp else (size * 1.4f).sp)
     )
 }
 
@@ -195,6 +198,8 @@ fun T(text: String, size: Int, color: Color = C.fg, weight: FontWeight = FontWei
 class AppState(val prefs: Prefs) {
     var page by mutableStateOf("inicio")
     var openT by mutableFloatStateOf(0f)
+    /** relógio e clima no canto de cima (a tela de reprodução do Rádio esconde) */
+    var relogio by mutableStateOf(true)
     var refocus by mutableIntStateOf(0)
     fun closeExit() { exitAsk = false; refocus++ }
     var exitAsk by mutableStateOf(false)
@@ -254,6 +259,9 @@ class AppState(val prefs: Prefs) {
     fun reabrirPlayer(r: PlayReq) { playerGen++; player = r }
     val overlay get() = detail != null || player != null || kb != null || newsOpen != null || exitAsk || versoes != null || updAsk || streamApp != null || loginAsk
 }
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+private fun prepararRadio(ctx: Context) { try { Radio.aquecer(ctx.applicationContext) } catch (e: Throwable) {} }
 
 /** Notícias do Início (carregadas em segundo plano). */
 object NewsState {
@@ -349,6 +357,8 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
         }
         NewsState.load()
         Catalog.refresh(ctx)
+        // com o app parado há um tempo, deixa a aba Rádio pronta (lista da cidade e mapa)
+        launch { delay(9000); while (VideoOut.tocando || !Ritmo.anda(android.os.SystemClock.uptimeMillis(), Thumbs.ultimaTecla + 1500, false)) delay(1500); prepararRadio(ctx) }
         Updater.check(ctx) { r ->
             st.update = r
             if (r.status == "new" && r.apkUrl != null && !BuildConfig.TESTE) st.updAsk = true   // obrigatória (fora da build de teste)
@@ -371,6 +381,12 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
             st.refocus++
         }
         onDispose { Conta.aoPerderAcesso = null }
+    }
+    // atalhos do controle remoto (botões coloridos, Guia, Lupa, toque longo…)
+    DisposableEffect(Unit) {
+        val f: (Acao) -> Boolean = { a -> acionar(st, a, opening) }
+        KeyMap.aoAcionar = f
+        onDispose { if (KeyMap.aoAcionar === f) KeyMap.aoAcionar = null; KeyMap.pararGuiado() }
     }
     LaunchedEffect(st.page) { st.linhaFocada = null; st.colCartao = 0 }   // cada aba começa a sua coluna do zero
     LaunchedEffect(st.refocus) { if (st.refocus > 0) { delay(60); try { st.navReq[st.page]?.requestFocus() } catch (e: Exception) {} } }
@@ -411,6 +427,20 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
     }
 }
 
+/** Atalho do controle: abre a aba ou a pesquisa. false = agora não dá (abertura, janela por cima, digitando). */
+private fun acionar(st: AppState, a: Acao, abrindo: Boolean): Boolean {
+    if (abrindo || st.kb != null || st.updAsk || st.loginAsk || st.exitAsk || st.player != null && KeyMap.veioDoPadrao) return false
+    fun aba(p: String) { if (st.player != null) st.closePlayer(); st.detail = null; st.versoes = null; st.streamApp = null; st.newsOpen = null; st.page = p; st.refocus++ }
+    when (a) {
+        Acao.MENU -> { if (st.overlay) return false; try { st.navReq[st.page]?.requestFocus() } catch (e: Exception) {} }
+        Acao.INICIO -> aba("inicio"); Acao.AOVIVO -> aba("aovivo"); Acao.LISTA -> aba("lista"); Acao.RADIO -> aba("radio"); Acao.CONFIG -> aba("config")
+        Acao.PESQUISA -> { st.focarBusca = true; aba("pesquisa") }
+        Acao.VOZ -> { aba("pesquisa"); st.kb = KbTarget("Pesquisa", st.query, search = true, ouvir = true) { st.query = it.trim() } }
+        else -> return false
+    }
+    return true
+}
+
 @Composable
 private fun TopBar(st: AppState) {
     var now by remember { mutableStateOf(Date()) }
@@ -418,14 +448,19 @@ private fun TopBar(st: AppState) {
     LaunchedEffect(Unit) { if (CrashLog.fresh) { delay(4000); st.say("O app fechou sozinho da última vez. O motivo está em Configurações › Sobre o aparelho.") } }
     LaunchedEffect(Unit) { var n = 0; while (true) { now = Date(); if (n++ % 8 == 0 && st.prefs.weather) Weather.refresh(st.prefs.city, pos = st.prefs.cityPos); delay(15000) } }
     val pt = Locale("pt", "BR")
+    // Cristal: antes era uma barra de largura inteira com "LumeStarTV" por cima de todas as abas (cobria o topo de
+    // Filmes, Séries, Rádio…). Agora é só uma pílula de vidro em volta do relógio, no canto direito, como nos outros temas;
+    // o nome já está no menu lateral.
     val cristal = C.cristal
+    if (!st.relogio) return   // a tela de reprodução do Rádio tem os botões dela neste canto
+    // centrado na faixa do título (44 dp): antes ficava metade dentro e metade fora dela, por cima da lupa e das capas
+    Box(Modifier.fillMaxWidth().height(Medidas.faixaTitulo).padding(end = 24.dp), contentAlignment = Alignment.CenterEnd) {
     Row(
-        Modifier.fillMaxWidth().padding(top = 16.dp, end = 24.dp).graphicsLayer { alpha = Opening.block(st.openT, 0) }
+        Modifier.graphicsLayer { alpha = Opening.block(st.openT, 0) }
             .then(if (cristal) Modifier.clip(RoundedCornerShape(18.dp)).background(Brush.horizontalGradient(if (Rolagem.rolado) listOf(Color(0xE60B1024), Color(0xD10B1024)) else listOf(Color(0x99101630), Color(0x80181F44))))
-                .border(1.dp, if (Rolagem.rolado) Color(0x6100F0FF) else Color(0x24FFFFFF), RoundedCornerShape(18.dp)).padding(horizontal = 22.dp, vertical = 10.dp) else Modifier),
-        horizontalArrangement = if (cristal) Arrangement.SpaceBetween else Arrangement.End, verticalAlignment = Alignment.CenterVertically
+                .border(1.dp, if (Rolagem.rolado) Color(0x6100F0FF) else Color(0x24FFFFFF), RoundedCornerShape(18.dp)).padding(horizontal = 16.dp, vertical = 5.dp) else Modifier),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        if (cristal) T("LumeStarTV", 22, C.a1, FontWeight.ExtraBold)
         Row(verticalAlignment = Alignment.CenterVertically) {
         val w = Weather.now
         if (w != null && st.prefs.weather && st.prefs.city.isNotBlank()) {
@@ -438,6 +473,7 @@ private fun TopBar(st: AppState) {
         Spacer(Modifier.width(14.dp))
         T(SimpleDateFormat("HH:mm", pt).format(now), 17, C.fg, FontWeight.Bold)
         }
+    }
     }
 }
 
@@ -466,7 +502,7 @@ private fun Sidebar(st: AppState, locked: Boolean) {
                 GradientText(if (st.navHasFocus) "LumeStarTV" else "L", logo)
             }
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(3.dp))
         MENU.forEachIndexed { i, n -> NavItem(st, n, i + 1, center, locked) }
         Spacer(Modifier.weight(1f))
         NavItem(st, Nav("sair", "Sair do aplicativo", "power", "", ""), MENU.size + 1, center, locked)
@@ -484,8 +520,17 @@ private fun NavItem(st: AppState, n: Nav, idx: Int, center: Offset, locked: Bool
     val req = st.navReq[n.id] ?: st.exitReq
     val fm = androidx.compose.ui.platform.LocalFocusManager.current
     val scope = rememberCoroutineScope()
+    // Entra na aba escolhida: no lugar em que o usuário estava, no começo da aba ou no que houver à direita.
+    // Logo ao abrir (ou ao trocar de aba) o conteúdo ainda está nascendo e a seta se perdia: insiste por até 2 s,
+    // e para assim que o foco sai deste item (entrou, andou no menu, abriu a pergunta de sair).
+    fun entrar() {
+        val trocou = st.page != n.id; st.page = n.id
+        fun tentar() { try { FocoAba.alvo(n.id)?.requestFocus() ?: fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Right) } catch (e: Exception) {} }
+        if (!trocou) tentar()   // na hora, para a próxima tecla já valer no conteúdo
+        scope.launch { repeat(20) { repeat(2) { androidx.compose.runtime.withFrameNanos { } }; if (!focused) return@launch; tentar(); delay(70) } }
+    }
     Row(
-        Modifier.fillMaxWidth().height(26.dp)
+        Modifier.fillMaxWidth().height(25.dp)
             .onGloballyPositioned { pos = it.boundsInRoot().center }
             .graphicsLayer {
                 val p = Opening.item(st.openT, idx)
@@ -499,15 +544,15 @@ private fun NavItem(st: AppState, n: Nav, idx: Int, center: Offset, locked: Bool
             .background(if (focused) Brush.horizontalGradient(listOf(C.a1, C.a2)) else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)))
             .focusRequester(req)
             .focusProperties { canFocus = !locked }
+            .onKeyEvent { if (n.id != "sair" && it.key == Key.DirectionRight && it.type == KeyEventType.KeyDown) { if (it.nativeKeyEvent.repeatCount == 0) entrar(); true } else false }
             .onFocusChanged { val f = it.isFocused; if (f && !focused) { Sfx.tick(); android.util.Log.i("LumeStar", "foco: menu ${n.id}") }
                 if (!f && focused) android.util.Log.i("LumeStar", "foco: saiu do menu (${n.id})")   // diagnóstico: o foco foi para outro lugar
                 focused = f }
             .clickable(remember { MutableInteractionSource() }, null) {
                 Sfx.ok()
                 // aba principal: OK (como a seta para a direita) entra no lugar escolhido; voltar traz de novo para este item
-                if (n.id == "sair") st.exitAsk = true else { st.page = n.id; scope.launch { delay(140); try { fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Right) } catch (e: Exception) {} } }
+                if (n.id == "sair") st.exitAsk = true else entrar()
             }
-            
             .padding(start = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -683,7 +728,7 @@ private fun CfgItem(c: Cfg, cur: Boolean, locked: Boolean, onSel: () -> Unit) {
             .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
         T(c.name, 13, if (f) Color(0xFF050816) else C.fg, FontWeight.Bold, maxLines = 1)
-        T(if (c.soon == 1) "Disponível" else "Entrega ${c.soon}", 11, if (f) Color(0xFF0A1030) else if (c.soon == 1) C.ok else C.dim, maxLines = 1)
+        if (c.soon > 1) T("Entrega ${c.soon}", 11, if (f) Color(0xFF0A1030) else C.dim, maxLines = 1)
     }
 }
 
@@ -697,9 +742,9 @@ fun Compact(scale: Float = 0.8f, content: @Composable () -> Unit) {
 }
 
 @Composable
-fun Btn(label: String, on: Boolean = false, locked: Boolean, primary: Boolean = false, onClick: () -> Unit) {
+fun Btn(label: String, on: Boolean = false, locked: Boolean, primary: Boolean = false, comeco: Boolean = false, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
-    val lugar = lembrarLugar("botão $label")
+    val lugar = lembrarLugar("botão $label", comeco = comeco)
     Box(
         lugar.then(Modifier.graphicsLayer { scaleX = if (f) 1.06f else 1f; scaleY = scaleX })
             .clip(RoundedCornerShape(11.dp))
@@ -724,7 +769,7 @@ fun Seg(label: String, opts: List<Pair<Int, String>>, cur: Int, locked: Boolean,
 fun KV(rows: List<Pair<String, String>>) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.bg).padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         rows.forEach { (k, v) ->
-            Row { T(k, 13, C.muted, modifier = Modifier.width(150.dp)); T(v, 13, C.fg, FontWeight.SemiBold) }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { T(k, 13, C.muted, modifier = Modifier.width(170.dp)); T(v, 13, C.fg, FontWeight.SemiBold, modifier = Modifier.weight(1f)) }
         }
     }
 }
@@ -921,7 +966,7 @@ fun RolaBox(altura: Int, locked: Boolean, oQue: String, content: @Composable () 
 @Composable
 fun KVPequeno(rows: List<Pair<String, String>>) {
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        rows.forEach { (k, v) -> Row { T(k, 11, C.muted, modifier = Modifier.width(150.dp)); T(v, 11, C.fg, FontWeight.SemiBold) } }
+        rows.forEach { (k, v) -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { T(k, 11, C.muted, modifier = Modifier.width(150.dp)); T(v, 11, C.fg, FontWeight.SemiBold, modifier = Modifier.weight(1f)) } }
     }
 }
 

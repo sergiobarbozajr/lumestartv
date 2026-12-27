@@ -113,7 +113,7 @@ object Conversor {
 object ProxyLocal {
     private var porta = 0
     private val http by lazy {
-        OkHttpClient.Builder().proxy(PP.proxy()).followRedirects(true).followSslRedirects(true)
+        OkHttpClient.Builder().semConexaoRepetida().proxy(PP.proxy()).followRedirects(true).followSslRedirects(true)
             .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     }
 

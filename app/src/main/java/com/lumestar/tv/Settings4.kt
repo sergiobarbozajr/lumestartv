@@ -24,9 +24,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontWeight
@@ -164,6 +166,24 @@ fun AiAudioPanel(st: AppState, locked: Boolean) {
 }
 
 // ---------------- Tema ----------------
+/** Miniaturas dos cenários: lidas já pequenas e fora da linha da tela, uma vez. Abrir "Tema do app" decodificava as 20
+ *  imagens inteiras (1920×1080, ~160 MB) de uma vez na linha da tela, e a TV parava. */
+private object Miniaturas {
+    val prontas = java.util.concurrent.ConcurrentHashMap<Int, androidx.compose.ui.graphics.ImageBitmap>()
+    fun ler(r: android.content.res.Resources, id: Int, largura: Int = 280): androidx.compose.ui.graphics.ImageBitmap? = prontas[id] ?: try {
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true; inScaled = false }
+        android.graphics.BitmapFactory.decodeResource(r, id, o)
+        o.inSampleSize = Integer.highestOneBit(maxOf(1, o.outWidth / largura)); o.inJustDecodeBounds = false
+        android.graphics.BitmapFactory.decodeResource(r, id, o)?.let { it.asImageBitmap() }?.also { prontas[id] = it }
+    } catch (e: Throwable) { null }
+}
+@Composable
+private fun Miniatura(id: Int, modifier: Modifier, corte: androidx.compose.ui.layout.ContentScale) {
+    val r = LocalContext.current.resources
+    val img by androidx.compose.runtime.produceState(Miniaturas.prontas[id], id) { if (value == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Miniaturas.ler(r, id) } }
+    img?.let { androidx.compose.foundation.Image(it, null, modifier, contentScale = corte) }
+}
+
 @Composable
 fun ThemePanel(st: AppState, locked: Boolean) {
     T("Muda as cores do app inteiro na hora. Cosmos é o padrão, sem imagem. Os outros põem um cenário por trás das telas, com profundidade; os de personagem trazem o personagem à direita.", 13, C.muted, lineHeight = 19)
@@ -174,8 +194,8 @@ fun ThemePanel(st: AppState, locked: Boolean) {
                 Column(Modifier.width(132.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box(Modifier.width(132.dp).height(72.dp).clip(RoundedCornerShape(10.dp)).background(Brush.linearGradient(listOf(p.bg, p.panel2, p.a1, p.a2)))
                         .border(if (C.pal === p) 2.dp else 1.dp, if (C.pal === p) p.a1 else C.line, RoundedCornerShape(10.dp))) {
-                        if (p.img != 0) androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(p.img), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-                        if (p.figura != 0) androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(p.figura), null, Modifier.fillMaxHeight().align(Alignment.BottomEnd).padding(end = 6.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+                        if (p.img != 0) Miniatura(p.img, Modifier.fillMaxSize(), androidx.compose.ui.layout.ContentScale.Crop)
+                        if (p.figura != 0) Miniatura(p.figura, Modifier.fillMaxHeight().align(Alignment.BottomEnd).padding(end = 6.dp), androidx.compose.ui.layout.ContentScale.Fit)
                         if (p.custom) CustomTheme.bmp?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
                     }
                     Btn(p.name, on = C.pal === p, locked = locked) { C.pal = p; st.prefs.theme = id }
@@ -221,70 +241,6 @@ fun WeatherPanel(st: AppState, locked: Boolean) {
         if (city.isNotBlank()) Btn("Apagar cidade", locked = locked) { city = ""; st.prefs.city = ""; st.prefs.cityPos = ""; Weather.now = null; msg = "" }
     }
     if (Weather.status.isNotBlank()) T(Weather.status, 12, C.bad)
-}
-
-// ---------------- Mapear controle remoto ----------------
-/** Trocas de tecla: a tecla apertada (do seu controle) passa a valer como outra. */
-object KeyMap {
-    val ACTIONS = linkedMapOf(
-        KeyEvent.KEYCODE_DPAD_CENTER to "OK",
-        KeyEvent.KEYCODE_BACK to "Voltar",
-        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE to "Play / Pausa",
-        KeyEvent.KEYCODE_INFO to "Botões do vídeo",
-        KeyEvent.KEYCODE_MEDIA_FAST_FORWARD to "Avançar 10 s",
-        KeyEvent.KEYCODE_MEDIA_REWIND to "Voltar 10 s",
-    )
-    /** Teclas que nunca são trocadas, para ninguém ficar sem conseguir navegar. */
-    private val SAFE = setOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
-        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_HOME, KeyEvent.KEYCODE_POWER)
-
-    var map = HashMap<Int, Int>()
-    var capture by mutableStateOf<Int?>(null) // ação esperando uma tecla
-    var msg by mutableStateOf("")
-    var rev by mutableIntStateOf(0)
-    private var prefs: Prefs? = null
-
-    fun init(p: Prefs) {
-        prefs = p
-        map = HashMap(p.keymap.split(',').mapNotNull { e -> e.split('=').takeIf { it.size == 2 }?.let { (a, b) -> a.toIntOrNull()?.let { x -> b.toIntOrNull()?.let { y -> x to y } } } }.toMap())
-    }
-
-    private fun save() { prefs?.keymap = map.entries.joinToString(",") { "${it.key}=${it.value}" }; rev++ }
-
-    fun reset() { map.clear(); save(); msg = "Controle voltou ao padrão." }
-
-    /** Chamado pela tela principal com cada tecla. Devolve o código que vale (ou null para engolir). */
-    fun handle(code: Int, down: Boolean): Int? {
-        val act = capture
-        if (act != null) {
-            if (!down) return null
-            if (code == KeyEvent.KEYCODE_BACK) { capture = null; msg = "Cancelado."; return null }
-            if (code in SAFE) { msg = "Essa tecla é usada para navegar e não pode ser trocada. Aperte outra (ex.: botões coloridos, números, ★)."; return null }
-            map[code] = act; capture = null; save()
-            msg = "\"${KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_")}\" agora vale como ${ACTIONS[act]}."
-            return null
-        }
-        return map[code] ?: code
-    }
-
-    fun keysFor(act: Int) = map.filter { it.value == act }.keys.joinToString(", ") { KeyEvent.keyCodeToString(it).removePrefix("KEYCODE_") }
-}
-
-@Composable
-fun RemotePanel(st: AppState, locked: Boolean) {
-    KeyMap.rev.let { }
-    T("Use uma tecla do seu controle (botões coloridos, números, ★, Netflix…) como atalho. Escolha a função, aperte \"Definir tecla\" e depois a tecla no controle. As setas, OK e Voltar continuam funcionando sempre.", 13, C.muted, lineHeight = 19)
-    KeyMap.ACTIONS.forEach { (code, name) ->
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.bg).padding(start = 14.dp, top = 5.dp, bottom = 5.dp, end = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-            T(name, 13, C.fg, FontWeight.SemiBold, modifier = Modifier.width(150.dp))
-            T(KeyMap.keysFor(code).ifBlank { "padrão" }, 12, C.muted, modifier = Modifier.weight(1f), maxLines = 1)
-            Btn(if (KeyMap.capture == code) "Aperte a tecla…" else "Definir tecla", on = KeyMap.capture == code, locked = locked) {
-                KeyMap.capture = if (KeyMap.capture == code) null else code; KeyMap.msg = if (KeyMap.capture != null) "Aperte agora a tecla do controle para \"$name\"." else ""
-            }
-        }
-    }
-    if (KeyMap.msg.isNotBlank()) T(KeyMap.msg, 13, C.a1, FontWeight.SemiBold)
-    Btn("Voltar ao padrão", locked = locked) { KeyMap.reset() }
 }
 
 // ---------------- Limpar histórico ----------------

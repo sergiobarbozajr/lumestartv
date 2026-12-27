@@ -12,9 +12,25 @@ shot() { adb exec-out screencap -p > "teste/$1.png" 2>/dev/null || true; }
 etapa() { echo "::notice::[$(( ($(date +%s) - T0) / 60 )) min] $1"; }
 T0=$(date +%s)
 key() { adb shell input keyevent "$1"; sleep "${2:-0.6}"; }
+# o registro é limpo a cada etapa; sem guardar as quedas antes, o app podia fechar no meio do percurso e ninguém ficar sabendo
+limpa() { adb logcat -b crash -d -v time 2>/dev/null | grep -v "^---------" >> teste/quedas.txt; adb logcat -c; }
+# o Android do emulador às vezes reinicia sozinho e o app some junto: parece queda do app, mas o processo do sistema troca de número
+SISTEMA=$(adb shell pidof system_server | tr -d '\r')
+mesmoAndroid() {
+  local agora; agora=$(adb shell pidof system_server | tr -d '\r'); [ "$agora" = "$SISTEMA" ] && return 0
+  { echo "=== o Android reiniciou ($SISTEMA → $agora) em: $1"; adb logcat -b crash -d -v time | tail -80; } >> teste/saiu_da_tela.txt; SISTEMA=$agora
+  echo "FALHOU o Android do emulador reiniciou em: $1 (não foi o app que saiu; rodar de novo)" >> teste/resumo_extra.txt; echo "o Android do emulador reiniciou em: $1 (rodar de novo; motivo em saiu_da_tela.txt)" >> teste/falhou.txt; return 1
+}
+# o app continua na tela? Se saiu, guarda o registro inteiro e o motivo que o Android anotou (ApplicationExitInfo)
+naTela() {
+  adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity|ResumedActivity:" | grep -q "$PKG" && return 0
+  mesmoAndroid "$1" || return 1
+  { echo "=== saiu da tela em: $1"; adb shell dumpsys activity exit-info $PKG | head -60; echo "--- registro"; adb logcat -d -v time | tail -400; } >> teste/saiu_da_tela.txt
+  echo "FALHOU o app saiu da tela em: $1" >> teste/resumo_extra.txt; echo "o app saiu da tela em: $1" >> teste/falhou.txt; return 1
+}
 
 adb install -r $( [ -f LumeStarTV-teste.apk ] && echo LumeStarTV-teste.apk || echo LumeStarTV.apk ) > teste/instalar.txt 2>&1 || { echo "nao instalou" > teste/falhou.txt; exit 0; }
-adb logcat -c
+limpa
 adb shell am start -n $PKG/.MainActivity --es modo tv > /dev/null
 START=$(date +%s%N)
 for i in $(seq -w 1 14); do
@@ -42,7 +58,7 @@ mb() { awk -v b="$1" 'BEGIN{printf "%.1f MB", b/1048576}'; }
 PRIMEIRA=$(adb logcat -d -s LumeStar:I | grep -m1 "abertura a frio" | sed 's/.*abertura a frio: //')
 FRIAS=""
 for i in 1 2 3; do
-  adb shell am force-stop $PKG; sleep 1; adb logcat -c
+  adb shell am force-stop $PKG; sleep 1; limpa
   W=$(adb shell am start -W -n $PKG/.MainActivity --ez sem_abertura true --es modo tv | tr -d '\r' | sed -n 's/^TotalTime: //p')
   sleep 4; Q=$(adb logcat -d -s LumeStar:I | grep -m1 "abertura a frio" | sed 's/.*abertura a frio: //')
   FRIAS="$FRIAS ${Q:-?}(sistema ${W:-?} ms)"
@@ -253,7 +269,7 @@ etapa "conversor nativo: vídeo MPEG-2 e áudio AC3 (o emulador não t"
 ffmpeg -loglevel error -f lavfi -i testsrc=size=1280x720:rate=25 -f lavfi -i sine=frequency=330 -t 40 -c:v mpeg2video -q:v 4 -c:a mp2 cab/hls/mpeg2.mp4 || echo "sem mpeg2"
 ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25 -f lavfi -i sine=frequency=550 -t 40 -c:v libx264 -preset veryfast -c:a ac3 cab/hls/ac3.mp4 || echo "sem ac3"
 for v in mpeg2 ac3; do
-  adb logcat -c
+  limpa
   abre --es abrir "http://127.0.0.1:8098/livre/$v.mp4"; sleep 10
   shot "conversor_${v}_oferta"
   key KEYCODE_DPAD_CENTER 1
@@ -291,7 +307,7 @@ adb forward tcp:8765 tcp:8765
 curl -s -m 15 -d "tipo=lista&nome=Gigante&url=http%3A%2F%2F127.0.0.1%3A8099%2Fgrande.m3u" http://127.0.0.1:8765/ > /dev/null
 sleep 40
 shot "grande_lista"
-adb logcat -c
+limpa
 abre --es pagina inicio
 sleep 8
 shot "grande_inicio"
@@ -303,7 +319,7 @@ shot "grande_filmes"
 etapa "diagnóstico de navegação: em cada aba do menu, direita entra"
 # ---------- diagnóstico de navegação: em cada aba do menu, direita entra no conteúdo e voltar devolve ao mesmo item
 ultimo() { adb logcat -d | grep "LumeStar: foco:" | tail -1 | sed 's/.*foco: //'; }
-adb logcat -c
+limpa
 abre --es pagina inicio
 case "$(ultimo)" in "menu "*) ;; *) key KEYCODE_BACK 1 ;; esac
 : > teste/diag_nav.txt; travou=""
@@ -317,12 +333,13 @@ for i in $(seq 1 20); do
   key KEYCODE_DPAD_DOWN 0.9
 done
 shot "diag_nav_fim"
+adb logcat -d -v time | grep "LumeStar" | grep -E "foco|versões|notícias" > teste/diag_nav_tempo.txt   # quando cada foco aconteceu: mostra quem devolveu o foco ao menu
 if [ -n "$travou" ]; then
   echo "FALHOU diagnóstico: o foco ficou preso no menu em:$travou" >> teste/resumo_extra.txt; echo "navegação: foco preso no menu em:$travou" >> teste/falhou.txt
 else echo "ok   diagnóstico: menu → conteúdo → menu em $(wc -l < teste/diag_nav.txt) abas" >> teste/resumo_extra.txt; fi
 etapa "filtro de catálogo em Filmes: destaque → bloquinho → abre a "
 # filtro de catálogo em Filmes: destaque → bloquinho → abre a lista → escolhe o 2º streaming
-adb logcat -c
+limpa
 abre --es pagina filmes
 # emulador lento: espera o catálogo ficar pronto (até 45 s) antes de mexer, senão Filmes ainda está vazio
 for i in $(seq 1 45); do adb logcat -d | grep -q "versões agrupadas" && break; sleep 1; done; sleep 2
@@ -338,10 +355,11 @@ else echo "FALHOU diagnóstico: filtro do catálogo não abriu ou não escolheu"
 # depois de escolher, o último foco registrado é a opção ("filtro X"): o chip volta a ter o foco sem registrar de novo
 case "$(ultimo)" in "chip ▾"*|"filtro "*) key KEYCODE_DPAD_CENTER 1.2; for i in 1 2 3 4 5 6 7 8; do key KEYCODE_DPAD_UP 0.3; done; key KEYCODE_DPAD_CENTER 1.5 ;; esac
 key KEYCODE_BACK 1
+naTela "Voltar depois de escolher o filtro em Filmes"
 
 etapa "navegação em Filmes: descer várias fileiras não pode levar o"
 # navegação em Filmes: descer várias fileiras não pode levar o foco para o menu da esquerda
-adb logcat -c
+limpa
 key KEYCODE_DPAD_RIGHT 1.2
 for i in $(seq 1 6); do key KEYCODE_DPAD_RIGHT 0.35; done
 shot "nav_filmes_1"
@@ -357,10 +375,24 @@ elif [ "$(grep -c 'foco: cartão' teste/nav_filmes.txt)" -lt 6 ]; then
 else echo "ok   navegação em Filmes: desceu e subiu sem cair no menu ($(grep -c 'foco: cartão' teste/nav_filmes.txt) cartões)" >> teste/resumo_extra.txt; fi
 grep -q "foco: cartão" teste/nav_filmes.txt || { echo "navegação: nenhum cartão recebeu foco em Filmes" >> teste/falhou.txt; }
 
+etapa "filtro e Voltar, 6 vezes: o app tem de continuar na tela"
+# uma vez no emulador o app saiu para a tela inicial neste percurso; repetido, a falha aparece com a prova junto
+for vez in 1 2 3 4 5 6; do
+  limpa; abre --es pagina filmes
+  for i in $(seq 1 30); do adb logcat -d | grep -q "versões agrupadas" && break; sleep 1; done; sleep 1
+  key KEYCODE_DPAD_RIGHT 1.3
+  for i in 1 2 3; do case "$(ultimo)" in "chip ▾"*) break ;; esac; key KEYCODE_DPAD_DOWN 0.9; done
+  key KEYCODE_DPAD_CENTER 1.2; key KEYCODE_DPAD_DOWN 0.6; key KEYCODE_DPAD_CENTER 1.5   # abre e escolhe
+  key KEYCODE_DPAD_CENTER 1.2; for i in 1 2 3 4; do key KEYCODE_DPAD_UP 0.3; done; key KEYCODE_DPAD_CENTER 1.5   # volta para "Todos"
+  key KEYCODE_BACK 1
+  naTela "filtro e Voltar, vez $vez" || break
+  [ "$vez" = 6 ] && echo "ok   filtro e Voltar: 6 vezes sem sair da tela" >> teste/resumo_extra.txt
+done
+
 etapa "fluidez (regra de aprendizagem): em Início, Filmes e Séries,"
 # fluidez (regra de aprendizagem): em Início, Filmes e Séries, anda pelos cartões e depois fica parado;
 # o cartão em foco não pode se mexer sozinho (tremor) e o foco não pode pular sem tecla
-adb logcat -c
+limpa
 : > teste/fluidez.txt
 for pg in inicio filmes series; do
   abre --es pagina $pg
@@ -416,7 +448,7 @@ toque $((W/6)) $((H*35/100)) 2
 shot "celular_detalhe"
 for modo in tv celular; do
 etapa "diagnóstico completo do Assistente IA no modo $modo (o app anda sozinho e gera o relatório)"
-adb logcat -c
+limpa
 adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity --ez sem_abertura true --es modo $modo --ez diagnostico true > /dev/null
 for i in $(seq 1 60); do adb logcat -d | grep -q "diagnóstico: pronto" && break; sleep 5; done
 adb logcat -d -v raw -s LumeStar | sed -n '/diagnóstico: pronto/,$p' > teste/diagnostico_$modo.txt
@@ -484,6 +516,11 @@ adb logcat -d > teste/logcat.txt 2>&1 || true
 } > teste/resumo.txt
 
 if ! adb shell pidof $PKG > /dev/null; then echo "o app fechou sozinho" >> teste/falhou.txt; fi
+mesmoAndroid "algum ponto do teste"
+limpa; adb shell dumpsys activity exit-info $PKG > teste/saidas.txt 2>/dev/null
+if grep -qE "Process: $PKG|>>> $PKG" teste/quedas.txt; then
+  echo "o app fechou por erro durante o teste (quedas.txt)" >> teste/falhou.txt; grep -E -A12 "Process: $PKG|>>> $PKG" teste/quedas.txt | head -40 >> teste/falhou.txt
+fi
 if grep -q "FATAL EXCEPTION" teste/logcat.txt; then
   grep -A25 "FATAL EXCEPTION" teste/logcat.txt | head -50 >> teste/falhou.txt
 fi
