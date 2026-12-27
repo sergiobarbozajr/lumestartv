@@ -14,9 +14,17 @@ T0=$(date +%s)
 key() { adb shell input keyevent "$1"; sleep "${2:-0.6}"; }
 # o registro é limpo a cada etapa; sem guardar as quedas antes, o app podia fechar no meio do percurso e ninguém ficar sabendo
 limpa() { adb logcat -b crash -d -v time 2>/dev/null | grep -v "^---------" >> teste/quedas.txt; adb logcat -c; }
+# o Android do emulador às vezes reinicia sozinho e o app some junto: parece queda do app, mas o processo do sistema troca de número
+SISTEMA=$(adb shell pidof system_server | tr -d '\r')
+mesmoAndroid() {
+  local agora; agora=$(adb shell pidof system_server | tr -d '\r'); [ "$agora" = "$SISTEMA" ] && return 0
+  { echo "=== o Android reiniciou ($SISTEMA → $agora) em: $1"; adb logcat -b crash -d -v time | tail -80; } >> teste/saiu_da_tela.txt; SISTEMA=$agora
+  echo "FALHOU o Android do emulador reiniciou em: $1 (não foi o app que saiu; rodar de novo)" >> teste/resumo_extra.txt; echo "o Android do emulador reiniciou em: $1 (rodar de novo; motivo em saiu_da_tela.txt)" >> teste/falhou.txt; return 1
+}
 # o app continua na tela? Se saiu, guarda o registro inteiro e o motivo que o Android anotou (ApplicationExitInfo)
 naTela() {
   adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity|ResumedActivity:" | grep -q "$PKG" && return 0
+  mesmoAndroid "$1" || return 1
   { echo "=== saiu da tela em: $1"; adb shell dumpsys activity exit-info $PKG | head -60; echo "--- registro"; adb logcat -d -v time | tail -400; } >> teste/saiu_da_tela.txt
   echo "FALHOU o app saiu da tela em: $1" >> teste/resumo_extra.txt; echo "o app saiu da tela em: $1" >> teste/falhou.txt; return 1
 }
@@ -507,6 +515,7 @@ adb logcat -d > teste/logcat.txt 2>&1 || true
 } > teste/resumo.txt
 
 if ! adb shell pidof $PKG > /dev/null; then echo "o app fechou sozinho" >> teste/falhou.txt; fi
+mesmoAndroid "algum ponto do teste"
 limpa; adb shell dumpsys activity exit-info $PKG > teste/saidas.txt 2>/dev/null
 if grep -qE "Process: $PKG|>>> $PKG" teste/quedas.txt; then
   echo "o app fechou por erro durante o teste (quedas.txt)" >> teste/falhou.txt; grep -E -A12 "Process: $PKG|>>> $PKG" teste/quedas.txt | head -40 >> teste/falhou.txt
