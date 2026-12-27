@@ -50,7 +50,7 @@ mb() { awk -v b="$1" 'BEGIN{printf "%.1f MB", b/1048576}'; }
 PRIMEIRA=$(adb logcat -d -s LumeStar:I | grep -m1 "abertura a frio" | sed 's/.*abertura a frio: //')
 FRIAS=""
 for i in 1 2 3; do
-  adb shell am force-stop $PKG; sleep 1; adb logcat -c
+  adb shell am force-stop $PKG; sleep 1; limpa
   W=$(adb shell am start -W -n $PKG/.MainActivity --ez sem_abertura true --es modo tv | tr -d '\r' | sed -n 's/^TotalTime: //p')
   sleep 4; Q=$(adb logcat -d -s LumeStar:I | grep -m1 "abertura a frio" | sed 's/.*abertura a frio: //')
   FRIAS="$FRIAS ${Q:-?}(sistema ${W:-?} ms)"
