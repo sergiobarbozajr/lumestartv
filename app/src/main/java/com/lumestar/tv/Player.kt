@@ -207,7 +207,7 @@ private class Engine(ctx: android.content.Context, cacheMs: Int, live: Boolean =
     val player: ExoPlayer
     val avDelay = AvDelay()
     init {
-        val b = OkHttpClient.Builder().proxy(PP.proxy()).followRedirects(true).followSslRedirects(true)
+        val b = OkHttpClient.Builder().semConexaoRepetida().proxy(PP.proxy()).followRedirects(true).followSslRedirects(true)
             .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
         if (PP.proxyType == "http" && PP.proxyUser.isNotBlank()) {
             val cred = Credentials.basic(PP.proxyUser, PP.proxyPass)

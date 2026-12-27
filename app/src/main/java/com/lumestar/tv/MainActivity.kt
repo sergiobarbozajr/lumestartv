@@ -10,7 +10,7 @@ import androidx.activity.compose.setContent
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        CrashLog.init(applicationContext)
+        CrashLog.init(applicationContext); prepararImagens(applicationContext)
         Capacidades.init(applicationContext)
         Gate.init(applicationContext)
         // abertura a frio (Fase 0): mede até o primeiro quadro desenhado
