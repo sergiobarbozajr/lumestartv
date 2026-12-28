@@ -63,6 +63,11 @@ object Reporter {
         Thread { enviar(c, tipo, t) }.start()
     }
 
+    /** Envio que o usuário confirmou na tela: vale mesmo com o envio automático desligado, e diz se chegou. */
+    fun mandar(c: Context, tipo: String, texto: String, cb: (Boolean) -> Unit) {
+        Thread { val ok = enviar(c, tipo, texto, pedido = true); android.os.Handler(android.os.Looper.getMainLooper()).post { cb(ok) } }.start()
+    }
+
     private val RX_URL = Regex("(?i)\\b(?:https?|rtmp|rtsp|udp|rtp)://\\S+")
     private val RX_CRED = Regex("(?i)(user(name)?|pass(word)?|senha|usuario|token|key|chave)=[^&\\s]+")
     private val RX_IP = Regex("\\b\\d{1,3}(\\.\\d{1,3}){3}(:\\d+)?\\b")
@@ -81,11 +86,11 @@ object Reporter {
     }
 
     @Synchronized
-    private fun enviar(c: Context, tipo: String, bruto: String): Boolean {
-        if (!PP.enviarErros || url.isBlank()) return false
+    private fun enviar(c: Context, tipo: String, bruto: String, pedido: Boolean = false): Boolean {
+        if (!PP.enviarErros && !pedido || url.isBlank()) return false
         val hoje = System.currentTimeMillis() / 86_400_000L
         if (hoje != dia) { dia = hoje; enviadosHoje = 0 }
-        if (enviadosHoje >= 10) return false
+        if (enviadosHoje >= 10 && !pedido) return false
         val texto = limpar(bruto).take(6000)
         val resumo = texto.lines().firstOrNull { it.contains("Exception") || it.contains("Error") }?.trim()?.take(120)
             ?: texto.lineSequence().firstOrNull { it.isNotBlank() }?.take(120) ?: tipo

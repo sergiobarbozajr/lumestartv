@@ -158,10 +158,13 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
     val act = ctx as? Activity
     var tab by remember { mutableStateOf("inicio") }
     val stack = remember { mutableStateListOf<String>() } // páginas abertas por cima (Mais › …, pesquisa)
-    // diagnóstico completo do Assistente: no celular ele abre as abas por aqui
+    val listaCfg = androidx.compose.foundation.lazy.rememberLazyListState()   // ao voltar de um ajuste, a lista fica onde estava
+    // testes da assistente: no celular ela abre as abas e as opções por aqui
     DisposableEffect(Unit) {
         Diagnostico.irPara = { p -> stack.clear(); if (MTABS.any { it.first == p }) tab = p else stack.add(p) }
-        onDispose { Diagnostico.irPara = null }
+        Diagnostico.abrirPor = { p -> stack.add(p) }; Diagnostico.voltarUma = { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
+        Diagnostico.mostrarOpcao = { i -> listaCfg.animateScrollToItem(i) }
+        onDispose { Diagnostico.irPara = null; Diagnostico.abrirPor = null; Diagnostico.voltarUma = null; Diagnostico.mostrarOpcao = null }
     }
     LaunchedEffect(Unit) {
         if (Diagnostico.automatico) { Diagnostico.automatico = false
@@ -185,7 +188,6 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
 
     // com uma página por cima, a tela de baixo guarda o lugar mas não é desenhada (antes o Início era pintado atrás das Configurações)
     val coberta = stack.isNotEmpty(); st.coberta = coberta
-    val listaCfg = androidx.compose.foundation.lazy.rememberLazyListState()   // ao voltar de um ajuste, a lista fica onde estava
     val soSeVisivel = Modifier.drawWithContent { if (stack.isEmpty()) drawContent() }
     ThumbHost { st.player != null || stack.isNotEmpty() }
     Box(Modifier.size(100.dp, 58.dp).background(C.bg))

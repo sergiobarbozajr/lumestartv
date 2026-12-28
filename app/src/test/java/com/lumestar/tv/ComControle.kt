@@ -66,5 +66,9 @@ abstract class ComControle {
         espera(300)
         ShadowLog.clear(); return ctl
     }
+    /** O estado do app aberto: o app entrega ao controle uma função que o carrega junto. */
+    protected fun estado(): AppState { val f = checkNotNull(Controle.semTeclado); return f.javaClass.declaredFields.onEach { it.isAccessible = true }.firstNotNullOf { it.get(f) as? AppState } }
+    /** Deixa o teste da assistente andar até entregar o relatório (no máximo [s] segundos do aparelho). */
+    protected fun rodarAteOFim(s: Int) { val v = Diagnostico.versao; var t = 0; while (Diagnostico.versao == v && t < s * 1000) { espera(160); t += 160 }; org.junit.Assert.assertTrue("não terminou: ${Diagnostico.estado}", Diagnostico.versao != v) }
     protected fun filmes() = Catalog.publish((0 until 30).map { n -> Item("f$n", "Filme $n", listOf("Filmes | Animação", "Livres · Aventura", "Netflix | Ação")[n % 3], MOVIE, "http://127.0.0.1:9/$n.mp4", "", 2010, "Sinopse.", "7", "", "t", setOf("filmes"), false, "") })
 }

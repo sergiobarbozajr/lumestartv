@@ -465,7 +465,7 @@ for modo in tv celular; do
 etapa "diagnóstico completo do Assistente IA no modo $modo (o app anda sozinho e gera o relatório)"
 limpa
 adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity --ez sem_abertura true --es modo $modo --ez diagnostico true > /dev/null
-for i in $(seq 1 60); do adb logcat -d | grep -q "diagnóstico: pronto" && break; sleep 5; done
+for i in $(seq 1 96); do adb logcat -d | grep -q "diagnóstico: pronto" && break; sleep 5; done
 adb logcat -d -v raw -s LumeStar | sed -n '/diagnóstico: pronto/,$p' > teste/diagnostico_$modo.txt
 shot "diagnostico_assistente_$modo"
 if grep -q "diagnóstico: pronto" teste/diagnostico_$modo.txt && grep -q "FLUIDEZ" teste/diagnostico_$modo.txt && grep -q "REPRODUÇÃO" teste/diagnostico_$modo.txt; then
@@ -473,7 +473,7 @@ if grep -q "diagnóstico: pronto" teste/diagnostico_$modo.txt && grep -q "FLUIDE
   grep -E "^(⚠|✓)" teste/diagnostico_$modo.txt | head -12 | sed 's/^/     /' >> teste/resumo_extra.txt
 else
   adb logcat -d -v time -s LumeStar AndroidRuntime | tail -40 > teste/diagnostico_${modo}_log.txt
-  echo "FALHOU diagnóstico completo do Assistente ($modo) não terminou" >> teste/resumo_extra.txt; echo "diagnóstico do Assistente ($modo) não terminou em 5 min" >> teste/falhou.txt
+  echo "FALHOU diagnóstico completo do Assistente ($modo) não terminou" >> teste/resumo_extra.txt; echo "diagnóstico do Assistente ($modo) não terminou em 8 min" >> teste/falhou.txt
 fi
 done
 

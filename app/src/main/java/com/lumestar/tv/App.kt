@@ -728,7 +728,7 @@ private fun CfgItem(c: Cfg, cur: Boolean, locked: Boolean, onSel: () -> Unit) {
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
             .background(if (f) Brush.horizontalGradient(listOf(C.a1, C.a2)) else Brush.horizontalGradient(listOf(if (cur) C.panel else Color.Transparent, if (cur) C.panel else Color.Transparent)))
             .focusProperties { canFocus = !locked }
-            .onFocusChanged { val n = it.isFocused; if (n && !f) Sfx.tick(); f = n }
+            .onFocusChanged { val n = it.isFocused; if (n && !f) Sfx.tick(); f = n; if (n) { Fluidez.opcao = c.id; android.util.Log.i("LumeStar", "foco: opção ${c.id}") } else if (Fluidez.opcao == c.id) Fluidez.opcao = "" }
             .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); onSel() }
             .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
@@ -750,9 +750,9 @@ fun Compact(scale: Float = 0.8f, content: @Composable () -> Unit) {
 val LocalFundoBtn = androidx.compose.runtime.staticCompositionLocalOf<Color?> { null }
 
 @Composable
-fun Btn(label: String, on: Boolean = false, locked: Boolean, primary: Boolean = false, comeco: Boolean = false, onClick: () -> Unit) {
+fun Btn(label: String, on: Boolean = false, locked: Boolean, primary: Boolean = false, comeco: Boolean = false, req: FocusRequester? = null, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
-    val lugar = lembrarLugar("botão $label", comeco = comeco)
+    val lugar = lembrarLugar("botão $label", req, comeco = comeco).let { if (req != null) Modifier.focusRequester(req).then(it) else it }
     Box(
         lugar.then(Modifier.graphicsLayer { scaleX = if (f) 1.06f else 1f; scaleY = scaleX })
             .clip(RoundedCornerShape(11.dp))

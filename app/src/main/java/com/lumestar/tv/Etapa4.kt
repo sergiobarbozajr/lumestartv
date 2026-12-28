@@ -267,7 +267,15 @@ object PlayerDiag {
 }
 
 // ---------------- assistente (diagnóstico no próprio aparelho) ----------------
-private class Msg(val me: Boolean, val text: String, val actions: List<Pair<String, () -> Unit>> = emptyList(), val humor: Int = HUMOR_NEUTRO)
+private class Msg(val me: Boolean, val text: String, val actions: List<Pair<String, () -> Unit>> = emptyList(), val humor: Int = HUMOR_NEUTRO,
+                  /** pergunta do roteiro: na TV o foco já cai na primeira opção (as antigas continuam valendo, para mudar de ideia) */ val guia: Boolean = false)
+
+/** A conversa continua a mesma quando a tela sai (o teste da assistente anda por outras abas e volta com o relatório). */
+private object Conversa {
+    val msgs = mutableStateListOf(Msg(false, "Olá! Sou o assistente do LumeStarTV. Funciono aqui no aparelho, sem internet de terceiros. Escolha uma pergunta, ou peça para eu testar o aplicativo."))
+    var vistos = 0
+    val enviados = HashSet<String>()
+}
 
 private val mainH = Handler(Looper.getMainLooper())
 
@@ -289,15 +297,41 @@ fun quickSpeed(done: (Double?, String) -> Unit) {
 
 private fun speedVerdict(m: Double) = when { m >= 25 -> "ótima, dá para 4K"; m >= 10 -> "boa, dá para Full HD"; m >= 5 -> "razoável, dá para HD (720p)"; else -> "fraca para vídeo" }
 
+/** Botões de uma mensagem. Na TV, a pergunta nova do roteiro já recebe o foco na primeira opção. */
+@Composable
+private fun Opcoes(m: Msg, locked: Boolean, focar: Boolean) {
+    val fr = remember(m) { androidx.compose.ui.focus.FocusRequester() }; val aba = LocalNaAba.current
+    var temFoco by remember(m) { mutableStateOf(false) }
+    Column(Modifier.onFocusChanged { if (it.hasFocus) temFoco = true }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        m.actions.forEachIndexed { i, (l, a) -> Btn(l, locked = locked, primary = true, req = if (i == 0) fr else null) { a() } }
+    }
+    // o lugar guardado da aba passa a ser a pergunta nova: vindo do menu, a entrada na aba cai nela, e não no começo.
+    // Ao voltar do teste o menu ainda está pegando o foco: insiste por 2 s, e desiste se a pessoa apertar alguma tecla.
+    if (focar && m.guia) LaunchedEffect(m, locked) {
+        val desde = android.os.SystemClock.uptimeMillis()
+        repeat(12) { kotlinx.coroutines.delay(170)
+            if (temFoco || locked || Thumbs.ultimaTecla > desde) return@LaunchedEffect
+            try { aba?.let { FocoAba.guardar(it, fr) }; fr.requestFocus() } catch (e: Exception) {} }
+    }
+}
+
 @Composable
 fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
     val ctx = LocalContext.current
-    val msgs = remember { mutableStateListOf(Msg(false, "Olá! Sou o assistente do LumeStarTV. Funciono aqui na TV, sem internet de terceiros. Escolha uma pergunta à esquerda que eu verifico o aparelho e respondo.")) }
+    val msgs = Conversa.msgs
     val list = rememberLazyListState()
     val conversando = msgs.any { it.me }
     val respostas = msgs.drop(1).count { !it.me }
     val humor = msgs.lastOrNull { !it.me }?.humor ?: HUMOR_NEUTRO
-    LaunchedEffect(msgs.size) { if (msgs.isNotEmpty()) list.animateScrollToItem(msgs.size - 1) }
+    // rola até a última mensagem. Ao voltar de um teste chegam duas de uma vez e a lista ainda não as mediu:
+    // repete até a última aparecer, senão a pergunta do envio ficava escondida embaixo
+    LaunchedEffect(msgs.size) {
+        val ultima = msgs.size - 1
+        repeat(8) {
+            if (list.layoutInfo.totalItemsCount > ultima) { list.animateScrollToItem(ultima); if (list.layoutInfo.visibleItemsInfo.any { it.index == ultima }) return@LaunchedEffect }
+            kotlinx.coroutines.delay(80)
+        }
+    }
     // 0.16.5: assistente do Studio — rosto em vídeo (fala do momento uma vez; depois a expressão de espera em loop)
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var iaVideo by remember { mutableStateOf<Pair<java.io.File, Boolean>?>(null) }
@@ -305,23 +339,50 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
     fun me(t: String) { iaVideo = null; msgs.add(Msg(true, t)) }
     fun bot(t: String, a: List<Pair<String, () -> Unit>> = emptyList(), humor: Int = HUMOR_NEUTRO) = msgs.add(Msg(false, t, a, humor))
 
-    // diagnóstico completo: quando um relatório novo fica pronto, ele entra na conversa
-    var vistos by remember { mutableStateOf(Diagnostico.versao) }
+    fun pergunta(t: String, opcoes: List<Pair<String, () -> Unit>>, humor: Int = HUMOR_NEUTRO) = msgs.add(Msg(false, t, opcoes.map { (l, f) -> l to { me(l); f() } }, humor, guia = true))
+
+    // ---- roteiro dos testes (pedido do Sérgio, 28/12): app completo ou uma aba → fluidez ou reprodução → qual → relatório → enviar? ----
+    fun testar(alvo: Alvo, aviso: String) {
+        val act = generateSequence(ctx) { (it as? android.content.ContextWrapper)?.baseContext }.firstOrNull { it is android.app.Activity } as? android.app.Activity
+        if (act == null) bot("Não consegui controlar o app agora. Tente de novo.", humor = HUMOR_ERRO)
+        else if (Diagnostico.rodando) bot("Já estou fazendo um teste: ${Diagnostico.estado}", humor = HUMOR_PENSANDO)
+        else { bot("$aviso Não aperte nada; Voltar cancela.", humor = HUMOR_PENSANDO); Diagnostico.iniciar(st, act, alvo) }
+    }
+    fun roteiro() = pergunta("Quer que eu teste o aplicativo completo ou uma aba específica?", listOf(
+        "Aplicativo completo" to { testar(Alvo.Tudo, "Vou andar sozinha por todas as abas medindo a fluidez, tocar um canal, um filme e uma rádio favorita, e ler os erros de som e vídeo. Leva uns 3 minutos.") },
+        "Aba específica" to {
+            pergunta("O que eu testo: a fluidez (travamentos ao navegar) ou a reprodução (vídeo e som)?", listOf(
+                "Fluidez" to { pergunta("Qual aba eu testo?", ABAS_TESTE.map { (id, nome) -> nome to { testar(Alvo.Fluidez(id, nome), when (id) {
+                    "aovivo" -> "Vou andar pelos blocos de cima para os lados e descer e subir pelos canais."
+                    "config" -> "Vou entrar e voltar de cada opção, da primeira à última, descendo e subindo a lista inteira entre uma e outra. Leva alguns minutos."
+                    "radio" -> "Vou andar pela aba Rádio, para os lados, para baixo e para cima."
+                    else -> "Vou passar por todos os blocos de $nome, indo e voltando para os lados, para baixo e para cima. Pode levar alguns minutos."
+                }) } }) },
+                "Reprodução" to { pergunta("O que eu toco?", REPRODUCAO_TESTE.map { (id, nome) -> nome to { testar(Alvo.Reproducao(id, nome), if (id == "radio") "Vou tocar sua primeira rádio favorita por alguns segundos." else "Vou tocar por uns 16 segundos e conferir vídeo, som e paradas.") } }) },
+            ))
+        },
+    ))
+    fun enviarRelatorio(texto: String) {
+        if (texto in Conversa.enviados) { bot("Este relatório já está no diagnóstico."); return }
+        bot("Enviando o relatório…", humor = HUMOR_PENSANDO)
+        Reporter.mandar(ctx.applicationContext, "diagnostico", texto) { ok ->
+            if (ok) { Conversa.enviados.add(texto); bot("Pronto: o relatório está no diagnóstico do painel, sem endereços nem senhas.", humor = HUMOR_OK) }
+            else pergunta("Não consegui enviar agora. Confira a internet. Tento de novo?", listOf("Tentar de novo" to { enviarRelatorio(texto) }, "Deixar para depois" to { bot("Tudo bem. O relatório continua aqui na conversa.") }), HUMOR_ERRO)
+        }
+    }
+    // relatório novo pronto: entra na conversa e pergunta se pode enviar (nada é enviado sem a confirmação)
     LaunchedEffect(Diagnostico.versao) {
-        if (Diagnostico.versao != vistos) { vistos = Diagnostico.versao
-            bot(Diagnostico.relatorio + "\n\nO relatório também foi enviado para o suporte do LumeStar (sem endereços nem senhas).", humor = if (Diagnostico.problemas == 0) HUMOR_OK else HUMOR_ERRO) }
+        if (Diagnostico.versao != Conversa.vistos) { Conversa.vistos = Diagnostico.versao
+            val texto = Diagnostico.relatorio
+            bot(texto, humor = if (Diagnostico.problemas == 0) HUMOR_OK else HUMOR_ERRO)
+            pergunta("Posso enviar este relatório para o diagnóstico?", listOf(
+                "Sim, enviar" to { enviarRelatorio(texto) },
+                "Não enviar" to { bot("Certo, não enviei nada. O relatório continua aqui na conversa.") },
+                "Não enviar e testar outra coisa" to { roteiro() },
+            ), if (Diagnostico.problemas == 0) HUMOR_OK else HUMOR_ERRO) }
     }
     val quick: List<Pair<String, () -> Unit>> = listOf(
-        "Diagnóstico completo (eu testo o app sozinha)" to {
-            me("Faça um diagnóstico completo")
-            val act = generateSequence(ctx) { (it as? android.content.ContextWrapper)?.baseContext }.firstOrNull { it is android.app.Activity } as? android.app.Activity
-            if (act == null) bot("Não consegui controlar o app agora. Tente de novo.", humor = HUMOR_ERRO)
-            else if (Diagnostico.rodando) bot("Já estou fazendo o diagnóstico: ${Diagnostico.estado}", humor = HUMOR_PENSANDO)
-            else {
-                bot("Vou andar sozinha pelo app (Início, Filmes, Séries, TV ao vivo e Rádio) medindo a fluidez, tocar um canal, um filme e uma rádio favorita, e ler os erros de som e vídeo. Leva uns 2 minutos — não aperte nada; Voltar cancela.", humor = HUMOR_PENSANDO)
-                Diagnostico.iniciar(st, act)
-            }
-        },
+        "Testar o aplicativo" to { me("Testar o aplicativo"); roteiro() },
         "Limpar o cache do app" to {
             me("Limpar o cache do app"); bot("Limpando imagens e arquivos temporários…", humor = HUMOR_PENSANDO)
             Thread {
@@ -427,6 +488,7 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
     fun perguntarIa(frase: String) {
         if (frase.isBlank()) return
         me(frase)
+        if (Entender.pedeTeste(frase)) { roteiro(); return }
         val e = IaBase.entender(frase)
         if (e == null) { falar(IaBase.videoDe(ctx, null, "resposta")); bot(IaBase.naoEntendi); return }
         val vence = try { java.time.LocalDate.parse(Conta.vence).let { "%02d/%02d/%d".format(it.dayOfMonth, it.monthValue, it.year) } } catch (x: Throwable) { Conta.vence.ifBlank { "a data do seu plano (veja em Conta)" } }
@@ -467,7 +529,7 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.me) Arrangement.End else Arrangement.Start) {
                     Column(Modifier.fillMaxWidth(if (m.me) .8f else .95f).clip(RoundedCornerShape(14.dp)).background(if (m.me) C.a1.copy(alpha = .25f) else C.panel2).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         T(m.text, 13, C.fg, if (m.me) FontWeight.SemiBold else FontWeight.Medium, lineHeight = 19)
-                        m.actions.forEach { (l, a) -> Btn(l, locked = locked, primary = true) { a() } }
+                        Opcoes(m, locked, focar = !compact && m === msgs.lastOrNull())
                     }
                 }
             }
@@ -499,10 +561,11 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
             T("Diagnóstico e ajuda feitos aqui no aparelho.", 12, C.muted, lineHeight = 16)
             Spacer(Modifier.height(4.dp))
             FieldRow(st, "Pergunte com suas palavras", "", locked, hint = "ex.: o canal está travando") { perguntarIa(it) }
+            quick.first().let { (q, run) -> Btn(q, locked = locked, primary = true, comeco = true) { run() } }
             IaBase.rev.let { }
             IaBase.entradas.forEach { e -> e.perguntas.firstOrNull()?.let { p -> Btn(e.titulo.ifBlank { p }, locked = locked) { perguntarIa(p) } } }
             Spacer(Modifier.height(4.dp))
-            quick.forEach { (q, run) -> Btn(q, locked = locked) { run() } }
+            quick.drop(1).forEach { (q, run) -> Btn(q, locked = locked) { run() } }
         }
         // caixa da conversa com a assistente dentro, à esquerda, sobre uma luz de chão
         Row(
@@ -526,7 +589,7 @@ fun AssistantPage(st: AppState, locked: Boolean, compact: Boolean = false) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.me) Arrangement.End else Arrangement.Start) {
                         Column(Modifier.widthIn(max = if (m.me) 300.dp else 440.dp).clip(RoundedCornerShape(14.dp)).background(if (m.me) C.a1.copy(alpha = .25f) else C.panel2).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             T(m.text, 13, C.fg, if (m.me) FontWeight.SemiBold else FontWeight.Medium, lineHeight = 19)
-                            m.actions.forEach { (l, a) -> Btn(l, locked = locked, primary = true) { a() } }
+                            Opcoes(m, locked, focar = !compact && m === msgs.lastOrNull())
                         }
                     }
                 }
