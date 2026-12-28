@@ -45,6 +45,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -185,6 +188,10 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
         if (playing) { c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE; c.hide(WindowInsetsCompat.Type.systemBars()) } else c.show(WindowInsetsCompat.Type.systemBars())
     }
 
+    // rolagem junto com o dedo em telas de 90/120 Hz (depois do vídeo, volta sozinha)
+    val parado = playing || st.telaCheia
+    LaunchedEffect(parado) { act?.let { TaxaTela.aplicar(it, !parado) } }
+
     val p = st.player
     if (p != null) { DesignScale { Box(Modifier.fillMaxSize().background(Color.Black)) { key(p.id, p.url, st.playerGen) { PlayerScreen(st, p, touchMode = true) } } }; MToast(st); return }
 
@@ -283,16 +290,18 @@ private fun MSubTop(title: String, back: () -> Unit) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MCard(st: AppState, it: Item, caption: String? = null, width: Int = 112, menu: (Item) -> Unit) {
-    Tmdb.rev.let { }
+    // só este cartão se refaz, e só quando a capa ou o nome dele mudam (não a cada título que o TMDB identifica)
+    val nome by remember(it) { derivedStateOf { Tmdb.rev.let { _ -> Tmdb.title(it) } } }
+    val capa by remember(it) { derivedStateOf { if (it.kind == LIVE) it.logo.ifBlank { Logos.rev.let { _ -> Logos.find(it.title) } } else Tmdb.rev.let { _ -> Tmdb.poster(it).ifBlank { it.logo } } } }
     val fav = remember(Store.rev) { Store.favs.contains(it.id) }
     val prog = remember(Store.rev) { Store.progress[it.id] }
     val live = it.kind == LIVE
     Column(Modifier.width(width.dp).combinedClickable(onClick = { openItem(st, it) }, onLongClick = { menu(it) })) {
         Box(Modifier.fillMaxWidth().aspectRatio(if (live) 16f / 9f else 2f / 3f).clip(RoundedCornerShape(12.dp)).background(coverBrush(it.title))) {
-            val cover = if (live) it.logo.ifBlank { Logos.rev.let { _ -> Logos.find(it.title) } } else Tmdb.poster(it).ifBlank { it.logo }
+            val cover = capa
             if (live) CanalArte(it, cover)
             else if (cover.isNotBlank()) Img(cover, 240, 360, Modifier.fillMaxSize(), crop = true)
-            else ModeloCard(modeloDe(it), Tmdb.title(it), Modifier.fillMaxSize())
+            else ModeloCard(modeloDe(it), nome, Modifier.fillMaxSize())
             Catalog.versoes[it.id]?.size?.let { nv -> Box(Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xD8050816)).padding(horizontal = 6.dp, vertical = 2.dp)) { T("$nv versões", 9, Color.White, FontWeight.Bold) } }
             Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(28.dp).clip(CircleShape).background(Color(0xB0050816)).clickable { Store.toggleFav(it.id); st.say(if (!fav) "♥ Na Minha lista" else "Removido da Minha lista") }, contentAlignment = Alignment.Center) {
                 T(if (fav) "♥" else "♡", 14, if (fav) Color(0xFFFF8FB8) else Color.White, FontWeight.Bold)
@@ -302,7 +311,7 @@ private fun MCard(st: AppState, it: Item, caption: String? = null, width: Int = 
             }
             if (live && it.id in PP.offline) Box(Modifier.align(Alignment.TopStart).padding(5.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xE0B0203C)).padding(horizontal = 5.dp, vertical = 2.dp)) { T("FORA DO AR", 8, Color.White, FontWeight.Bold) }
         }
-        T(caption ?: (if (infantil(it) && it.year > 0) "${Tmdb.title(it)} · ${it.year}" else Tmdb.title(it)), 11, C.muted, maxLines = 1, modifier = Modifier.padding(top = 5.dp))
+        T(caption ?: (if (infantil(it) && it.year > 0) "$nome · ${it.year}" else nome), 11, C.muted, maxLines = 1, modifier = Modifier.padding(top = 5.dp))
     }
 }
 
@@ -314,9 +323,9 @@ private fun MRow(st: AppState, title: String, items: List<Item>, menu: (Item) ->
             T(title, 16, C.fg, FontWeight.ExtraBold, maxLines = 1, modifier = Modifier.weight(1f))
             if (more != null) T("Ver tudo", 12, C.a1, FontWeight.Bold, modifier = Modifier.clickable { more() }.padding(4.dp))
         }
-        val win = LocalMWin.current
+        val win = LocalMWin.current; val unicos = remember(items) { items.distinctBy { it.id }.take(40) }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(items.distinctBy { it.id }.take(40), key = { it.id }) { i -> MCard(st, i, caption?.invoke(i), if (i.kind == LIVE) win.liveW else win.cardW, menu) }
+            items(unicos, key = { it.id }) { i -> MCard(st, i, caption?.invoke(i), if (i.kind == LIVE) win.liveW else win.cardW, menu) }
         }
     }
 }
@@ -364,12 +373,16 @@ private fun MSheet(close: () -> Unit, noAlto: Boolean = false, content: @Composa
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MHome(st: AppState, go: (String) -> Unit) {
-    Catalog.rev.let { }; Store.rev.let { }; Tmdb.rev.let { }
+    // as contas do catálogo só se refazem quando ele (ou a lista da pessoa) muda; refazê-las a cada capa travava a rolagem
+    Catalog.rev.let { }; Store.rev.let { }
     val (menuItem, setMenu) = rememberMenu(st)
     val hero = remember(Catalog.rev) { heroFrom(Catalog.items.filter { Catalog.visible(it) && it.kind != LIVE }, 5) }
-    val cont = Store.progress.entries.sortedByDescending { it.value.at }.mapNotNull { itemFor(it.key) }.distinctBy { it.id }
-    val favs = Store.favs.mapNotNull { itemFor(it) }.distinctBy { it.id }
-    val seen = Store.seen.mapNotNull { itemFor(it) }.distinctBy { it.id } // episódios da mesma série viram o mesmo item (#50)
+    val cont = remember(Catalog.rev, Store.rev) { Store.progress.entries.sortedByDescending { it.value.at }.mapNotNull { itemFor(it.key) }.distinctBy { it.id } }
+    val favs = remember(Catalog.rev, Store.rev) { Store.favs.mapNotNull { itemFor(it) }.distinctBy { it.id } }
+    val novas = remember(Catalog.rev, Novidades.chaves) { Novidades.itens(Catalog.items) }
+    val lanc = remember(Catalog.rev, Store.adultOpen, Store.rev) { Catalog.releases() }
+    val fileiras = remember(Catalog.rev, Store.adultOpen, PP.rev) { listOf("filmes", "series").flatMap { t -> Catalog.rows(t).take(2).map { (n, l) -> "${TAB_NAMES[t]} · $n" to l } } }
+    val seen = remember(Catalog.rev, Store.rev) { Store.seen.mapNotNull { itemFor(it) }.distinctBy { it.id } } // episódios da mesma série viram o mesmo item (#50)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         if (Catalog.items.isEmpty()) MEmpty(st, go)
         if (hero.isNotEmpty()) {
@@ -381,8 +394,8 @@ private fun MHome(st: AppState, go: (String) -> Unit) {
             }
         }
         MRow(st, "Continuar assistindo", cont, setMenu, caption = { i -> Store.progress[i.id]?.let { p -> if (p.dur > 0) "${p.pos * 100 / p.dur}% assistido" else null } ?: i.title })
-        MRow(st, "Novidades da semana", Novidades.itens(Catalog.items), setMenu)
-        MRow(st, "Lançamentos", Catalog.releases(), setMenu, more = { go("lancamentos") })
+        MRow(st, "Novidades da semana", novas, setMenu)
+        MRow(st, "Lançamentos", lanc, setMenu, more = { go("lancamentos") })
         val news = NewsState.list
         if (news.isNotEmpty()) Column(Modifier.padding(top = 18.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { T("Notícias", 16, C.fg, FontWeight.ExtraBold, modifier = Modifier.weight(1f)); T("Ver tudo", 12, C.a1, FontWeight.Bold, modifier = Modifier.clickable { go("noticias") }) }
@@ -390,14 +403,14 @@ private fun MHome(st: AppState, go: (String) -> Unit) {
         }
         MRow(st, "Minha lista", favs, setMenu, more = { go("lista") })
         MRow(st, "Visto", seen, setMenu, caption = { "✓ Visto" })
-        listOf("filmes", "series").forEach { t -> Catalog.rows(t).take(2).forEach { (name, l) -> MRow(st, "${TAB_NAMES[t]} · $name", l, setMenu) } }
+        fileiras.forEach { (nome, l) -> MRow(st, nome, l, setMenu) }
     }
     menuItem?.let { MActions(st, it) { setMenu(null) } }
 }
 
 @Composable
 private fun MHeroCard(st: AppState, e0: HeroEntry) {
-    val m = e0.item?.let { Tmdb.meta(it) }
+    val m by remember(e0) { derivedStateOf { Tmdb.rev.let { _ -> e0.item?.let { Tmdb.meta(it) } } } }
     val bg = m?.backdropUrl()?.ifBlank { null } ?: e0.img
     Box(Modifier.fillMaxWidth().height(LocalMWin.current.heroH.dp).clip(RoundedCornerShape(22.dp)).background(coverBrush(e0.title))) {
         if (bg.isNotBlank()) Img(bg, 720, 1080, Modifier.fillMaxSize())
@@ -453,7 +466,7 @@ private fun MLive(st: AppState) {
     if (modelo.isEmpty() && cont.isNotEmpty()) modelo = Canais.NOMES.keys.firstOrNull { (cont[it] ?: 0) > 0 } ?: Canais.NACIONAL
     val rows = remember(Catalog.rev, Store.adultOpen, Store.rev, modelo) { Canais.rows(modelo.ifEmpty { Canais.NACIONAL }) }
     var cat by remember(modelo) { mutableStateOf("Todos") }
-    val list = if (cat == "Todos") rows.flatMap { it.second }.distinctBy { it.id } else rows.firstOrNull { it.first == cat }?.second ?: emptyList()
+    val list = remember(rows, cat) { (if (cat == "Todos") rows.flatMap { it.second } else rows.firstOrNull { it.first == cat }?.second ?: emptyList()).distinctBy { it.id } }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) { T("Ao vivo", 20, C.fg, FontWeight.ExtraBold, modifier = Modifier.weight(1f)); T("${list.size} canais", 12, C.dim, FontWeight.SemiBold) }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -464,7 +477,7 @@ private fun MLive(st: AppState) {
         }
         if (list.isEmpty()) T("Nenhum canal ao vivo. Adicione sua lista em Mais › Configurações.", 13, C.muted, modifier = Modifier.padding(16.dp))
         LazyColumn(contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
-            items(list.distinctBy { it.id }, key = { it.id }) { c ->
+            items(list, key = { it.id }) { c ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { openItem(st, c) }.padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.width(64.dp).height(40.dp).clip(RoundedCornerShape(9.dp)).background(coverBrush(c.title)), contentAlignment = Alignment.Center) {
                         if (c.logo.isNotBlank()) Img(c.logo, 128, 80, Modifier.fillMaxSize(), crop = false) else T(c.title.take(3).uppercase(), 12, Color.White, FontWeight.ExtraBold)
@@ -488,12 +501,17 @@ private fun MSection(st: AppState, tab: String, titulo: String? = null, rowsOf: 
     Catalog.rev.let { }; Store.rev.let { }
     val (menuItem, setMenu) = rememberMenu(st)
     var servico by remember(tab) { mutableStateOf("") }
-    val pres = remember(Catalog.rev, Store.adultOpen, tab, Tmdb.rev / 20) { if (rowsOf == null) Catalogos.presentes(tab) else emptyList() }
-    LaunchedEffect(tab, Catalog.rev, Tmdb.rev / 20) { if (rowsOf == null) try { Catalogos.preparar(tab) } catch (e: Throwable) {} }
-    val rows = remember(Catalog.rev, Store.adultOpen, tab, servico, titulo, if (servico.isEmpty()) 0 else Tmdb.rev / 20) { rowsOf?.invoke() ?: Catalogos.rows(tab, servico) }
+    // contar o filtro e pedir os serviços passa por milhares de títulos: fora da linha da tela, senão a lista trava no meio da rolagem
+    val vez by remember { derivedStateOf { Tmdb.rev / 20 } }
+    var pres by remember(tab) { mutableStateOf(if (rowsOf == null) Catalogos.presentesProntos(tab) ?: emptyList() else emptyList()) }
+    LaunchedEffect(tab, Catalog.rev, Store.adultOpen, vez) { if (rowsOf == null) withContext(Dispatchers.Default) { try { val p = Catalogos.presentes(tab); Catalogos.preparar(tab); p } catch (e: Exception) { null } }?.let { if (it != pres) pres = it } }
+    val montar = { rowsOf?.invoke() ?: Catalogos.rows(tab, servico) }
+    val prontas = remember(Catalog.rev, Store.adultOpen, tab, servico, titulo) { montar() }
+    var rows by remember(prontas) { mutableStateOf(prontas) }
+    LaunchedEffect(prontas, vez) { if (servico.isNotEmpty()) withContext(Dispatchers.Default) { try { montar().takeIf { it != rows } } catch (e: Exception) { null } }?.let { rows = it } }
     var cat by remember(tab) { mutableStateOf("Tudo") }
     var recent by remember(tab) { mutableStateOf(false) }
-    val base = if (cat == "Tudo") rows.flatMap { it.second }.distinctBy { it.id } else rows.firstOrNull { it.first == cat }?.second ?: emptyList()
+    val base = remember(rows, cat) { if (cat == "Tudo") rows.flatMap { it.second }.distinctBy { it.id } else rows.firstOrNull { it.first == cat }?.second ?: emptyList() }
     val list = remember(base, recent) { if (recent) base.sortedByDescending { it.year } else base.sortedBy { it.nt } }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -545,9 +563,9 @@ private fun MSeletorCatalogo(atual: String, pres: List<Pair<String, Int>>, onPic
 
 @Composable
 private fun MGrid(st: AppState, list: List<Item>, menu: (Item) -> Unit) {
-    val live = list.isNotEmpty() && list.all { it.kind == LIVE }
+    val live = remember(list) { list.isNotEmpty() && list.all { it.kind == LIVE } }; val unicos = remember(list) { list.distinctBy { it.id } }
     LazyVerticalGrid(GridCells.Adaptive(if (live) 160.dp else 104.dp), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
-        items(list.distinctBy { it.id }, key = { it.id }) { i -> MCard(st, i, width = 400, menu = menu) }
+        items(unicos, key = { it.id }) { i -> MCard(st, i, width = 400, menu = menu) }
     }
 }
 
@@ -574,7 +592,7 @@ private fun MPage(st: AppState, pg: String, listaCfg: androidx.compose.foundatio
     when {
         pg == "pesquisa" -> MSearch(st, back, setMenu)
         pg == "lista" -> { val l = Store.favs.mapNotNull { itemFor(it) }; if (l.isEmpty()) T("Toque no ♡ de um título, ou segure o dedo sobre ele, para guardar aqui.", 13, C.muted, modifier = Modifier.padding(16.dp)) else MGrid(st, l, setMenu) }
-        pg == "lancamentos" -> MGrid(st, Catalog.releases(), setMenu)
+        pg == "lancamentos" -> MGrid(st, remember(Catalog.rev, Store.adultOpen, Store.rev) { Catalog.releases() }, setMenu)
         pg == "noticias" -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(NewsState.list) { n -> MNewsCard(st, n, 0) } }
         pg == "mais" -> MMore(go)
         pg == "radio" -> Box(Modifier.fillMaxSize()) { Deitar(st); RadioPage(st, false) }
