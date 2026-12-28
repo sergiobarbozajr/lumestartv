@@ -705,6 +705,7 @@ private fun Settings(st: AppState, locked: Boolean) {
                 // ao voltar do painel para a lista, o foco vai para a opção aberta (não para a mais próxima na altura)
                 val reqs = remember { CFG.associate { it.id to FocusRequester() } }
                 val rolLista = rememberScrollState(); val esc = rememberCoroutineScope()
+                DisposableEffect(Unit) { Fluidez.focarOpcao = { id -> try { reqs[id]?.requestFocus() } catch (e: Exception) {} }; onDispose { Fluidez.focarOpcao = null } }
                 Column(Modifier.width(230.dp).fillMaxHeight().focusProperties { enter = { reqs[sel] ?: FocusRequester.Default } }.rolarComSetas(rolLista, esc).verticalScroll(rolLista).focusGroup().padding(bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     CFG.forEach { c -> Box(Modifier.focusRequester(reqs.getValue(c.id))) { CfgItem(c, sel == c.id, locked) { sel = c.id } } }
                 }

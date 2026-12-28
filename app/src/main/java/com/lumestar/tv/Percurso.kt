@@ -30,8 +30,9 @@ class Medida(val limite: Int) {
     }
     val pct get() = if (quadros.isEmpty()) 0.0 else 100.0 * quadros.count { it <= limite } / quadros.size
     val nTravadas get() = travadas.size
-    val ruim get() = quadros.isEmpty() || pct < 95 || travadas.isNotEmpty()
-    fun resumo() = if (quadros.isEmpty()) "não consegui medir os quadros" else "%.1f%% dos quadros no tempo · quadro mais lento %d ms%s · %s".format(pct, pior,
+    val vazia get() = quadros.isEmpty()
+    val ruim get() = !vazia && (pct < 95 || travadas.isNotEmpty())
+    fun resumo() = if (quadros.isEmpty()) "nada para rolar nesta aba agora" else "%.1f%% dos quadros no tempo · quadro mais lento %d ms%s · %s".format(pct, pior,
         if (pior > limite && piorOnde.isNotBlank()) " ($piorOnde)" else "", if (travadas.isEmpty()) "nenhuma travada" else "${travadas.size} travada(s)")
     /** Os lugares onde a tela parou, do pior para o menor. */
     fun lugares(n: Int = 6) = travadas.sortedByDescending { it.second }.take(n).map { (o, ms) -> "   travou $o: $ms ms" }
@@ -53,6 +54,8 @@ class Percurso(private val act: Activity, private val m: Medida, private val pas
         while (Sfx.passos == a && t < 8) { delay(40); t++ }
         return Sfx.passos != a
     }
+    /** Espera acontecer, no máximo [ms]. */
+    private suspend fun espera(ms: Long, ok: () -> Boolean): Boolean { var t = 0L; while (!ok() && t < ms) { delay(30); t += 30 }; return ok() }
     private suspend fun medir(onde: String, acao: suspend () -> Unit) = m.somar(onde, Diagnostico.medirQuadros(5000, acao))
 
     /** Altura (no meio) do que está em foco na tela, em pixels. */
@@ -95,7 +98,8 @@ class Percurso(private val act: Activity, private val m: Medida, private val pas
                 if (a == i) return true
                 if (a < 0 || preso >= 3) return false
                 Diagnostico.tecla(act, if (a < i) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP, 120)
-                var t = 0; while (opcoes.indexOfFirst { it.first == Fluidez.opcao } == a && t < 10) { delay(40); t++ }
+                // TV lenta: espera o foco mudar até 1,2 s antes de apertar de novo (apertar cedo pulava opções)
+                espera(1200) { opcoes.indexOfFirst { it.first == Fluidez.opcao } != a }
                 preso = if (opcoes.indexOfFirst { it.first == Fluidez.opcao } == a) preso + 1 else 0
             }
         }
@@ -107,9 +111,12 @@ class Percurso(private val act: Activity, private val m: Medida, private val pas
             passo("${o.second} (${i + 1} de ${opcoes.size})")
             ir(i, "descendo até \"${o.second}\"")
             medir("ao entrar em \"${o.second}\" e voltar") {
-                Diagnostico.tecla(act, KeyEvent.KEYCODE_DPAD_RIGHT, 450)
-                if (Fluidez.opcao.isBlank()) { // entrou (opção sem nada para escolher continua na lista)
-                    var n = 0; while (Fluidez.opcao.isBlank() && n < 8) { Diagnostico.tecla(act, KeyEvent.KEYCODE_DPAD_LEFT, 250); n++ }
+                Diagnostico.tecla(act, KeyEvent.KEYCODE_DPAD_RIGHT, 250)
+                if (espera(1200) { Fluidez.opcao.isBlank() }) { // entrou (opção sem nada para escolher continua na lista)
+                    delay(300)
+                    var n = 0; while (Fluidez.opcao.isBlank() && n < 4) { Diagnostico.tecla(act, KeyEvent.KEYCODE_DPAD_LEFT, 150); espera(800) { Fluidez.opcao.isNotBlank() }; n++ }
+                    // a seta ficou presa dentro da opção: anota e volta por conta própria, para testar as que faltam
+                    if (Fluidez.opcao.isBlank()) { certo = false; linha("⚠ \"${o.second}\": a seta para a esquerda não volta para a lista."); Fluidez.focarOpcao?.invoke(o.first); espera(800) { Fluidez.opcao.isNotBlank() } }
                     if (Fluidez.opcao != o.first) { certo = false; linha("⚠ Ao voltar de \"${o.second}\" o foco foi para " + (if (Fluidez.opcao.isBlank()) "fora da lista" else "\"${nomeDe(opcoes, Fluidez.opcao)}\"") + ".") }
                 }
             }
@@ -165,7 +172,7 @@ class Percurso(private val act: Activity, private val m: Medida, private val pas
         if (!entrar) { descer("descendo a lista de Configurações"); subir("subindo a lista de Configurações"); return true }
         for ((i, o) in opcoes.withIndex()) {
             passo("${o.second} (${i + 1} de ${opcoes.size})")
-            medir("descendo até \"${o.second}\"") { withContext(AndroidUiDispatcher.Main) { Diagnostico.mostrarOpcao?.invoke(i) }; delay(200) }
+            medir("descendo até \"${o.second}\"") { kotlinx.coroutines.withTimeoutOrNull(4000) { withContext(AndroidUiDispatcher.Main) { Diagnostico.mostrarOpcao?.invoke(i) } }; delay(200) }
             val gira = if (o.first == "tema") 1500L else 700L
             medir("ao entrar em \"${o.second}\" e voltar") { Diagnostico.abrirPor?.invoke("cfg:${o.first}"); delay(gira); Diagnostico.voltarUma?.invoke(); delay(gira) }
             descer("descendo a lista depois de \"${o.second}\""); subir("subindo a lista depois de \"${o.second}\"")

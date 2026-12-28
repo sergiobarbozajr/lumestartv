@@ -159,6 +159,8 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
     var tab by remember { mutableStateOf("inicio") }
     val stack = remember { mutableStateListOf<String>() } // páginas abertas por cima (Mais › …, pesquisa)
     val listaCfg = androidx.compose.foundation.lazy.rememberLazyListState()   // ao voltar de um ajuste, a lista fica onde estava
+    // mostra onde o teste está, para a pessoa saber que o app anda sozinho (antes só a TV avisava)
+    LaunchedEffect(Diagnostico.estado) { if (Diagnostico.estado.isNotBlank()) st.say(Diagnostico.estado + " (Voltar cancela)") }
     // testes da assistente: no celular ela abre as abas e as opções por aqui
     DisposableEffect(Unit) {
         Diagnostico.irPara = { p -> stack.clear(); if (MTABS.any { it.first == p }) tab = p else stack.add(p) }

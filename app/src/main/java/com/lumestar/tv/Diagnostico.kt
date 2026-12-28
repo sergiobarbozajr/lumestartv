@@ -93,7 +93,7 @@ object Diagnostico {
                     }
                     val trem = Fluidez.tremores - tremAntes
                     val txt = "$nome: ${m.resumo()}$extra" + if (trem > 0) " · $trem tremor(es) do cartão" else ""
-                    if (m.ruim || trem > 0) ruim(txt) else linha((if (certo) "✓ " else "") + txt)
+                    if (m.ruim || trem > 0) ruim(txt) else linha((if (certo && !m.vazia) "✓ " else "") + txt)
                     m.lugares(if (inteiro) 8 else 2).forEach { linha(it) }
                 }
 
@@ -132,7 +132,7 @@ object Diagnostico {
                 estado = "Lendo o registro do app…"
                 val log = withContext(Dispatchers.IO) { registro() }
                 if (log.isNotBlank()) { linha("\nREGISTRO (últimos avisos e erros do app)"); linha(log) }
-            } catch (e: kotlinx.coroutines.CancellationException) { interrompido = true; linha("\n(diagnóstico interrompido)"); throw e
+            } catch (e: kotlinx.coroutines.CancellationException) { interrompido = true; linha("\n(interrompido em: ${estado.ifBlank { "início" }})"); throw e
             } catch (e: Throwable) { ruim("O diagnóstico parou: ${PlayerDiag.causas(e)}") }
             finally {
                 try { if (st.player != null) st.closePlayer() } catch (e: Throwable) {}

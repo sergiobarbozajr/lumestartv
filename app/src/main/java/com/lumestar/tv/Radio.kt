@@ -756,6 +756,7 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, troca:
     var filtroAberto by remember { mutableStateOf(false) }
     // nota do simulador (27/11): botão para ocultar a lista de Estações; um botão pequeno "Estações" traz de volta
     var estOculta by remember { mutableStateOf(false) }
+    var slimAberta by remember { mutableStateOf(false) }   // celular deitado: o cenário aparece inteiro; Estações abre no trilho
     var regiaoTitulo by remember { mutableStateOf("") }
     var avisos by remember { mutableStateOf(try { PP.sp.getBoolean("radioAvisos", true) } catch (e: Throwable) { true }) }
     LaunchedEffect(cena, pais) {
@@ -971,19 +972,18 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, troca:
             }
         } else if (slim) {
             // celular deitado (escolha do Sérgio em 28/12, layouts slim): trilho à esquerda, Estações abrindo no canto
-            // esquerdo e uma barra fina embaixo com as ondas sonoras em pixel art. O meio da tela fica livre para o cenário.
-            MarPixel(tocandoAgora, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(maxHeight * .13f))
-            val aberta = !estOculta
+            // esquerdo (fechadas ao entrar) e uma barra fina embaixo com as ondas sonoras em pixel art. O meio da tela fica livre para o cenário.
+            val aberta = slimAberta
             Row(Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = 12.dp, bottom = 12.dp).fillMaxHeight().vidroTema(pal, if (aberta) maxOf(nivelVidro, 1) else nivelVidro, 28.dp)) {
                 Column(Modifier.width(56.dp).fillMaxHeight().padding(vertical = 6.dp).focusGroup(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
                     BotaoSlim("voltar", "Voltar", locked = locked) { aoVoltar() }
                     BotaoSlim("lista", "Estações", ativo = aberta && !soFavoritas, locked = locked) {
-                        if (aberta && !soFavoritas) estOculta = true else { estOculta = false; soFavoritas = false }
+                        if (aberta && !soFavoritas) slimAberta = false else { slimAberta = true; soFavoritas = false }
                     }
                     BotaoSlim("heart", "Favoritas", ativo = aberta && soFavoritas, locked = locked) {
-                        if (aberta && soFavoritas) estOculta = true else { estOculta = false; soFavoritas = true; achadas = null }
+                        if (aberta && soFavoritas) slimAberta = false else { slimAberta = true; soFavoritas = true; achadas = null }
                     }
-                    BotaoSlim("filtro", "Nacional, Internacional ou Mundo", ativo = aberta && filtroAberto, locked = locked) { filtroAberto = !(aberta && filtroAberto); estOculta = false }
+                    BotaoSlim("filtro", "Nacional, Internacional ou Mundo", ativo = aberta && filtroAberto, locked = locked) { filtroAberto = !(aberta && filtroAberto); slimAberta = true }
                     BotaoSlim("vidro", "Vidro: ${NOMES_VIDRO[nivelVidro]}", locked = locked) {
                         nivelVidro = (nivelVidro + 1) % 3; try { PP.sp.edit().putInt("radioVidro", nivelVidro).apply() } catch (e: Throwable) {}
                         st.say("Vidro: ${NOMES_VIDRO[nivelVidro]}")
@@ -1019,7 +1019,7 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, troca:
                     T(e?.nome ?: "Escolha uma rádio", 15, Color.White, FontWeight.Bold, maxLines = 1)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (e != null) Box(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if (tocandoAgora) Color(0xFFFF5A6A) else Color(0xFFB9C4D0)))
-                        T(when { e == null -> "em Estações, à esquerda"; Radio.estado.isNotBlank() -> Radio.estado; Radio.pausado -> "Pausada · $local"; Radio.faixa.isNotBlank() -> "♪ " + Radio.faixa; else -> "Ao vivo · $local" }, 12, Color.White, FontWeight.SemiBold, maxLines = 1)
+                        T(when { e == null -> "no botão ☰, à esquerda"; Radio.estado.isNotBlank() -> Radio.estado; Radio.pausado -> "Pausada · $local"; Radio.faixa.isNotBlank() -> "♪ " + Radio.faixa; else -> "Ao vivo · $local" }, 12, Color.White, FontWeight.SemiBold, maxLines = 1)
                     }
                 }
                 if (largura > 490.dp) OndaPixel(tocandoAgora, Modifier.weight(1f).height(44.dp))

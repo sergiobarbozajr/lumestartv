@@ -25,6 +25,8 @@ object Fluidez {
     val emCartao get() = passoDoCartao == Sfx.passos
     /** Opção de Configurações em foco na lista ("" = fora da lista). */
     @Volatile var opcao = ""
+    /** Configurações na TV registra aqui como devolver o foco à opção aberta (o teste usa se a seta não voltar). */
+    var focarOpcao: ((String) -> Unit)? = null
 
     /** Posição (na tela) do cartão em foco, a cada vez que ele é posicionado. */
     fun posicao(p: Offset, pagina: String) {
