@@ -569,25 +569,42 @@ fun RadioPage(st: AppState, locked: Boolean) {
     fun mudarAba(a: Aba) { aba = a; limparBusca(); try { PP.sp.edit().putString("radioAba", a.name).apply() } catch (e: Throwable) {} }
     fun mudarPais(cc: String) { pais = cc; try { PP.sp.edit().putString("radioPais", cc).apply() } catch (e: Throwable) {} }
 
+    fun abrirRegiao(q: String, rg: Radio.Regiao?) {
+        if (rg == null) { msg = "Não achei a região \"$q\". Tente cidade, estado ou país."; return }
+        if (rg.cc == "BR" && rg.tipo == "cidade") {
+            // cidade do Brasil: vira a cidade do Nacional
+            PP.radioCidade = rg.cidade + ", " + rg.estado; PP.radioEstado = rg.estado; PP.radioPos = "${rg.lat},${rg.lon}"
+            aba = Aba.NACIONAL; limparBusca(); st.say("Rádios de ${rg.cidade}"); return
+        }
+        if (rg.cc == "BR") aba = Aba.NACIONAL else if (rg.cc.isNotBlank()) { aba = Aba.INTERNACIONAL; mudarPais(rg.cc) }
+        regiao = rg; buscaTxt = q; buscaTipo = "regiao"; msg = "Carregando todas as rádios de ${rg.titulo}…"
+        Radio.listaRegiao(rg) { l, m -> if (regiao === rg) { achadas = l; msg = m } }
+    }
     fun buscarRegiao(q: String) {
         limparBusca(); if (q.isBlank()) return
         buscaTxt = q; buscaTipo = "regiao"; msg = "Procurando a região $q…"
         Radio.resolverRegiao(q) { rg ->
-            if (rg == null) { msg = "Não achei a região \"$q\". Tente cidade, estado ou país."; return@resolverRegiao }
-            if (rg.cc == "BR" && rg.tipo == "cidade") {
-                // cidade do Brasil: vira a cidade do Nacional
-                PP.radioCidade = rg.cidade + ", " + rg.estado; PP.radioEstado = rg.estado; PP.radioPos = "${rg.lat},${rg.lon}"
-                aba = Aba.NACIONAL; limparBusca(); st.say("Rádios de ${rg.cidade}"); return@resolverRegiao
-            }
-            if (rg.cc == "BR") aba = Aba.NACIONAL else if (rg.cc.isNotBlank()) { aba = Aba.INTERNACIONAL; mudarPais(rg.cc) }
-            regiao = rg; buscaTxt = q; buscaTipo = "regiao"; msg = "Carregando todas as rádios de ${rg.titulo}…"
-            Radio.listaRegiao(rg) { l, m -> if (regiao === rg) { achadas = l; msg = m } }
+            if (buscaTxt != q || buscaTipo != "regiao") return@resolverRegiao
+            // não é cidade, estado nem país: era o nome de uma rádio ("CBN" virava Cirebon, na Indonésia)
+            if (rg == null || !rg.exata) {
+                Radio.buscarEstacao(q, when (aba) { Aba.NACIONAL -> "BR"; Aba.INTERNACIONAL -> pais; else -> "" }) { l, _ ->
+                    if (buscaTxt != q || buscaTipo != "regiao") return@buscarEstacao
+                    if (l.isNotEmpty()) { buscaTipo = "estacao"; achadas = l; msg = "" } else abrirRegiao(q, rg)
+                }
+            } else abrirRegiao(q, rg)
         }
     }
     fun buscarEstacao(q: String) {
         limparBusca(); if (q.isBlank()) return
         buscaTxt = q; buscaTipo = "estacao"; msg = "Procurando a rádio $q…"
-        Radio.buscarEstacao(q, when (aba) { Aba.NACIONAL -> "BR"; Aba.INTERNACIONAL -> pais; else -> "" }) { l, m -> if (buscaTxt == q && buscaTipo == "estacao") { achadas = l; msg = m } }
+        val cc = when (aba) { Aba.NACIONAL -> "BR"; Aba.INTERNACIONAL -> pais; else -> "" }
+        fun valeAinda() = buscaTxt == q && buscaTipo == "estacao"
+        Radio.buscarEstacao(q, cc) { l, m ->
+            if (!valeAinda()) return@buscarEstacao
+            // nada no país da aba: procura no mundo antes de dizer que não há ("BBC" na aba Nacional)
+            if (l.isEmpty() && cc.isNotBlank()) Radio.buscarEstacao(q, "") { t, mt -> if (valeAinda()) { achadas = t; msg = mt } }
+            else { achadas = l; msg = m }
+        }
     }
 
     // ---- a lista (playlist) da tela ----

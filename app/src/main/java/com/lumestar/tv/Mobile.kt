@@ -344,11 +344,12 @@ private fun MAct(label: String, onClick: () -> Unit) {
 
 /** Folha que sobe de baixo; toque fora fecha. */
 @Composable
-private fun MSheet(close: () -> Unit, content: @Composable () -> Unit) {
+private fun MSheet(close: () -> Unit, noAlto: Boolean = false, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().background(Color(0xB002040C)).clickable(onClick = close)) {
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(C.panel)
+        Column(Modifier.align(if (noAlto) Alignment.TopCenter else Alignment.BottomCenter).fillMaxWidth()
+            .clip(if (noAlto) RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp) else RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(C.panel)
             .clickable(enabled = false) {}.navigationBarsPadding().padding(16.dp)) {
-            Box(Modifier.align(Alignment.CenterHorizontally).width(42.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x40FFFFFF)))
+            if (!noAlto) Box(Modifier.align(Alignment.CenterHorizontally).width(42.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x40FFFFFF)))
             Spacer(Modifier.height(10.dp)); content()
         }
     }
@@ -711,18 +712,28 @@ private fun MKeyboard(st: AppState, k: KbTarget) {
     val fr = remember { FocusRequester() }
     LaunchedEffect(k) { delay(150); try { fr.requestFocus() } catch (e: Exception) {} }
     fun done() { st.kb = null; k.done(v) }
-    MSheet({ st.kb = null }) {
-        T(k.label, 16, C.fg, FontWeight.ExtraBold)
-        Spacer(Modifier.height(10.dp))
-        Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(12.dp)).background(C.bg).border(1.dp, C.line, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
+    val campo: @Composable (Modifier) -> Unit = { m ->
+        Box(m.height(48.dp).clip(RoundedCornerShape(12.dp)).background(C.bg).border(1.dp, C.line, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
             if (v.isEmpty()) T(k.hint, 14, C.dim, maxLines = 1)
             BasicTextField(v, { v = it }, singleLine = true, textStyle = TextStyle(color = C.fg, fontSize = 15.sp), cursorBrush = SolidColor(C.a1),
                 visualTransformation = if (k.secret) PasswordVisualTransformation() else VisualTransformation.None,
                 keyboardOptions = KeyboardOptions(keyboardType = if (k.secret) KeyboardType.Password else if (k.hint.contains("http") || k.label.contains("ndereço") || k.label.contains("URL")) KeyboardType.Uri else KeyboardType.Text, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { done() }), modifier = Modifier.fillMaxWidth().focusRequester(fr))
         }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { MBtn("Cancelar", modifier = Modifier.weight(1f)) { st.kb = null }; MBtn("OK", primary = true, modifier = Modifier.weight(1f)) { done() } }
+    }
+    // celular deitado: o teclado do Android ocupa mais da metade de baixo e cobria a caixa; ela vai para o alto, numa linha só
+    val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+    val deitado = cfg.screenWidthDp > cfg.screenHeightDp && cfg.screenHeightDp < 480
+    MSheet({ st.kb = null }, noAlto = deitado) {
+        T(k.label, 16, C.fg, FontWeight.ExtraBold)
+        Spacer(Modifier.height(10.dp))
+        if (deitado) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            campo(Modifier.weight(1f)); MBtn("Cancelar") { st.kb = null }; MBtn("OK", primary = true) { done() }
+        } else {
+            campo(Modifier.fillMaxWidth())
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { MBtn("Cancelar", modifier = Modifier.weight(1f)) { st.kb = null }; MBtn("OK", primary = true, modifier = Modifier.weight(1f)) { done() } }
+        }
     }
 }
 
