@@ -129,6 +129,7 @@ private val IC = mapOf(
     "pause" to "M8 5v14M16 5v14",
     "stop" to "M6 6h12v12H6z",
     "filtro" to "M4 6h16M7 12h10M10 18h4",
+    "voltar" to "M15 5l-7 7 7 7",
     "olho_off" to "M3 3l18 18M10.6 6.2A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a15 15 0 0 1-3.2 3.7M6.6 6.6C4.3 8.1 3 12 3 12s4 6 9 6c1.6 0 3-.4 4.3-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2",
     "lista" to "M4 6h16M4 12h16M4 18h16",
     "vidro" to "M5 4h14v16H5zM8 8l3-3M8 13l7-7M11 17l7-7",
