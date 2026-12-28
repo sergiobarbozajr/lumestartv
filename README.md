@@ -13,3 +13,4 @@ App de IPTV para Android TV, por Sérgio Barboza Júnior.
 4. Extras: IA de imagem e de áudio, Assistente IA, Streaming e Músicas, demais configurações.
 
 Fontes: Inter e Nanum Brush Script (licença SIL OFL, em `app/src/main/assets/licencas`).
+Separação de voz: pesos e método do RNNoise v0.1 (Xiph/Mozilla, licença BSD, em `app/src/main/resources/voz`).

@@ -4,7 +4,6 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.media.audiofx.DynamicsProcessing
-import android.media.audiofx.Equalizer
 import android.os.Build
 import android.view.Gravity
 import android.view.TextureView
@@ -110,7 +109,6 @@ private val PRESET_V = mapOf("padrao" to intArrayOf(0, 0, 0), "vivido" to intArr
 val ENHANCE = linkedMapOf("off" to "Desligado", "auto" to "Auto", "baixa" to "Baixo", "media" to "Médio", "alta" to "Alto", "ultra" to "Ultra")
 val AUDIO_AI = linkedMapOf("off" to "Desligado", "auto" to "Automático", "dialogo" to "Diálogos nítidos", "cinema" to "Cinema", "noturno" to "Modo noturno")
 val EQS = linkedMapOf("padrao" to "Padrão", "voz" to "Voz", "filme" to "Filme", "musica" to "Música", "esporte" to "Esporte", "noturno" to "Noturno")
-private val EQ_V = mapOf("padrao" to intArrayOf(0, 0, 0), "voz" to intArrayOf(-3, 4, 1), "filme" to intArrayOf(4, 0, 2), "musica" to intArrayOf(3, 0, 3), "esporte" to intArrayOf(1, 2, 3), "noturno" to intArrayOf(-4, 2, 0))
 val FITS = listOf("Original", "Preencher (sem faixas)", "Zoom 120%")
 val PANELS = linkedMapOf("auto" to "Automático", "hva" to "HVA / VA (TCL)", "outro" to "IPS / OLED / outro")
 val AI_UP = linkedMapOf("auto" to "Ligada", "off" to "Desligada")
@@ -131,27 +129,14 @@ fun videoMatrix(): ColorMatrix {
     return m
 }
 
-/** Equalizador e nivelador de volume ligados ao áudio do reprodutor. */
+/** Nivelador de volume do Android (comerciais e explosões). Voz e equalizador são feitos no app: ver Voz.kt. */
 class AudioFx(session: Int) {
-    private val eq: Equalizer? = try { Equalizer(0, session).apply { enabled = true } } catch (e: Throwable) { null }
     private val dp: DynamicsProcessing? = if (Build.VERSION.SDK_INT >= 28) try {
         val cfg = DynamicsProcessing.Config.Builder(DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2, false, 0, false, 0, false, 0, true).build()
         DynamicsProcessing(0, session, cfg)
     } catch (e: Throwable) { null } else null
 
     fun apply() {
-        val e = EQ_V[PP.eq] ?: intArrayOf(0, 0, 0)
-        var bass = e[0] + PP.bass; var mid = e[1]; var tre = e[2] + PP.treble
-        when (PP.audioAi) { "dialogo" -> mid += 4; "cinema" -> { bass += 3; tre += 2 }; "noturno" -> bass -= 3; "auto" -> mid += 1 }
-        eq?.let { q ->
-            try {
-                val n = q.numberOfBands.toInt(); val r = q.bandLevelRange; val lo = r[0].toInt(); val hi = r[1].toInt()
-                for (i in 0 until n) {
-                    val db = when { i == 0 -> bass; i == n - 1 -> tre; i <= n / 3 -> (bass + mid) / 2; i >= n * 2 / 3 -> (tre + mid) / 2; else -> mid }
-                    q.setBandLevel(i.toShort(), (db * 100).coerceIn(lo, hi).toShort())
-                }
-            } catch (e2: Throwable) {}
-        }
         if (Build.VERSION.SDK_INT >= 28) dp?.let { d ->
             try {
                 val night = PP.audioAi == "noturno"
@@ -162,7 +147,7 @@ class AudioFx(session: Int) {
         }
     }
 
-    fun release() { try { eq?.release() } catch (e: Throwable) {}; try { dp?.release() } catch (e: Throwable) {} }
+    fun release() { try { dp?.release() } catch (e: Throwable) {} }
 }
 
 class TrackOpt(val label: String, val group: Tracks.Group, val index: Int, val selected: Boolean)
@@ -206,6 +191,9 @@ private class Engine(ctx: android.content.Context, cacheMs: Int, live: Boolean =
     val msf: DefaultMediaSourceFactory
     val player: ExoPlayer
     val avDelay = AvDelay()
+    val som = SomProcessador()
+    /** Este reprodutor foi aberto já decodificando o Dolby no app, para o ajuste de voz/equalizador valer. */
+    val decodificaTudo = !PP.somPcm() && ajustePedido()
     init {
         val b = OkHttpClient.Builder().semConexaoRepetida().proxy(PP.proxy()).followRedirects(true).followSslRedirects(true)
             .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
@@ -227,13 +215,15 @@ private class Engine(ctx: android.content.Context, cacheMs: Int, live: Boolean =
                 // usa só PCM (o som é decodificado no app). Sem contexto o Builder respeita setAudioCapabilities.
                 (if (PP.somPcm()) @Suppress("DEPRECATION") androidx.media3.exoplayer.audio.DefaultAudioSink.Builder()
                     .setAudioCapabilities(androidx.media3.exoplayer.audio.AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
-                else androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context))
+                else (if (decodificaTudo) capacidadesParaAjuste(androidx.media3.exoplayer.audio.AudioCapabilities.getCapabilities(context), ::aparelhoDecodifica) else null)
+                    ?.let { @Suppress("DEPRECATION") androidx.media3.exoplayer.audio.DefaultAudioSink.Builder().setAudioCapabilities(it) }
+                    ?: androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context))
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(avDelay))
+                    .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(som, avDelay))
                     .build()
         }
-        avDelay.targetMs = PP.avMs
+        avDelay.targetMs = PP.avMs; som.ajuste = ajusteAtual()
         player = ExoPlayer.Builder(ctx, rf).setMediaSourceFactory(msf).setLoadControl(load).also { b -> if (PP.fullQuality) b.setBandwidthMeter(Bandwidth.get(ctx)) }.build()
         applyQuality()
         // diagnóstico: guarda formatos, decodificadores e erros de som/vídeo do vídeo atual (Assistente IA › Diagnóstico completo)
@@ -536,6 +526,7 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
     // Devolve false quando não há mais o que tentar (o erro segue para o aviso normal).
     var semSom by remember { mutableStateOf(false) }
     var somTentou by remember { mutableStateOf(false) }
+    var somDireto by remember { mutableStateOf(false) }   // o som vai como veio (Dolby) para a TV: os ajustes não alcançam
     fun falhaSom(motivo: String, saida: Boolean, detalhe: String = ""): Boolean {
         if (semSom) return false
         val p = player.currentPosition
@@ -679,10 +670,20 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
     LaunchedEffect(wait) { if (wait > 0) { delay(1000); wait--; if (wait == 0) { err = null; startAt = player.currentPosition; attempt++ } } }
     LaunchedEffect(Unit) {
         var n = 0
-        var parado = 0; var ultimaPos = -1L
+        var parado = 0; var ultimaPos = -1L; var quadros = -1L; var semPassar = 0
         while (true) { delay(500); pos = player.currentPosition; if (player.duration > 0) dur = player.duration; if (++n % 10 == 0) save(); if (n % 2 == 0) watchDrops()
             // relógio do som travado: "pronto para tocar" mas o tempo não anda por 10 s (o som não sai e segura a imagem)
             val travado = player.playbackState == Player.STATE_READY && player.playWhenReady && pos == ultimaPos && player.audioFormat != null && !semSom
+            // som tocando sem passar pelo app por 2 s = vai direto para a TV. Se há ajuste pedido, reabre uma vez decodificando aqui.
+            val andou = player.isPlaying && player.audioFormat != null && pos != ultimaPos && !semSom
+            if (eng.som.quadros != quadros) { semPassar = 0; somDireto = false } else if (andou) semPassar++
+            quadros = eng.som.quadros
+            if (semPassar >= 4) { somDireto = true
+                if (ajustePedido() && !eng.decodificaTudo && !PP.somPcm()) {
+                    st.say("Ajuste de som ligado: reabrindo para valer neste vídeo")
+                    save(); st.reabrirPlayer(PlayReq(req.id, req.title, req.url, req.live, if (req.live) 0L else pos, req.group, req.ext, req.cacheMs, req.teste)); return@LaunchedEffect
+                }
+            }
             parado = if (travado) parado + 1 else 0; ultimaPos = pos
             if (parado >= 20) {
                 parado = 0
@@ -753,7 +754,7 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
     LaunchedEffect(wantPlay) { repeat(3) { delay(60); try { playFocus.requestFocus(); return@LaunchedEffect } catch (e: Exception) {} } }
     LaunchedEffect(panel) { if (panel != null) { delay(60); try { panelFocus.requestFocus() } catch (e: Exception) {} } }
     LaunchedEffect(osdId) { if (osdId > 0) { delay(2200); osd = "" } }
-    LaunchedEffect(PP.rev) { applyPicture(); applySubStyle(); fx()?.apply(); applyAi() }
+    LaunchedEffect(PP.rev) { applyPicture(); applySubStyle(); fx()?.apply(); eng.som.ajuste = ajusteAtual(); applyAi() }
 
     BackHandler {
         when {
@@ -976,6 +977,8 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
                         T("♪ Som", 16, C.fg, FontWeight.Bold)
                         Box(Modifier.focusRequester(panelFocus)) { Opts("IA de áudio", AUDIO_AI, PP.audioAi) { v -> PP.audioAi = v; say("Áudio: ${AUDIO_AI[v]}") } }
                         Opts("Equalizador", EQS, PP.eq) { v -> PP.eq = v }
+                        ForcaDaVoz(false)
+                        if (somDireto && !ajusteAtual().nada) T(AVISO_DIRETO, 11, C.warn, lineHeight = 15)
                         Stepper("Graves", PP.bass, " dB") { d -> PP.bass = (PP.bass + d).coerceIn(-6, 6) }
                         Stepper("Agudos", PP.treble, " dB") { d -> PP.treble = (PP.treble + d).coerceIn(-6, 6) }
                         Opts("Nivelar volume (comerciais e explosões)", linkedMapOf("1" to "Ligado", "0" to "Desligado"), if (PP.level) "1" else "0") { v -> PP.level = v == "1" }

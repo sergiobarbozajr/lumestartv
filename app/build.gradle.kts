@@ -110,6 +110,8 @@ android {
             isIncludeAndroidResources = true
             all { t ->
                 t.maxHeapSize = "3g"
+                // com o app real (-Pteste) cada classe roda num processo próprio: o Compose guarda o relógio da 1ª abertura e a classe seguinte via o app "sair" da tela
+                if (project.hasProperty("teste")) t.setForkEvery(1)
                 listOf("telas", "temas", "saida", "modo").forEach { k -> project.findProperty("lume.$k")?.let { v -> t.systemProperty("lume.$k", v) } }
             }
         }
