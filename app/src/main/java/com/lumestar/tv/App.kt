@@ -364,7 +364,7 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
         NewsState.load()
         Catalog.refresh(ctx)
         // com o app parado há um tempo, deixa a aba Rádio pronta (lista da cidade e mapa)
-        launch { delay(9000); while (VideoOut.tocando || !Ritmo.anda(android.os.SystemClock.uptimeMillis(), Thumbs.ultimaTecla + 1500, false)) delay(1500); prepararRadio(ctx) }
+        launch { delay(9000); while (Desempenho.pesado || !Ritmo.anda(android.os.SystemClock.uptimeMillis(), Thumbs.ultimaTecla + 1500, false)) delay(1500); prepararRadio(ctx) }
         Updater.check(ctx) { r ->
             st.update = r
             if (r.status == "new" && r.apkUrl != null && !BuildConfig.TESTE) st.updAsk = true   // obrigatória (fora da build de teste)

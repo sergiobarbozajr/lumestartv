@@ -42,7 +42,7 @@ object Tmdb {
     private lateinit var sp: android.content.SharedPreferences
     private val cache = ConcurrentHashMap<String, Meta>()
     private val pending = ConcurrentHashMap.newKeySet<String>()
-    private val pool = Executors.newFixedThreadPool(3)
+    private val pool = Executors.newFixedThreadPool(3) { r -> Thread(r, "tmdb").apply { priority = Thread.MIN_PRIORITY } }
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var dirty = false
     @Volatile private var keyBad = false

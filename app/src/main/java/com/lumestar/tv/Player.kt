@@ -408,9 +408,9 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
     fun sceneTag() = if (!req.live && SceneAi.on && SceneAi.scene.isNotBlank()) " · cena: ${SceneAi.scene}" else ""
     fun applyAi() {
         ImageAi.direto = direto
-        val plan = ImageAi.plan(PP.aiUp, player.videoFormat, ai.cap, ai.compare, req.live)
+        val plan = ImageAi.plan(Desempenho.iaAgora, player.videoFormat, ai.cap, ai.compare, req.live)
         // análise de cena (foto do quadro a cada 2 s na linha da tela) só quando a IA de imagem está de fato ligada
-        SceneAi.on = !req.live && PP.aiUp != "off" && ai.cap > 0 && (plan.effects.isNotEmpty() || plan.key == "wait")
+        SceneAi.on = !req.live && Desempenho.iaAgora != "off" && ai.cap > 0 && (plan.effects.isNotEmpty() || plan.key == "wait")
         aiLabel = plan.label + sceneTag()
         ai.tier = plan.tier; ai.outH = plan.outH
         // modo direto: brilho/contraste/cor entram como mais um efeito (só filmes e séries; ao vivo segue direto)
@@ -439,7 +439,7 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
         layoutVideo()
     }
 
-    fun applyAiLabel() { aiLabel = ImageAi.plan(PP.aiUp, player.videoFormat, ai.cap, ai.compare, req.live).label + sceneTag() }
+    fun applyAiLabel() { aiLabel = ImageAi.plan(Desempenho.iaAgora, player.videoFormat, ai.cap, ai.compare, req.live).label + sceneTag() }
 
     fun stepDown(why: String) {
         if (ai.cap <= 0 || ai.tier <= 0) return
@@ -462,9 +462,9 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
             if (ai.tier > 0 && ai.hot >= android.os.PowerManager.THERMAL_STATUS_MODERATE) { stepDown("O chip esquentou"); return }
         }
         if (ai.lost <= 2 && ai.hot < 2) ai.stable++ else ai.stable = 0
-        if (ai.stable >= 60 && ai.cap < 2 && PP.aiUp != "off") { ai.cap++; ai.stable = 0; ai.hist.fill(0L); applyAi() }
+        if (ai.stable >= 60 && ai.cap < 2 && Desempenho.iaAgora != "off") { ai.cap++; ai.stable = 0; ai.hist.fill(0L); applyAi() }
         // qualidade cheia: pede a melhor versão do vídeo; se a internet engasgar, volta para o automático
-        if (PP.fullQuality || (ai.tier == 0 && PP.aiUp != "off")) {
+        if (PP.fullQuality || (ai.tier == 0 && Desempenho.iaAgora != "off")) {
             if (player.playbackState == Player.STATE_BUFFERING) { ai.buffered = true; if (ai.bestOn) { ai.bestOn = false; player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setForceHighestSupportedBitrate(false).build() } }
             else if (!ai.bestOn && !ai.buffered && (ai.stable >= 20 || (PP.fullQuality && pos < 15000)) && tracks.groups.count { it.type == MC.TRACK_TYPE_VIDEO && it.length > 1 } > 0) {
                 ai.bestOn = true; player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setForceHighestSupportedBitrate(true).build()
@@ -478,6 +478,7 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
         val fps = player.videoFormat?.frameRate ?: return
         if (fps <= 0f) return
         val act = ctx as? android.app.Activity ?: return
+        if (Desempenho.celular) { TaxaTela.video(act, fps); return }
         val d = act.windowManager.defaultDisplay; val cur = d.mode
         val best = d.supportedModes.filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
             .firstOrNull { m -> val k = m.refreshRate / fps; kotlin.math.abs(k - Math.round(k)) < 0.01f && Math.round(k) in 1..2 } ?: return
@@ -641,7 +642,7 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
         ciclo.lifecycle.addObserver(obs)
         onDispose { ciclo.lifecycle.removeObserver(obs) }
     }
-    LaunchedEffect(Unit) { PlayerDiag.rebuffers = 0; PlayerDiag.lastTitle = req.title; SceneAi.reset(!req.live && PP.aiUp != "off") }
+    LaunchedEffect(Unit) { PlayerDiag.rebuffers = 0; PlayerDiag.lastTitle = req.title; SceneAi.reset(!req.live && Desempenho.iaAgora != "off") }
     LaunchedEffect(url, attempt, subUrl, audioUrl) { tInicio = android.os.SystemClock.elapsedRealtime(); inicioMs = -1L; eng.load(url, subUrl, audioUrl, if (req.live) 0L else startAt) }
     // Faixas automáticas: mede quando o vídeo começa e confere a cada ~30 s (canais trocam de formato nos comerciais).
     // Só muda o corte quando duas medições seguidas concordam, para a imagem não ficar pulando.
@@ -938,7 +939,7 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
                         } else T("Escolha \"Personalizado\" para ajustar brilho, contraste e cor.", 11, C.dim)
                         if (req.live) T("TV ao vivo: a imagem vai direto para a TV (IA e movimento da própria TV), para trocar de canal na hora. A IA do app atua em filmes e séries.", 11, C.dim, lineHeight = 15)
                         else {
-                            Opts("IA de imagem", AI_UP, if (PP.aiUp == "off") "off" else "auto") { v -> PP.aiUp = v; ai.cap = 2; ai.key = "-"; applyAi(); say("IA de imagem: ${AI_UP[v]}") }
+                            Opts("IA de imagem", Desempenho.opcoesIa, Desempenho.opcaoIa) { v -> PP.aiUp = v; ai.cap = 2; ai.key = "-"; applyAi(); say("IA de imagem: ${Desempenho.opcoesIa[v]}") }
                             Btn(if (cmpOn) "◐ Comparar: ligado (original | IA)" else "◐ Comparar: tela dividida", on = cmpOn, locked = false) { ai.compare = !ai.compare; cmpOn = ai.compare; ai.key = "-"; applyAi(); say(if (cmpOn) "Esquerda: original · Direita: com IA" else "Comparação desligada") }
                             Opts("Estilo de cor", COLOR_STYLES, PP.colorStyle) { v -> PP.colorStyle = v; applyAiLabel(); say("Estilo: ${COLOR_STYLES[v]}") }
                             Opts("Nitidez leve", ONOFF, if (PP.aiSharp) "1" else "0") { v -> PP.aiSharp = v == "1"; ai.key = "-"; applyAi(); say("Nitidez leve: ${ONOFF[v]}") }

@@ -665,11 +665,8 @@ fun AvatarIA(altura: androidx.compose.ui.unit.Dp, conversando: Boolean = false, 
         // resto da conversa: sorriso e piscadela, sempre com 1 s no mínimo em cada quadro
         while (true) { parte = 1; delay(kotlin.random.Random.nextLong(2000, 4000)); parte = 2; delay(1000) }
     }
-    val resp = if (Perf.lite) 0f else {
-        val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "resp")
-        inf.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(3200), androidx.compose.animation.core.RepeatMode.Reverse), label = "r").value
-    }
-    Box(Modifier.height(altura).width(altura * .711f).graphicsLayer { translationY = -3f * density * resp; val k = 1f + .012f * resp; scaleX = k; scaleY = k }) {
+    val tempoResp = Ritmo.usar(!Perf.lite)   // lido só no desenho: antes refazia o rosto a cada quadro da tela
+    Box(Modifier.height(altura).width(altura * .711f).graphicsLayer { val resp = if (Perf.lite) 0f else Ritmo.vaiEVem(tempoResp.value, 6.4f); translationY = -3f * density * resp; val k = 1f + .012f * resp; scaleX = k; scaleY = k }) {
         androidx.compose.animation.Crossfade(parte, animationSpec = tween(260), label = "expressao") { p ->
             androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(partes[p]), null, Modifier.fillMaxSize())
         }

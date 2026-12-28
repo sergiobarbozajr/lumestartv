@@ -59,6 +59,7 @@ object Diagnostico {
                 // quadro "no tempo" = até 1,5 quadro da tela (mín. 34 ms, como era em 60 Hz): numa TV em 24/25 Hz todo quadro dura 40 ms e não é travamento
                 val limite = maxOf(34, kotlin.math.ceil(1500.0 / hz).toInt())
                 linha("Tela: %.0f Hz".format(hz) + TaxaTela.aceitas(act).let { if (it.isBlank()) "" else " de $it" } + " (quadro lento = mais de %d ms)".format(limite) + " · tema ${C.pal.name}${if (Vidro.ativo) " com vidro" else ""}")
+                linha("Desempenho: " + Desempenho.perfil())
                 linha("Conta: " + (if (Conta.logado) "entrou" else if (Conta.convidado) "convidado" else "fora da conta") + " · sincronização ${Sincronia.quando()} · versão no painel conferida pelo app")
                 linha("Som: modo ${PP.audioMode}${if (PP.audioPcm) " (som direto já falhou nesta TV: usando PCM)" else ""} · vídeo ${PP.videoMode}${if (PP.diretoFalhou) " (direto já falhou)" else ""}")
                 linha("Ajuste de som: ${ajusteAtual().let { if (it.nada) "desligado" else "voz ${if (it.voz == VOZ_MANUAL) "manual +${it.vozDb}/-${it.fundoDb} dB" else "${it.voz} de 3"} · graves ${it.graves.toInt()} · agudos ${it.agudos.toInt()}" }}${if (VozSeparada.pesada) " · separação de voz desligada (aparelho sem folga)" else ""}")

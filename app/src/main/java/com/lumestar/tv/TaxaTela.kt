@@ -19,6 +19,15 @@ object TaxaTela {
         return if (iguais.any { it.hz < alto.hz - 1f }) alto.id else 0
     }
 
+    /**
+     * Celular com vídeo: a menor taxa que é múltiplo exato dos quadros do vídeo (24 → 120 Hz, 30 e 60 → 60 Hz).
+     * Sem tranco de cadência e sem gastar mais do que o vídeo precisa; 0 = nenhuma serve, o sistema escolhe.
+     */
+    fun paraVideo(modos: List<Modo>, atual: Modo, fps: Float): Int {
+        if (fps <= 0f) return 0
+        return modos.filter { m -> val k = m.hz / fps; val n = Math.round(k); m.w == atual.w && m.h == atual.h && m.hz >= 50f && n in 1..6 && kotlin.math.abs(k - n) < .01f }.minByOrNull { it.hz }?.id ?: 0
+    }
+
     private fun de(m: Display.Mode) = Modo(m.modeId, m.physicalWidth, m.physicalHeight, m.refreshRate)
 
     @Suppress("DEPRECATION")
@@ -26,6 +35,15 @@ object TaxaTela {
         if (Build.VERSION.SDK_INT < 23) return
         try {
             val d = act.windowManager.defaultDisplay; val id = if (rapida) melhor(d.supportedModes.map { de(it) }, de(d.mode)) else 0
+            if (act.window.attributes.preferredDisplayModeId != id) act.window.attributes = act.window.attributes.also { it.preferredDisplayModeId = id }
+        } catch (e: Throwable) {}
+    }
+
+    @Suppress("DEPRECATION")
+    fun video(act: Activity, fps: Float) {
+        if (Build.VERSION.SDK_INT < 23) return
+        try {
+            val d = act.windowManager.defaultDisplay; val id = paraVideo(d.supportedModes.map { de(it) }, de(d.mode), fps)
             if (act.window.attributes.preferredDisplayModeId != id) act.window.attributes = act.window.attributes.also { it.preferredDisplayModeId = id }
         } catch (e: Throwable) {}
     }

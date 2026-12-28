@@ -203,6 +203,8 @@ object Catalog {
 
     // ---------- guardar no aparelho, para abrir rápido ----------
     private fun file(c: Context) = File(c.filesDir, "catalogo.json")
+    /** Já existe lista guardada neste aparelho? */
+    fun guardado(c: Context) = file(c).exists()
 
     fun loadCache(c: Context) {
         val f = file(c)

@@ -565,8 +565,8 @@ private fun OndaBarras(tocando: Boolean, modifier: Modifier) {
         if (!tocando) return@LaunchedEffect
         var v = 0f; var t0 = 0L
         while (true) {
-            androidx.compose.runtime.withFrameNanos { n -> if (t0 == 0L) t0 = n; tempo.floatValue = (n - t0) / 1e9f }
-            val g = Radio.grave; v = if (g > v) v + (g - v) * .55f else v * .9f; nivel.floatValue = v
+            val n = Ritmo.quadro(); if (t0 == 0L) t0 = n; tempo.floatValue = (n - t0) / 1e9f
+            val g = Radio.grave; v = if (g > v) v + (g - v) * .8f else v * .81f; nivel.floatValue = v
         }
     }
     androidx.compose.foundation.Canvas(modifier) {
@@ -631,9 +631,9 @@ private fun OndaRadio(tocando: Boolean, espelhada: Boolean, modifier: Modifier) 
         if (!tocando) return@LaunchedEffect
         var v = 0f
         while (true) {
-            androidx.compose.runtime.withFrameNanos { }
+            Ritmo.quadro()
             val g = Radio.grave
-            v = if (g > v) v + (g - v) * .55f else v * .9f
+            v = if (g > v) v + (g - v) * .8f else v * .81f
             nivel.floatValue = v
         }
     }
@@ -674,13 +674,13 @@ private fun OndasOceano(tocando: Boolean, modifier: Modifier) {
     LaunchedEffect(tocando) {
         var v = 0f; var media = 0f; var ult = 0L
         while (true) {
-            androidx.compose.runtime.withFrameNanos { t ->
+            Ritmo.quadro().let { t ->
                 val dt = if (ult == 0L) 0.016f else ((t - ult) / 1e9f).coerceAtMost(.05f); ult = t
                 val g = if (tocando) Radio.grave else 0f
-                v = if (g > v) v + (g - v) * .5f else v * .92f
+                v = if (g > v) v + (g - v) * .75f else v * .85f
                 // batida: o grave passa bem acima da média recente
-                if (g > media * 1.45f + .12f) pulso.floatValue = 1f else pulso.floatValue *= .9f
-                media = media * .96f + g * .04f
+                if (g > media * 1.45f + .12f) pulso.floatValue = 1f else pulso.floatValue *= .81f
+                media = media * .92f + g * .08f
                 nivel.floatValue = v
                 fase.floatValue += dt * (0.8f + v * 2.2f)
             }

@@ -142,7 +142,7 @@ fun MobileApp(prefs: Prefs, args: LaunchArgs, finish: () -> Unit) {
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalMWin provides rememberMWin()) {
     Box(Modifier.fillMaxSize().background(C.bg)) {
-        MobileShell(st, args, finish)
+        MobileShell(st, args, intro, finish)
         if (intro) Box(Modifier.fillMaxSize().background(Color.Black).clickable { Sfx.stopLong(); intro = false }) {
             // só começa o vídeo depois que a tela deitou (senão ele escolhe a versão em pé e fica pequeno no meio); no máximo 1,2 s de espera
             val deitada = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -156,7 +156,8 @@ fun MobileApp(prefs: Prefs, args: LaunchArgs, finish: () -> Unit) {
 }
 
 @Composable
-private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
+private fun MobileShell(st: AppState, args: LaunchArgs, intro: Boolean, finish: () -> Unit) {
+    val naAbertura = androidx.compose.runtime.rememberUpdatedState(intro)
     val ctx = LocalContext.current
     val act = ctx as? Activity
     var tab by remember { mutableStateOf("inicio") }
@@ -177,6 +178,8 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
                 (generateSequence(ctx) { (it as? android.content.ContextWrapper)?.baseContext }.firstOrNull { it is android.app.Activity } as? android.app.Activity)?.let { Diagnostico.iniciar(st, it) } } }
         args.page?.let { p -> if (MTABS.any { it.first == p }) tab = p else stack.add(p) }
         args.url?.let { u -> st.play(PlayReq("teste:" + u.hashCode(), "Teste de reprodução", u, !u.contains(".mp4"), 0L, "Teste")) }
+        // com a lista já guardada, a atualização espera a abertura: o vídeo dela fica com o aparelho inteiro (na 1ª vez baixa logo)
+        if (Catalog.guardado(ctx)) while (naAbertura.value) delay(100)
         NewsState.load(); Catalog.refresh(ctx)
         Updater.check(ctx) { r -> st.update = r; if (r.status == "new" && r.apkUrl != null && !BuildConfig.TESTE) st.updAsk = true }
     }
@@ -197,10 +200,10 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
 
     // com uma página por cima, a tela de baixo guarda o lugar mas não é desenhada (antes o Início era pintado atrás das Configurações)
     val coberta = stack.isNotEmpty(); st.coberta = coberta
-    val soSeVisivel = Modifier.drawWithContent { if (stack.isEmpty()) drawContent() }
-    ThumbHost { st.player != null || stack.isNotEmpty() }
+    val soSeVisivel = Modifier.drawWithContent { if (stack.isEmpty() && !naAbertura.value) drawContent() }
+    ThumbHost { naAbertura.value || st.player != null || stack.isNotEmpty() }
     Box(Modifier.size(100.dp, 58.dp).background(C.bg))
-    if (!coberta) { ThemeBackdrop(); FundoCosmo(st) }
+    if (!coberta && !intro) { ThemeBackdrop(); FundoCosmo(st) }
     Column(soSeVisivel.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         // Rádio (deitado): sem a faixa de cima, para a página caber; na tela de reprodução some também a barra de baixo
         val cheia = tab == "radio" && st.telaCheia

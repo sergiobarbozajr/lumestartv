@@ -21,6 +21,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 object Ritmo {
     const val POR_SEGUNDO = 15
     private const val PASSO = 1000L / POR_SEGUNDO
+    /** Teto dos enfeites que precisam de mais quadros (ondas do Rádio, fumaça dos temas). A tela pode ser de 120 Hz; eles não. */
+    const val QUADROS = 30
     /** depois de uma tecla, quanto tempo o enfeite espera */
     private const val DESCANSO = 350L
 
@@ -35,10 +37,17 @@ object Ritmo {
     /** Decide se este passo anda; separado para o teste. */
     fun anda(agora: Long, ultimaTecla: Long, video: Boolean) = !video && agora - ultimaTecla >= DESCANSO
 
+    /** Espera o próximo quadro de um enfeite: no máximo [QUADROS] por segundo, e nenhum com o dedo na tela, na abertura ou com vídeo. */
+    suspend fun quadro(): Long {
+        kotlinx.coroutines.delay(1000L / QUADROS - 5)   // o resto é a espera pelo quadro da tela
+        while (!anda(SystemClock.uptimeMillis(), Thumbs.ultimaTecla, Desempenho.pesado)) kotlinx.coroutines.delay(100)
+        return androidx.compose.runtime.withFrameNanos { it }
+    }
+
     private val passo = object : Runnable {
         override fun run() {
             if (usos <= 0) { andando = false; return }
-            if (anda(SystemClock.uptimeMillis(), Thumbs.ultimaTecla, VideoOut.tocando)) tempoEstado.floatValue += PASSO / 1000f
+            if (anda(SystemClock.uptimeMillis(), Thumbs.ultimaTecla, Desempenho.pesado)) tempoEstado.floatValue += PASSO / 1000f
             main.postDelayed(this, PASSO)
         }
     }

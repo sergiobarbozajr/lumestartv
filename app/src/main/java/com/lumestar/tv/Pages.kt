@@ -360,7 +360,7 @@ fun openTrailer(ctx: android.content.Context, title: String, year: Int, key: Str
 }
 
 /** Rótulo do selo de IA na tela de detalhe e no player (só filmes e séries). */
-fun aiBadge(): String = if (PP.aiUp == "off") "" else "✦ IA de Imagem ativa — " + when (PP.colorStyle) { "vivido" -> "cores vivas"; "cinema" -> "estilo cinema"; else -> "cores fiéis" } + if (PP.aiSkin) " e tons de pele reais" else ""
+fun aiBadge(): String = if (Desempenho.iaAgora == "off") "" else "✦ IA de Imagem ativa — " + when (PP.colorStyle) { "vivido" -> "cores vivas"; "cinema" -> "estilo cinema"; else -> "cores fiéis" } + if (PP.aiSkin) " e tons de pele reais" else ""
 
 /** Tela de detalhe (como na maquete): fundo do filme, capa grande, sinopse e Assistir · Minha Lista · Trailer. */
 @Composable
