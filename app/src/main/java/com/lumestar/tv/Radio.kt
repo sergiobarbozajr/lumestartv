@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -339,7 +340,8 @@ object Radio {
     }
 
     /** Resultado de uma busca por região: país, estado ou cidade. */
-    class Regiao(val tipo: String, val titulo: String, val cc: String, val estado: String = "", val cidade: String = "", val lat: Double = Double.NaN, val lon: Double = Double.NaN)
+    class Regiao(val tipo: String, val titulo: String, val cc: String, val estado: String = "", val cidade: String = "", val lat: Double = Double.NaN, val lon: Double = Double.NaN,
+                 /** false = o mapa só achou um nome parecido ("CBN" virava Cirebon, na Indonésia) */ val exata: Boolean = true)
 
     private val ESTADOS_BR = listOf("AC" to "Acre", "AL" to "Alagoas", "AP" to "Amapá", "AM" to "Amazonas", "BA" to "Bahia", "CE" to "Ceará", "DF" to "Distrito Federal",
         "ES" to "Espírito Santo", "GO" to "Goiás", "MA" to "Maranhão", "MT" to "Mato Grosso", "MS" to "Mato Grosso do Sul", "MG" to "Minas Gerais", "PA" to "Pará",
@@ -376,7 +378,7 @@ object Radio {
             val p = l.firstOrNull { chave(it.name) == k } ?: l.firstOrNull()
             when {
                 reg != null && (p == null || chave(p.name) != k) -> { val cc = codigoPais(reg.country); cb(Regiao("estado", reg.region + " – " + reg.country, cc, reg.region)) }
-                p != null -> { val cc = codigoPais(p.country).ifBlank { "BR" }; cb(Regiao("cidade", p.name + ", " + p.region + " – " + p.country, cc, p.region, p.name, p.lat, p.lon)) }
+                p != null -> { val cc = codigoPais(p.country).ifBlank { "BR" }; cb(Regiao("cidade", p.name + ", " + p.region + " – " + p.country, cc, p.region, p.name, p.lat, p.lon, exata = chave(p.name) == k)) }
                 else -> cb(null)
             }
         }
@@ -397,6 +399,34 @@ object Radio {
                 ?.let { e -> erro = "Não consegui buscar: " + Net.why(e) }
             val l = ordenar(todas.values.toList())
             aoPrincipal { cb(l, if (l.isEmpty() && erro.isBlank()) "Nenhuma rádio no ar com esse nome." else erro) }
+        }
+    }
+
+    /**
+     * Busca livre (tela de reprodução): o texto pode ser rádio, cidade, estado ou país.
+     * País e estado valem direto. Cidade só vale quando o nome é igual e fica no país da lista; senão vem primeiro o nome da
+     * rádio (no país e depois no mundo). Nunca termina calada: ou há rádios, ou há uma mensagem. cb(lista, título, mensagem)
+     */
+    fun buscaLivre(q: String, cc: String,
+                   resolver: (String, (Regiao?) -> Unit) -> Unit = ::resolverRegiao,
+                   porNome: (String, String, (List<Estacao>, String) -> Unit) -> Unit = ::buscarEstacao,
+                   lista: (Regiao, (List<Estacao>, String) -> Unit) -> Unit = { r, f -> listaRegiao(r, f) },
+                   cb: (List<Estacao>, String, String) -> Unit) = resolver(q) { rg ->
+        val nada = "Não achei rádio, cidade nem estado com \"${q.trim()}\"."
+        fun regiaoOuNada(erro: String) { if (rg != null) lista(rg) { l, m -> cb(l, if (l.isEmpty()) "" else rg.titulo, if (l.isEmpty()) m.takeIf { it.startsWith("Não consegui") } ?: nada else m) } else cb(emptyList(), "", erro) }
+        when {
+            rg != null && rg.exata && rg.tipo != "cidade" -> lista(rg) { l, m -> cb(l, rg.titulo, m.ifBlank { if (l.isEmpty()) "Nenhuma rádio no ar em ${rg.titulo} agora." else "" }) }
+            rg != null && rg.exata && rg.cc == cc.ifBlank { "BR" } -> porNome(q, cc) { nomes, _ -> lista(rg) { daCidade, _ ->
+                val ids = daCidade.map { it.id }.toHashSet(); val junto = daCidade + nomes.filter { it.id !in ids }
+                if (junto.isNotEmpty()) cb(junto, rg.titulo, "")
+                else if (rg.estado.isBlank()) cb(emptyList(), "", nada)
+                else lista(Regiao("estado", rg.estado, rg.cc, rg.estado)) { l, m -> cb(l, "${rg.cidade} e ${rg.estado}", m.ifBlank { if (l.isEmpty()) nada else "" }) }
+            } }
+            else -> porNome(q, cc) { nomes, e1 ->
+                if (nomes.isNotEmpty()) cb(nomes, "", "")
+                else if (cc.isBlank()) regiaoOuNada(e1.takeIf { it.startsWith("Não consegui") } ?: nada)
+                else porNome(q, "") { mundo, e2 -> if (mundo.isNotEmpty()) cb(mundo, "", "") else regiaoOuNada(e2.takeIf { it.startsWith("Não consegui") } ?: nada) }
+            }
         }
     }
 
@@ -499,21 +529,25 @@ private val VIDRO_ESCURO = Color(0x99101420)
 private val VEU_MEDIO = Color(0x4D101420)
 private val VEU_LEVE = Color(0x30101420)
 
-/** Cores do vidro por tema (0.16.3): Férias claro, Salão clássico âmbar e dourado, Noite lilás. */
+/** Cores do vidro por tema: Férias azul-escuro (era branco: a letra branca sumia sobre o céu claro), Salão clássico âmbar e dourado, Noite lilás. */
 private class PaletaVidro(val base: Color, val borda: Color, val destaque: Color, val brilho: Color)
 private fun paleta(id: String) = when (id) {
     "salao" -> PaletaVidro(Color(0xFF2A1C10), Color(0x66E8C27A), Color(0xFFF1D08E), Color(0x40E8C27A))
     "noite" -> PaletaVidro(Color(0xFF141A33), Color(0x559C8CFF), Color(0xFFCFC6FF), Color(0x408F7BFF))
-    else -> PaletaVidro(Color(0xFFEEF3F8), Color(0x55FFFFFF), Color(0xFFDCEEFF), Color(0x337FD3FF))
+    else -> PaletaVidro(Color(0xFF0B1826), Color(0x55FFFFFF), Color(0xFFDCEEFF), Color(0x337FD3FF))
 }
 private val NOMES_VIDRO = listOf("leve", "médio", "forte")
+private val VEU_VIDRO = Color(0x26000000)
+private val CAMPO_BUSCA = Color(0x59000000)
+private fun alfaDoVidro(nivel: Int) = listOf(.27f, .44f, .68f)[nivel.coerceIn(0, 2)]
+/** Cor que aparece atrás da letra quando o cenário ali tem a cor [cena] (para medir o contraste). */
+internal fun vidroSobre(id: String, nivel: Int, cena: Color) = paleta(id).base.copy(alpha = alfaDoVidro(nivel)).compositeOver(VEU_VIDRO.compositeOver(cena))
+internal fun buscaSobre(vidro: Color) = CAMPO_BUSCA.compositeOver(vidro)
 /** Vidro do tema com a intensidade escolhida (0 leve, 1 médio, 2 forte): base translúcida, borda fina e um fio de luz em cima. */
 private fun Modifier.vidroTema(p: PaletaVidro, nivel: Int, r: androidx.compose.ui.unit.Dp = 16.dp): Modifier {
-    val claro = p.base.luminance() > .5f
-    val a = (if (claro) .16f else .36f) * listOf(.6f, 1f, 1.7f)[nivel.coerceIn(0, 2)]
     val forma = RoundedCornerShape(r)
     return this.shadow(10.dp, forma, ambientColor = p.brilho, spotColor = p.brilho).clip(forma)
-        .background(Color(0x26000000)).background(p.base.copy(alpha = a.coerceAtMost(.75f)))
+        .background(VEU_VIDRO).background(p.base.copy(alpha = alfaDoVidro(nivel)))
         .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color(0x30FFFFFF), .12f to Color.Transparent))
         .border(1.dp, p.borda, forma)
 }
@@ -677,17 +711,17 @@ private fun LinhaEstacao(ctx: Context, e: Estacao, locked: Boolean) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         LogoArte(e.nome, e.logo, Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)), pad = 2.dp, tamanhoNome = 6) { ModeloCard(Modelo.RADIO, e.nome, Modifier.fillMaxSize(), aoVivo = false) }
-        T(e.nome, 12, if (ativo) Color.White else Color(0xE6FFFFFF), if (ativo) FontWeight.Bold else FontWeight.Medium, maxLines = 1, modifier = Modifier.weight(1f))
+        T(e.nome, 13, Color.White, if (ativo) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
         if (Radio.favorita(e)) T("♥", 11, Color(0xFFFF8FB8), FontWeight.Bold)
         if (ativo) T("NO AR", 9, Color(0xFFF2C14E), FontWeight.Bold)
     }
 }
 
-private val SOMBRA_REPRODUCAO = androidx.compose.ui.graphics.Shadow(Color(0xCC000000), androidx.compose.ui.geometry.Offset(0f, 1.5f), 5f)
+private val SOMBRA_REPRODUCAO = androidx.compose.ui.graphics.Shadow(Color(0xF2000000), androidx.compose.ui.geometry.Offset(0f, 1.5f), 6f)
 
 /** Tela de reprodução: o cenário escolhido na Temática (vidro sobre a paisagem), aberta pelo botão da tela inicial do Rádio. */
 @Composable
-fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId: String, aoVoltar: () -> Unit) {
+fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, troca: Int?, temaId: String, aoVoltar: () -> Unit) {
     val ctx = LocalContext.current
     var cena by remember { mutableStateOf(Cena.values().firstOrNull { it.id == (try { PP.sp.getString("radioCena", "") } catch (e: Throwable) { "" }) } ?: Cena.NACIONAL) }
     var perto by remember { mutableStateOf(Radio.lembradaCidade(PP.radioCidade.substringBefore(','), PP.radioEstado)) }
@@ -703,7 +737,7 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId
     var doMundo by remember { mutableStateOf<List<Estacao>?>(null) }
     var mundoMsg by remember { mutableStateOf("") }
     // esta tela tem os botões dela no canto de cima: o relógio sai enquanto ela estiver aberta
-    androidx.compose.runtime.DisposableEffect(Unit) { st.relogio = false; onDispose { st.relogio = true } }
+    androidx.compose.runtime.DisposableEffect(Unit) { st.relogio = false; st.telaCheia = true; onDispose { st.relogio = true; st.telaCheia = false } }
     var soFavoritas by remember { mutableStateOf(false) }
     var filtroAberto by remember { mutableStateOf(false) }
     // nota do simulador (27/11): botão para ocultar a lista de Estações; um botão pequeno "Estações" traz de volta
@@ -756,7 +790,7 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId
         val estreito = maxWidth < 760.dp
         // o ambiente do filtro escolhido, atrás de tudo
         // cenário do tema: vídeo em loop (Férias, Salão clássico) ou imagem (Noite)
-        if (video != null) VideoFundo(video, tema, Modifier.fillMaxSize())
+        if (video != null) VideoFundo(video, tema, Modifier.fillMaxSize(), troca, Radio.tocando?.id)
         // 0.16.5 (aprovado no Studio): o cenário "Noite" segue o tema do app — Neon ganha a malha de cores,
         // Cósmico a paisagem "Mundo" escurecida em 40%; Férias, Salão clássico e os outros temas continuam como antes
         else if (C.pal === THEMES["neon"]) FundoMalha(FundoStudio.NEON_REPRODUCAO)
@@ -767,21 +801,20 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId
         var nivelVidro by remember { mutableIntStateOf(try { PP.sp.getInt("radioVidro", 1) } catch (e: Throwable) { 1 }) }
 
         val tocandoAgora = Radio.tocando != null && !Radio.pausado && Radio.estado.isBlank()
-        // busca por rádio ou região: primeiro como região (país, estado, cidade); se não for, pelo nome da rádio no filtro
+        // busca por rádio, cidade, estado ou país; resultado que chega depois de outra busca é ignorado
         fun fazer(q: String) {
             busca = q; opcoes = emptyList(); achadas = null; soFavoritas = false; regiaoTitulo = ""
             if (q.isBlank()) { buscaMsg = ""; return }
             buscaMsg = "Procurando…"
-            Radio.resolverRegiao(q) { rg ->
-                if (rg != null) { regiaoTitulo = rg.titulo; buscaMsg = "Carregando rádios de ${rg.titulo}…"; Radio.listaRegiao(rg) { l, m -> achadas = l; buscaMsg = m } }
-                else Radio.buscarEstacao(q, when (cena) { Cena.NACIONAL -> "BR"; Cena.INTERNACIONAL -> pais; Cena.MUNDO -> "" }) { l, m -> achadas = l; buscaMsg = m }
+            Radio.buscaLivre(q, when (cena) { Cena.NACIONAL -> "BR"; Cena.INTERNACIONAL -> pais; Cena.MUNDO -> "" }) { l, titulo, m ->
+                if (busca == q) { achadas = l; regiaoTitulo = titulo; buscaMsg = m }
             }
         }
         // campo de busca (o "Novo bloco" da barra de baixo, pedido no simulador em 22/11: "usar como busca")
         val campoBusca: @Composable (Modifier) -> Unit = { m ->
             val reqBusca = remember { androidx.compose.ui.focus.FocusRequester() }
             var fb by remember { mutableStateOf(false) }
-            Row(m.height(44.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x26FFFFFF))
+            Row(m.height(44.dp).clip(RoundedCornerShape(12.dp)).background(CAMPO_BUSCA)
                 .border(if (fb) 2.dp else 1.dp, if (fb) Color.White else VIDRO_BORDA, RoundedCornerShape(12.dp))
                 .focusRequester(reqBusca)
                 .focusProperties { canFocus = !locked }
@@ -789,7 +822,7 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId
                 .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); st.kb = KbTarget("Buscar", "", hint = "Nome da rádio, cidade, estado ou país", search = true, ret = reqBusca) { q -> fazer(q) } }
                 .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon("search", Color.White, 18.dp)
-                TextoCabe(busca.ifBlank { "Buscar rádio ou região..." }, 14, if (busca.isBlank()) Color(0xD9FFFFFF) else Color.White, modifier = Modifier.padding(start = 8.dp))
+                TextoCabe(busca.ifBlank { "Buscar rádio ou região..." }, 14, Color.White, FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
             }
         }
 
@@ -816,7 +849,7 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId
                 grupos.forEach { (titulo, l) ->
                     if (titulo.isNotBlank()) item(key = "h:$titulo") {
                         Row(Modifier.fillMaxWidth().padding(start = 6.dp, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Icon("pin", Color(0xCCFFFFFF), 12.dp); T(titulo, 11, Color(0xCCFFFFFF), FontWeight.Bold, maxLines = 1); T("· ${l.size}", 10, Color(0x99FFFFFF))
+                            Icon("pin", Color.White, 12.dp); T(titulo, 12, Color.White, FontWeight.Bold, maxLines = 1); T("· ${l.size}", 11, Color(0xE6FFFFFF))
                         }
                     }
                     items(l.size, key = { i -> l[i].id }) { i -> LinhaEstacao(ctx, l[i], locked) }
@@ -916,7 +949,7 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId
             } else Column(Modifier.align(Alignment.TopStart).padding(start = 22.dp, top = 18.dp).width(258.dp).fillMaxHeight(if (baixo) .94f else .5f)
                 .vidroTema(pal, nivelVidro).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    T(if (soFavoritas) "Favoritas" else if (regiaoTitulo.isNotBlank() && achadas != null) "Estações · $regiaoTitulo" else "Estações", 18, Color.White, FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
+                    T(if (soFavoritas) "Favoritas" else if (regiaoTitulo.isNotBlank() && achadas != null) "Estações · $regiaoTitulo" else "Estações", 20, Color.White, FontWeight.ExtraBold, maxLines = 1, modifier = Modifier.weight(1f))
                     BotaoBarra("olho_off", null, locked = locked) { estOculta = true }
                 }
                 campoBusca(Modifier.fillMaxWidth())
@@ -932,7 +965,7 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId
                     grupos.forEach { (titulo, l) ->
                         if (titulo.isNotBlank()) item(key = "h:$titulo") {
                             Row(Modifier.fillMaxWidth().padding(start = 6.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Icon("pin", Color(0xCCFFFFFF), 12.dp); T(titulo, 11, Color(0xCCFFFFFF), FontWeight.Bold, maxLines = 1); T("· ${l.size}", 10, Color(0x99FFFFFF))
+                                Icon("pin", Color.White, 12.dp); T(titulo, 12, Color.White, FontWeight.Bold, maxLines = 1); T("· ${l.size}", 11, Color(0xE6FFFFFF))
                             }
                         }
                         items(l.size, key = { i -> l[i].id }) { i -> LinhaEstacao(ctx, l[i], locked) }

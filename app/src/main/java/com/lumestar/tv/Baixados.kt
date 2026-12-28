@@ -7,8 +7,6 @@ import android.os.StatFs
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
-import com.arthenica.ffmpegkit.FFmpegKit
-import com.arthenica.ffmpegkit.ReturnCode
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -25,7 +23,7 @@ import java.io.RandomAccessFile
  * - Cancelar é idempotente: para o download, apaga o arquivo parcial e o registro. Arquivos sem registro são varridos ao abrir.
  * - Assistir enquanto baixa: o player lê o .parcial pelo [ArquivoCrescente] e espera os próximos trechos
  *   (MKV, TS e MP4 com o índice no começo; MP4 com o índice no fim só depois de terminar).
- * - "Baixar em 4K": depois de baixar, converte para 3840 px com o codificador da TV (HEVC, senão H.264).
+ * - "Baixar em 4K": depois de baixar, amplia para 4K no chip do aparelho (ver Quatro.kt).
  */
 object Baixados {
     class Item(
@@ -34,6 +32,7 @@ object Baixados {
         @Volatile var feito: Long = 0,          // bytes já no arquivo
         @Volatile var total: Long = 0,          // tamanho do filme (0 = servidor não disse)
         var progresso: Int = 0, var aviso: String = "", @Volatile var velocidade: Long = 0,
+        @Volatile var resta: String = "",       // conversão: "faltam ~25 min"
     ) {
         val tamanho get() = if (estado == "pronto") File(arquivo).length() else feito
         val ativo get() = estado == "na fila" || estado == "baixando" || estado == "convertendo"
@@ -95,7 +94,7 @@ object Baixados {
     fun baixar(id: String, titulo: String, ano: Int, url: String, k4: Boolean): String {
         if (!::dir.isInitialized) return "Ainda iniciando, tente de novo."
         if (de(id)?.ativo == true) return "Já está baixando."
-        if (k4 && !Conversor.disponivel()) return "Este aparelho não consegue converter para 4K. Use Baixar."
+        if (k4 && !Quatro.disponivel()) return "Este aparelho não grava vídeo em 4K. Use Baixar."
         de(id)?.let { apagar(it) }
         val ext = url.substringBefore('|').substringBefore('?').substringAfterLast('.', "mp4").lowercase().takeIf { e -> e.length in 2..4 && e.all(Char::isLetterOrDigit) } ?: "mp4"
         val nome = id.hashCode().toUInt().toString(16) + (if (k4) "4k" else "") + System.currentTimeMillis().toString(36)
@@ -150,7 +149,7 @@ object Baixados {
                 val corpo = c.getHeaderField("Content-Length")?.trim()?.toLongOrNull() ?: -1L
                 it.total = if (retoma) ja + corpo else corpo.coerceAtLeast(0)
                 if (it.total > 0) {
-                    val folga = if (it.q4k) 5 else 1
+                    val folga = if (it.q4k) 3 else 1   // o original e o 4K (o dobro) ficam juntos até a conversão acabar
                     if (livre() < (it.total - ja) * folga + 200_000_000L) throw IllegalStateException("Sem espaço: precisa de ${gb((it.total - ja) * folga)} livres.")
                 }
                 RandomAccessFile(f, "rw").use { out ->
@@ -190,43 +189,28 @@ object Baixados {
     }
 
     private fun converter(it: Item) {
-        it.estado = "convertendo"; it.progresso = 0; salvar()
+        it.estado = "convertendo"; it.progresso = 0; it.resta = ""; salvar()
         val ent = File(it.arquivo)
-        val sai = File(ent.parent, ent.name.substringBefore('.') + ".4k.mp4.tmp")
-        if (converter4k(it, ent, sai)) {
-            ent.delete(); val fim = File(sai.path.removeSuffix(".tmp")); sai.renameTo(fim); it.arquivo = fim.absolutePath
-        } else { sai.delete(); if (it.id !in cancelados) it.aviso = "Este aparelho não gerou 4K; ficou na qualidade original." }
+        val m = Quatro.medir(ent)
+        if (Quatro.jaE4k(m.largura, m.altura)) { it.estado = "pronto"; it.progresso = 100; salvar(); return }   // já veio em 4K: nada a fazer
+        val sai = File(ent.parent, ent.name.substringBefore('.') + ".4k.mp4.tmp"); sai.delete()
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        val r = Quatro.converter(app, ent, sai, livre(), { it.id in cancelados }) { p -> if (p != it.progresso) { it.progresso = p; it.resta = Quatro.falta(p, android.os.SystemClock.elapsedRealtime() - t0); aviso() } }
+        it.resta = ""
+        android.util.Log.i("LumeStar", "4k: " + if (r.erro.isEmpty()) "pronto ${r.largura}x${r.altura}" else "não deu: ${r.erro}")
+        if (r.erro.isEmpty() && sai.length() > 0) { ent.delete(); val fim = File(sai.path.removeSuffix(".tmp")); sai.renameTo(fim); it.arquivo = fim.absolutePath }
+        else {
+            sai.delete()
+            if (it.id !in cancelados) { it.aviso = "Não virou 4K: ${r.erro}. Ficou na qualidade original."; Reporter.evento(app, "4k", "Conversão para 4K falhou: ${r.erro} · origem ${m.largura}x${m.altura}${if (m.hdr) " HDR" else ""}", null) }
+        }
         if (it.id in cancelados) return
         it.estado = "pronto"; it.progresso = 100; salvar()
     }
-
-    /** 3840 px de largura pelo codificador da TV (HEVC, depois H.264); devolve false se o aparelho não conseguir. */
-    private fun converter4k(it: Item, ent: File, sai: File): Boolean {
-        val dur = try { com.arthenica.ffmpegkit.FFprobeKit.getMediaInformation(ent.absolutePath).mediaInformation?.duration?.toDoubleOrNull() ?: 0.0 } catch (e: Throwable) { 0.0 }
-        for (cod in listOf("hevc_mediacodec", "h264_mediacodec")) {
-            if (it.id in cancelados) return false
-            sai.delete()
-            val args = arrayOf("-hide_banner", "-y", "-i", ent.absolutePath, "-map", "0:v:0", "-map", "0:a:0?", "-sn",
-                "-vf", "scale=3840:-2:flags=lanczos,unsharp=5:5:0.6", "-c:v", cod, "-b:v", if (cod.startsWith("hevc")) "18M" else "30M",
-                "-c:a", "aac", "-b:a", "384k", "-movflags", "+faststart", "-f", "mp4", sai.absolutePath)
-            val fim = java.util.concurrent.CountDownLatch(1)
-            val s = FFmpegKit.executeWithArgumentsAsync(args, { fim.countDown() }, { }, { st ->
-                if (dur > 0) { it.progresso = (st.time / 10 / dur).toInt().coerceIn(0, 99); aviso() }
-            })
-            sessao = s; fim.await(); sessao = null
-            if (ReturnCode.isSuccess(s.returnCode) && sai.length() > 1_000_000) return true
-            android.util.Log.w("LumeStar", "4K com $cod falhou: ${s.returnCode}")
-            it.progresso = 0
-        }
-        return false
-    }
-    @Volatile private var sessao: com.arthenica.ffmpegkit.FFmpegSession? = null
 
     /** Cancelar (idempotente): para o download/conversão; o trabalho em andamento apaga o parcial e o registro ao sair. */
     fun cancelar(id: String) {
         val it = de(id) ?: return
         if (!cancelados.add(id) && it.id !in rodando) { limpar(it); return }
-        if (it.estado == "convertendo") try { sessao?.let { s -> FFmpegKit.cancel(s.sessionId) } } catch (e: Throwable) {}
         if (it.id !in rodando) limpar(it) // estava só na fila
     }
     fun cancelar(it: Item) = cancelar(it.id)

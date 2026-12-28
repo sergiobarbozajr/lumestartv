@@ -150,6 +150,8 @@ class AudioFx(session: Int) {
     fun release() { try { dp?.release() } catch (e: Throwable) {} }
 }
 
+private val SOMBRA_PAINEL = androidx.compose.ui.graphics.Shadow(Color(0xE6000000), androidx.compose.ui.geometry.Offset(0f, 1f), 4f)
+
 class TrackOpt(val label: String, val group: Tracks.Group, val index: Int, val selected: Boolean)
 
 private fun langName(code: String?): String = if (code.isNullOrBlank() || code == "und") "" else Locale(code).getDisplayLanguage(Locale("pt", "BR")).replaceFirstChar { it.uppercase() }
@@ -855,8 +857,11 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
         }
         if (osd.isNotEmpty()) Box(Modifier.align(Alignment.TopCenter).padding(top = 90.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xDD050816)).border(1.dp, C.line, RoundedCornerShape(12.dp)).padding(horizontal = 16.dp, vertical = 9.dp)) { T(osd, 13, C.fg, FontWeight.Bold) }
 
+        androidx.compose.runtime.CompositionLocalProvider(LocalSombraTexto provides SOMBRA_PAINEL, LocalFundoBtn provides Color(0x52101830)) {
         if (showUi || !playing) {
-            Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent))).padding(start = 28.dp, end = 28.dp, top = 20.dp, bottom = 36.dp), verticalAlignment = Alignment.Top) {
+            Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0x99000000), Color.Transparent))).padding(start = 28.dp, end = 28.dp, top = 20.dp, bottom = 36.dp), verticalAlignment = Alignment.Top) {
+                // sair sempre à vista: antes era um ✕ no fim da fileira de baixo, que ficava fora da tela
+                if (showUi) { Btn("‹  Sair", locked = false) { save(); st.closePlayer() }; Spacer(Modifier.width(16.dp)) }
                 Column(Modifier.weight(1f)) {
                     T((if (req.live) "AO VIVO · " else "") + req.group.uppercase() + (if (req.live && chanIdx >= 0 && chans.size > 1) "  ·  CANAL ${chanIdx + 1} DE ${chans.size}" else ""), 10, if (req.live) C.bad else C.a1, FontWeight.Bold, maxLines = 1)
                     T(req.title, 21, C.fg, FontWeight.ExtraBold, maxLines = 1)
@@ -875,7 +880,7 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
             }
         }
         if (showUi) {
-            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xEB000000)))).padding(start = 28.dp, end = 28.dp, top = 40.dp, bottom = 18.dp).focusGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))).padding(start = 28.dp, end = 28.dp, top = 40.dp, bottom = 18.dp).focusGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     T(if (req.live) "AO VIVO" else fmt(pos), 12, C.fg, FontWeight.Bold)
                     var bf by remember { mutableStateOf(false) }
@@ -909,14 +914,14 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
                     val favId = remember(req.id) { Catalog.byId[req.id]?.let { (Catalog.versoes[it.id]?.firstOrNull() ?: it).id } ?: req.id }
                     val fav = remember(Store.rev, favId) { Store.favs.contains(favId) }
                     Btn(if (fav) "♥ Favorito" else "♡ Favoritar", on = fav, locked = false) { val on = Store.toggleFav(favId); say(if (on) "♥ Adicionado aos favoritos" else "Removido dos favoritos") }
-                    Btn("✕", locked = false) { save(); st.closePlayer() }
                 }
             }
         }
+        // painel translúcido: a sombra nas letras segura a leitura sobre cena clara
         panel?.let { p ->
             Column(
                 Modifier.align(Alignment.CenterEnd).padding(end = 18.dp, bottom = 60.dp).width(360.dp).height(330.dp)
-                    .clip(RoundedCornerShape(16.dp)).background(Color(0xF50A0E28)).border(1.dp, C.line, RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(16.dp)).background(Color(0x8A0A0E28)).border(1.dp, Color(0x40FFFFFF), RoundedCornerShape(16.dp))
                     .verticalScroll(rememberScrollState()).padding(16.dp).focusGroup(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -997,7 +1002,8 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
                             }
                             subs.forEach { o -> Btn(o.label, on = o.selected, locked = false) {
                                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(MC.TRACK_TYPE_TEXT, false).setOverrideForType(TrackSelectionOverride(o.group.mediaTrackGroup, o.index)).build(); say("Legenda: ${o.label}")
-                            } }
+                            }
+        }
                             if (subs.isEmpty()) T("Este vídeo não traz legendas.", 11, C.dim)
                         }
                         Btn("Carregar legenda por endereço (.srt / .vtt)", locked = false) {
@@ -1047,7 +1053,7 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
                     }
                 }
             }
-        }
+        } }
     } }
 }
 

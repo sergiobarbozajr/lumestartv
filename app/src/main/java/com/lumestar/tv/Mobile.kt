@@ -54,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -111,12 +112,12 @@ private fun rememberMWin(): MWin {
 /** Tablet (menor lado ≥ 600 dp): pode girar; celular fica em pé fora do vídeo. */
 fun isTablet(c: android.content.Context): Boolean = c.resources.configuration.smallestScreenWidthDp >= 600
 
-private val MTABS = listOf("inicio" to "Início", "aovivo" to "Ao vivo", "filmes" to "Filmes", "series" to "Séries", "mais" to "Mais")
-private val MTAB_ICON = mapOf("inicio" to "home", "aovivo" to "live", "filmes" to "film", "series" to "series", "mais" to "grid")
+private val MTABS = listOf("inicio" to "Início", "aovivo" to "Ao vivo", "filmes" to "Filmes", "series" to "Séries", "radio" to "Rádio")
+private val MTAB_ICON = mapOf("inicio" to "home", "aovivo" to "live", "filmes" to "film", "series" to "series", "radio" to "radio")
 private val MORE = listOf(
     Triple("lista", "Minha lista", "heart"), Triple("lancamentos", "Lançamentos", "spark"), Triple("novelas", "Novelas", "novela"),
     Triple("infantil", "Infantil", "kid"), Triple("documentarios", "Documentários", "globe"), Triple("esportes", "Esportes", "ball"),
-    Triple("noticias", "Notícias", "news"), Triple("musicas", "Músicas", "music"), Triple("radio", "Rádio", "radio"), Triple("streaming", "Streaming", "grid"),
+    Triple("noticias", "Notícias", "news"), Triple("musicas", "Músicas", "music"), Triple("streaming", "Streaming", "grid"),
     Triple("assistente", "Assistente", "bot"), Triple("config", "Configurações", "gear"),
 )
 
@@ -127,11 +128,11 @@ fun MobileApp(prefs: Prefs, args: LaunchArgs, finish: () -> Unit) {
     var intro by remember { mutableStateOf(prefs.intro && !args.skipIntro) }
     // celular: deitado durante a abertura e o filme; fora deles gira sozinho (tablet: livre)
     val ctx = LocalContext.current
-    val tocando = st.player != null
-    LaunchedEffect(intro, tocando) {
+    val tocando = st.player != null; val deitada = st.deitada
+    LaunchedEffect(intro, tocando, deitada) {
         val a = ctx as? Activity ?: return@LaunchedEffect
         a.requestedOrientation = when {
-            intro || tocando -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            intro || tocando || deitada && !isTablet(a) -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             isTablet(a) -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER
             else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR
         }
@@ -159,7 +160,7 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
     val stack = remember { mutableStateListOf<String>() } // páginas abertas por cima (Mais › …, pesquisa)
     // diagnóstico completo do Assistente: no celular ele abre as abas por aqui
     DisposableEffect(Unit) {
-        Diagnostico.irPara = { p -> stack.clear(); if (MTABS.any { it.first == p }) tab = p else { tab = "mais"; stack.add(p) } }
+        Diagnostico.irPara = { p -> stack.clear(); if (MTABS.any { it.first == p }) tab = p else stack.add(p) }
         onDispose { Diagnostico.irPara = null }
     }
     LaunchedEffect(Unit) {
@@ -182,22 +183,27 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
     val p = st.player
     if (p != null) { DesignScale { Box(Modifier.fillMaxSize().background(Color.Black)) { key(p.id, p.url, st.playerGen) { PlayerScreen(st, p, touchMode = true) } } }; MToast(st); return }
 
-    ThumbHost { st.player != null }
+    // com uma página por cima, a tela de baixo guarda o lugar mas não é desenhada (antes o Início era pintado atrás das Configurações)
+    val coberta = stack.isNotEmpty(); st.coberta = coberta
+    val listaCfg = androidx.compose.foundation.lazy.rememberLazyListState()   // ao voltar de um ajuste, a lista fica onde estava
+    val soSeVisivel = Modifier.drawWithContent { if (stack.isEmpty()) drawContent() }
+    ThumbHost { st.player != null || stack.isNotEmpty() }
     Box(Modifier.size(100.dp, 58.dp).background(C.bg))
-    ThemeBackdrop()
-    FundoCosmo(st)
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        MTop(st) { stack.add("pesquisa") }
+    if (!coberta) { ThemeBackdrop(); FundoCosmo(st) }
+    Column(soSeVisivel.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        // Rádio (deitado): sem a faixa de cima, para a página caber; na tela de reprodução some também a barra de baixo
+        val cheia = tab == "radio" && st.telaCheia
+        if (tab != "radio") MTop(st, { stack.add("mais") }) { stack.add("pesquisa") }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
                 "inicio" -> MHome(st) { stack.add(it) }
                 "aovivo" -> MLive(st)
-                "mais" -> MMore { stack.add(it) }
+                "radio" -> if (stack.isEmpty()) { Deitar(st); RadioPage(st, false) }
                 else -> MSection(st, tab)
             }
         }
         // margem nas laterais: as abas das pontas (Início e Ajustes) ficam longe dos cantos arredondados da tela (simulador, 22/11)
-        Row(Modifier.fillMaxWidth().background(C.panel).padding(vertical = 6.dp).padding(horizontal = 12.dp)) {
+        if (!cheia) Row(Modifier.fillMaxWidth().background(C.panel).padding(vertical = 6.dp).padding(horizontal = 12.dp)) {
             MTABS.forEach { (id, l) ->
                 val on = tab == id
                 Column(Modifier.weight(1f).clickable { stack.clear(); tab = id }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -212,8 +218,8 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
         // base de proteção: toque em espaço vazio desta página (ex.: Configurações → Entrar) não cai na tela de baixo (Notícias)
         Box(Modifier.fillMaxSize().seguraToques().background(C.bg).statusBarsPadding().navigationBarsPadding()) {
             Column(Modifier.fillMaxSize()) {
-                if (pg != "pesquisa") MSubTop(MORE.find { it.first == pg }?.second ?: CFG_NAME(pg) ?: TAB_NAMES[pg] ?: "") { stack.removeAt(stack.lastIndex) }
-                Box(Modifier.weight(1f).fillMaxWidth()) { MPage(st, pg, { stack.removeAt(stack.lastIndex) }) { stack.add(it) } }
+                if (pg != "pesquisa") MSubTop(if (pg == "mais") "Mais" else MORE.find { it.first == pg }?.second ?: CFG_NAME(pg) ?: TAB_NAMES[pg] ?: "") { stack.removeAt(stack.lastIndex) }
+                Box(Modifier.weight(1f).fillMaxWidth()) { MPage(st, pg, listaCfg, { stack.removeAt(stack.lastIndex) }) { stack.add(it) } }
             }
         }
     }
@@ -246,13 +252,17 @@ private fun MobileShell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
 private fun CFG_NAME(id: String): String? = if (id.startsWith("cfg:")) cfgName(id.removePrefix("cfg:")) else null
 
 @Composable
-private fun MTop(st: AppState, onSearch: () -> Unit) {
+private fun MTop(st: AppState, onMais: () -> Unit, onSearch: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         GradientText("LumeStarTV", TextStyle(fontFamily = F.logo, fontSize = 30.sp))
         Spacer(Modifier.weight(1f))
         val w = Weather.now
         if (w != null && st.prefs.weather && st.prefs.city.isNotBlank()) { T("${w.icon} ${w.temp}°", 14, C.fg, FontWeight.Bold); Spacer(Modifier.width(10.dp)) }
         Box(Modifier.size(40.dp).clip(CircleShape).background(C.panel).clickable { onSearch() }, contentAlignment = Alignment.Center) { Icon("search", C.fg, 20.dp) }
+        Spacer(Modifier.width(8.dp))
+        Row(Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(Brush.horizontalGradient(listOf(C.a1.copy(alpha = .28f), C.a2.copy(alpha = .28f)))).clickable { onMais() }.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon("grid", C.fg, 18.dp); Spacer(Modifier.width(7.dp)); T("Mais", 13, C.fg, FontWeight.Bold)
+        }
     }
     LaunchedEffect(Unit) { while (true) { if (st.prefs.weather) Weather.refresh(st.prefs.city, pos = st.prefs.cityPos); delay(30 * 60_000L) } }
 }
@@ -334,11 +344,12 @@ private fun MAct(label: String, onClick: () -> Unit) {
 
 /** Folha que sobe de baixo; toque fora fecha. */
 @Composable
-private fun MSheet(close: () -> Unit, content: @Composable () -> Unit) {
+private fun MSheet(close: () -> Unit, noAlto: Boolean = false, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().background(Color(0xB002040C)).clickable(onClick = close)) {
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(C.panel)
+        Column(Modifier.align(if (noAlto) Alignment.TopCenter else Alignment.BottomCenter).fillMaxWidth()
+            .clip(if (noAlto) RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp) else RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(C.panel)
             .clickable(enabled = false) {}.navigationBarsPadding().padding(16.dp)) {
-            Box(Modifier.align(Alignment.CenterHorizontally).width(42.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x40FFFFFF)))
+            if (!noAlto) Box(Modifier.align(Alignment.CenterHorizontally).width(42.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x40FFFFFF)))
             Spacer(Modifier.height(10.dp)); content()
         }
     }
@@ -359,7 +370,7 @@ private fun MHome(st: AppState, go: (String) -> Unit) {
         if (Catalog.items.isEmpty()) MEmpty(st, go)
         if (hero.isNotEmpty()) {
             val ps = rememberPagerState(pageCount = { hero.size })
-            LaunchedEffect(ps) { while (true) { delay(10_000); ps.animateScrollToPage((ps.currentPage + 1) % hero.size) } }
+            LaunchedEffect(ps) { while (true) { delay(10_000); if (!st.coberta) ps.animateScrollToPage((ps.currentPage + 1) % hero.size) } }
             HorizontalPager(ps, contentPadding = PaddingValues(horizontal = 16.dp), pageSpacing = 10.dp) { i -> MHeroCard(st, hero[i]) }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center) {
                 hero.indices.forEach { k -> Box(Modifier.padding(horizontal = 2.dp).height(6.dp).width(if (k == ps.currentPage) 18.dp else 6.dp).clip(RoundedCornerShape(3.dp)).background(if (k == ps.currentPage) C.a1 else Color(0x40FFFFFF))) }
@@ -547,9 +558,13 @@ private fun MMore(open: (String) -> Unit) {
     }
 }
 
+/** Enquanto estiver na tela, o celular fica deitado: em pé não cabe tudo (tema do app e Rádio, pedido do Sérgio em 27/12). */
+@Composable
+private fun Deitar(st: AppState) = DisposableEffect(Unit) { st.deitada = true; onDispose { st.deitada = false } }
+
 /** Páginas abertas por cima: Mais › …, pesquisa, configurações. */
 @Composable
-private fun MPage(st: AppState, pg: String, back: () -> Unit, go: (String) -> Unit) {
+private fun MPage(st: AppState, pg: String, listaCfg: androidx.compose.foundation.lazy.LazyListState, back: () -> Unit, go: (String) -> Unit) {
     val (menuItem, setMenu) = rememberMenu(st)
     Store.rev.let { }; Catalog.rev.let { }
     when {
@@ -557,7 +572,8 @@ private fun MPage(st: AppState, pg: String, back: () -> Unit, go: (String) -> Un
         pg == "lista" -> { val l = Store.favs.mapNotNull { itemFor(it) }; if (l.isEmpty()) T("Toque no ♡ de um título, ou segure o dedo sobre ele, para guardar aqui.", 13, C.muted, modifier = Modifier.padding(16.dp)) else MGrid(st, l, setMenu) }
         pg == "lancamentos" -> MGrid(st, Catalog.releases(), setMenu)
         pg == "noticias" -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(NewsState.list) { n -> MNewsCard(st, n, 0) } }
-        pg == "radio" -> Box(Modifier.fillMaxSize()) { RadioPage(st, false) }
+        pg == "mais" -> MMore(go)
+        pg == "radio" -> Box(Modifier.fillMaxSize()) { Deitar(st); RadioPage(st, false) }
         pg == "musicas" -> MSection(st, "musicas") { Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { MUSIC_APPS.forEach { AppTile(st, it, false) } } }
         pg == "streaming" && st.catalogo != null -> MSection(st, "catalogo", titulo = st.catalogo, rowsOf = { Catalogos.tudo(st.catalogo ?: "") }, voltar = { st.catalogo = null })
         pg == "streaming" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -566,14 +582,14 @@ private fun MPage(st: AppState, pg: String, back: () -> Unit, go: (String) -> Un
         }
         pg == "assistente" -> AssistantPage(st, false, compact = true)
         pg == "config" && !Conta.premium -> Box(Modifier.fillMaxSize()) { DesignScale { ConfigBloqueada(st, false) } }
-        pg == "config" -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(cfgList()) { (id, name) ->
+        pg == "config" -> LazyColumn(state = listaCfg, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(cfgList(), key = { it.first }) { (id, name) ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.panel).clickable { go("cfg:$id") }.padding(horizontal = 14.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     T(name, 15, C.fg, FontWeight.SemiBold, modifier = Modifier.weight(1f)); T("›", 20, C.dim)
                 }
             }
         }
-        pg.startsWith("cfg:") -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) { CfgPanelById(st, pg.removePrefix("cfg:")) }
+        pg.startsWith("cfg:") -> { if (pg == "cfg:tema") Deitar(st); Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) { CfgPanelById(st, pg.removePrefix("cfg:")) } }
         TAB_NAMES.containsKey(pg) -> MSection(st, pg)
     }
     menuItem?.let { MActions(st, it) { setMenu(null) } }
@@ -696,18 +712,28 @@ private fun MKeyboard(st: AppState, k: KbTarget) {
     val fr = remember { FocusRequester() }
     LaunchedEffect(k) { delay(150); try { fr.requestFocus() } catch (e: Exception) {} }
     fun done() { st.kb = null; k.done(v) }
-    MSheet({ st.kb = null }) {
-        T(k.label, 16, C.fg, FontWeight.ExtraBold)
-        Spacer(Modifier.height(10.dp))
-        Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(12.dp)).background(C.bg).border(1.dp, C.line, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
+    val campo: @Composable (Modifier) -> Unit = { m ->
+        Box(m.height(48.dp).clip(RoundedCornerShape(12.dp)).background(C.bg).border(1.dp, C.line, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
             if (v.isEmpty()) T(k.hint, 14, C.dim, maxLines = 1)
             BasicTextField(v, { v = it }, singleLine = true, textStyle = TextStyle(color = C.fg, fontSize = 15.sp), cursorBrush = SolidColor(C.a1),
                 visualTransformation = if (k.secret) PasswordVisualTransformation() else VisualTransformation.None,
                 keyboardOptions = KeyboardOptions(keyboardType = if (k.secret) KeyboardType.Password else if (k.hint.contains("http") || k.label.contains("ndereço") || k.label.contains("URL")) KeyboardType.Uri else KeyboardType.Text, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { done() }), modifier = Modifier.fillMaxWidth().focusRequester(fr))
         }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { MBtn("Cancelar", modifier = Modifier.weight(1f)) { st.kb = null }; MBtn("OK", primary = true, modifier = Modifier.weight(1f)) { done() } }
+    }
+    // celular deitado: o teclado do Android ocupa mais da metade de baixo e cobria a caixa; ela vai para o alto, numa linha só
+    val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+    val deitado = cfg.screenWidthDp > cfg.screenHeightDp && cfg.screenHeightDp < 480
+    MSheet({ st.kb = null }, noAlto = deitado) {
+        T(k.label, 16, C.fg, FontWeight.ExtraBold)
+        Spacer(Modifier.height(10.dp))
+        if (deitado) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            campo(Modifier.weight(1f)); MBtn("Cancelar") { st.kb = null }; MBtn("OK", primary = true) { done() }
+        } else {
+            campo(Modifier.fillMaxWidth())
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { MBtn("Cancelar", modifier = Modifier.weight(1f)) { st.kb = null }; MBtn("OK", primary = true, modifier = Modifier.weight(1f)) { done() } }
+        }
     }
 }
 

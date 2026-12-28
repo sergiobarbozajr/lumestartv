@@ -84,7 +84,7 @@ class BaixarServico : Service() {
             val titulo = when { a == null -> "Downloads"; a.estado == "convertendo" -> "Convertendo para 4K: ${a.titulo}"; a.estado == "na fila" -> "Na fila: ${a.titulo}"; else -> "Baixando: ${a.titulo}" }
             val texto = buildString {
                 if (a != null) {
-                    append("${a.progresso}%")
+                    append("${a.progresso}%"); if (a.resta.isNotBlank()) append(" · ${a.resta}")
                     if (a.estado == "baixando" && a.total > 0) append(" · ${Baixados.gb(a.feito)} de ${Baixados.gb(a.total)}")
                     if (a.estado == "baixando" && a.velocidade > 0) append(" · ${"%.1f".format(a.velocidade / 1e6).replace('.', ',')} MB/s")
                     if (a.aviso.isNotBlank()) append(" · ${a.aviso}")

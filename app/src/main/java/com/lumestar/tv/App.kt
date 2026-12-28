@@ -127,6 +127,7 @@ private val IC = mapOf(
     "next" to "M18 5v14M5 5l10 7-10 7z",
     "play" to "M7 4.5v15l12-7.5z",
     "pause" to "M8 5v14M16 5v14",
+    "stop" to "M6 6h12v12H6z",
     "filtro" to "M4 6h16M7 12h10M10 18h4",
     "olho_off" to "M3 3l18 18M10.6 6.2A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a15 15 0 0 1-3.2 3.7M6.6 6.6C4.3 8.1 3 12 3 12s4 6 9 6c1.6 0 3-.4 4.3-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2",
     "lista" to "M4 6h16M4 12h16M4 18h16",
@@ -200,6 +201,10 @@ class AppState(val prefs: Prefs) {
     var openT by mutableFloatStateOf(0f)
     /** relógio e clima no canto de cima (a tela de reprodução do Rádio esconde) */
     var relogio by mutableStateOf(true)
+    /** celular: a página aberta pede a tela deitada / a tela inteira (sem a barra de baixo) */
+    var deitada by mutableStateOf(false)
+    var telaCheia by mutableStateOf(false)
+    var coberta = false
     var refocus by mutableIntStateOf(0)
     fun closeExit() { exitAsk = false; refocus++ }
     var exitAsk by mutableStateOf(false)
@@ -741,6 +746,9 @@ fun Compact(scale: Float = 0.8f, content: @Composable () -> Unit) {
     androidx.compose.runtime.CompositionLocalProvider(LocalCompact provides true, androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * scale)) { content() }
 }
 
+/** Fundo dos botões quando estão sobre o vídeo (translúcido). Null = a cor do tema. */
+val LocalFundoBtn = androidx.compose.runtime.staticCompositionLocalOf<Color?> { null }
+
 @Composable
 fun Btn(label: String, on: Boolean = false, locked: Boolean, primary: Boolean = false, comeco: Boolean = false, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
@@ -748,13 +756,16 @@ fun Btn(label: String, on: Boolean = false, locked: Boolean, primary: Boolean = 
     Box(
         lugar.then(Modifier.graphicsLayer { scaleX = if (f) 1.06f else 1f; scaleY = scaleX })
             .clip(RoundedCornerShape(11.dp))
-            .background(if (f) Color.White else if (primary) C.a1.copy(alpha = .3f) else if (on) C.a1.copy(alpha = .22f) else C.panel2)
-            .border(1.dp, if (on && !f) C.a1 else Color.Transparent, RoundedCornerShape(11.dp))
+            .background(if (f) Color.White else if (primary) C.a1.copy(alpha = .3f) else if (on) C.a1.copy(alpha = .22f) else LocalFundoBtn.current ?: C.panel2)
+            .border(1.dp, if (on && !f) C.a1 else if (LocalFundoBtn.current != null) Color(0x33FFFFFF) else Color.Transparent, RoundedCornerShape(11.dp))
             .focusProperties { canFocus = !locked }
             .onFocusChanged { val n = it.isFocused; if (n && !f) Sfx.tick(); f = n }
             .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); onClick() }
             .padding(horizontal = if (LocalCompact.current) 10.dp else 14.dp, vertical = if (LocalCompact.current) 6.dp else 9.dp)
-    ) { T((if (on) "● " else "") + label, 13, if (f) Color(0xFF050816) else C.fg, FontWeight.SemiBold, maxLines = 1) }
+    ) {
+        // em foco o botão fica branco com letra escura: a sombra usada sobre o vídeo borraria a letra
+        androidx.compose.runtime.CompositionLocalProvider(LocalSombraTexto provides if (f) null else LocalSombraTexto.current) { T((if (on) "● " else "") + label, 13, if (f) Color(0xFF050816) else C.fg, FontWeight.SemiBold, maxLines = 1) }
+    }
 }
 
 @Composable

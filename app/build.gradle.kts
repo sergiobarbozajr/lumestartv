@@ -152,6 +152,7 @@ dependencies {
     implementation("androidx.media3:media3-datasource-okhttp:$media3")
     implementation("androidx.media3:media3-datasource-rtmp:$media3")
     implementation("androidx.media3:media3-effect:$media3")
+    implementation("androidx.media3:media3-transformer:$media3")   // Baixar em 4K: amplia no chip
     implementation("androidx.media3:media3-session:$media3")
 }
 

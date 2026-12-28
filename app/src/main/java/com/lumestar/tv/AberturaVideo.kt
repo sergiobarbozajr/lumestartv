@@ -121,21 +121,23 @@ fun IntroScreen(soundOn: Boolean, onDone: () -> Unit) {
 
 /**
  * Cenário em vídeo (temas da Rádio, 0.16.3): vídeo curto, mudo e em loop, cobrindo a tela.
+ * [troca]: cena que toca uma vez ao entrar e sempre que [aoMudar] muda; depois dela fica só [video] repetindo.
  * Em aparelho fraco (Perf.lite) ou se o vídeo falhar, fica a imagem parada do mesmo cenário.
  */
 @OptIn(UnstableApi::class)
 @Composable
-fun VideoFundo(video: Int, poster: Int, modifier: Modifier = Modifier) {
+fun VideoFundo(video: Int, poster: Int, modifier: Modifier = Modifier, troca: Int? = null, aoMudar: Any? = null) {
     val ctx = LocalContext.current
     var falhou by remember(video) { mutableStateOf(Perf.lite) }
     var pronto by remember(video) { mutableStateOf(false) }
     Box(modifier.background(Color.Black)) {
-        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(poster), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        // a imagem parada é de outra foto do mesmo tema: só entra no lugar do vídeo, nunca piscando antes dele
+        if (falhou) androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(poster), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         if (!falhou) {
             val player = remember(video) {
                 ExoPlayer.Builder(ctx).build().apply {
-                    setMediaItem(MediaItem.fromUri(RawResourceDataSource.buildRawResourceUri(video)))
-                    repeatMode = Player.REPEAT_MODE_ONE
+                    setMediaItems(listOfNotNull(troca, video).map { MediaItem.fromUri(RawResourceDataSource.buildRawResourceUri(it)) })
+                    repeatMode = if (troca == null) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
                     volume = 0f            // cenário sem som: o áudio é o da rádio
                     playWhenReady = true
                     prepare()
@@ -144,14 +146,21 @@ fun VideoFundo(video: Int, poster: Int, modifier: Modifier = Modifier) {
             DisposableEffect(player) {
                 val l = object : Player.Listener {
                     override fun onRenderedFirstFrame() { pronto = true }
+                    // acabou a cena da troca: a de repetição fica rodando sozinha
+                    override fun onMediaItemTransition(i: MediaItem?, motivo: Int) { player.repeatMode = if (player.currentMediaItemIndex == player.mediaItemCount - 1) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF }
                     override fun onPlayerError(error: PlaybackException) { falhou = true }
                 }
                 player.addListener(l)
                 onDispose { player.removeListener(l); player.release() }
             }
+            // mudou de estação: escurece um instante e toca a cena da troca
+            var visto by remember(player) { mutableStateOf(aoMudar) }
+            var some by remember(player) { mutableStateOf(false) }
+            val claro by androidx.compose.animation.core.animateFloatAsState(if (!pronto) 0f else if (some) .35f else 1f, androidx.compose.animation.core.tween(180), label = "cenário")
+            LaunchedEffect(player, aoMudar) { if (troca != null && aoMudar != visto) { visto = aoMudar; if (aoMudar != null) { some = true; delay(190); player.seekTo(0, 0); player.play(); delay(90); some = false } } }
             AndroidView(
                 factory = { c -> PlayerView(c).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM; setShutterBackgroundColor(android.graphics.Color.TRANSPARENT); this.player = player; isFocusable = false; isFocusableInTouchMode = false } },
-                modifier = Modifier.fillMaxSize().alpha(if (pronto) 1f else 0f)
+                modifier = Modifier.fillMaxSize().alpha(claro)
             )
         }
     }
