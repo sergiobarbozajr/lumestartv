@@ -687,7 +687,7 @@ private val SOMBRA_REPRODUCAO = androidx.compose.ui.graphics.Shadow(Color(0xCC00
 
 /** Tela de reprodução: o cenário escolhido na Temática (vidro sobre a paisagem), aberta pelo botão da tela inicial do Rádio. */
 @Composable
-fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId: String, aoVoltar: () -> Unit) {
+fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, troca: Int?, temaId: String, aoVoltar: () -> Unit) {
     val ctx = LocalContext.current
     var cena by remember { mutableStateOf(Cena.values().firstOrNull { it.id == (try { PP.sp.getString("radioCena", "") } catch (e: Throwable) { "" }) } ?: Cena.NACIONAL) }
     var perto by remember { mutableStateOf(Radio.lembradaCidade(PP.radioCidade.substringBefore(','), PP.radioEstado)) }
@@ -703,7 +703,7 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId
     var doMundo by remember { mutableStateOf<List<Estacao>?>(null) }
     var mundoMsg by remember { mutableStateOf("") }
     // esta tela tem os botões dela no canto de cima: o relógio sai enquanto ela estiver aberta
-    androidx.compose.runtime.DisposableEffect(Unit) { st.relogio = false; onDispose { st.relogio = true } }
+    androidx.compose.runtime.DisposableEffect(Unit) { st.relogio = false; st.telaCheia = true; onDispose { st.relogio = true; st.telaCheia = false } }
     var soFavoritas by remember { mutableStateOf(false) }
     var filtroAberto by remember { mutableStateOf(false) }
     // nota do simulador (27/11): botão para ocultar a lista de Estações; um botão pequeno "Estações" traz de volta
@@ -756,7 +756,7 @@ fun TelaReproducao(st: AppState, locked: Boolean, tema: Int, video: Int?, temaId
         val estreito = maxWidth < 760.dp
         // o ambiente do filtro escolhido, atrás de tudo
         // cenário do tema: vídeo em loop (Férias, Salão clássico) ou imagem (Noite)
-        if (video != null) VideoFundo(video, tema, Modifier.fillMaxSize())
+        if (video != null) VideoFundo(video, tema, Modifier.fillMaxSize(), troca, Radio.tocando?.id)
         // 0.16.5 (aprovado no Studio): o cenário "Noite" segue o tema do app — Neon ganha a malha de cores,
         // Cósmico a paisagem "Mundo" escurecida em 40%; Férias, Salão clássico e os outros temas continuam como antes
         else if (C.pal === THEMES["neon"]) FundoMalha(FundoStudio.NEON_REPRODUCAO)

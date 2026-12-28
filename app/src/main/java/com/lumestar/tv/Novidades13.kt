@@ -56,12 +56,12 @@ fun BotoesBaixar(st: AppState, it: Item, locked: Boolean, celular: Boolean = fal
             }
             botao(if (b.estado == "na fila") "Na fila · cancelar" else "Baixando ${b.progresso}% · cancelar", false) { Baixados.cancelar(b); st.say("Download cancelado e apagado") }
         }
-        "convertendo" -> botao("Convertendo para 4K ${b.progresso}% · cancelar", false) { Baixados.cancelar(b); st.say("Conversão cancelada") }
+        "convertendo" -> botao("Convertendo para 4K ${b.progresso}%${if (b.resta.isNotBlank()) " · ${b.resta}" else ""} · cancelar", false) { Baixados.cancelar(b); st.say("Conversão cancelada") }
         else -> {
             botao("⬇ Baixar", false) { val m = Baixados.baixar(it.id, Tmdb.title(it), it.year, it.url, false); st.say(m.ifBlank { "Baixando \"${Tmdb.title(it)}\". Acompanhe em Configurações › Baixados." }) }
-            if (Conta.pode4k && Conversor.disponivel()) botao("⬇ Baixar em 4K", false) {
+            if (Conta.pode4k && Quatro.disponivel()) botao("⬇ Baixar em 4K", false) {
                 val m = Baixados.baixar(it.id, Tmdb.title(it), it.year, it.url, true)
-                st.say(m.ifBlank { "Baixando e depois convertendo para 4K. Leva um tempo; acompanhe em Configurações › Baixados." })
+                st.say(m.ifBlank { "Baixando; depois converte para 4K. Deixe o aparelho na tomada e acompanhe em Configurações › Baixados." })
             }
         }
     }
@@ -75,6 +75,7 @@ fun BaixadosPanel(st: AppState, locked: Boolean) {
     val marcados = Baixados.lista.filter { it.id in escolhidos }
     T("Filmes baixados do servidor IPTV para assistir sem internet. O download continua com o app fechado (aparece nas notificações) e dá para assistir enquanto baixa. Apague quando quiser: o espaço volta na hora.", 13, C.muted, lineHeight = 19)
     KV(listOf("Baixados" to "${Baixados.lista.size} filme(s)", "Espaço usado" to Baixados.gb(Baixados.usado()), "Espaço livre" to Baixados.gb(Baixados.livre())))
+    T(if (Quatro.disponivel()) "Baixar em 4K: disponível. A imagem é ampliada neste aparelho; um filme em 1080p não ganha detalhe novo, só tamanho." else "Baixar em 4K: não disponível. O chip deste aparelho não grava vídeo em 4K (comum em TV e Fire Stick); tocar 4K continua funcionando.", 12, C.dim, lineHeight = 17)
     if (!Conta.podeBaixar) T("Downloads não liberados para esta conta. Fale com o suporte.", 12, C.bad)
     if (Baixados.lista.isEmpty()) T("Nenhum filme baixado. Abra um filme e use ⬇ Baixar ou ⬇ Baixar em 4K.", 12, C.dim)
     Baixados.lista.toList().forEach { b ->
@@ -86,8 +87,8 @@ fun BaixadosPanel(st: AppState, locked: Boolean) {
                 T(when (b.estado) {
                     "baixando" -> "Baixando ${b.progresso}%" + (if (b.total > 0) " · ${Baixados.gb(b.feito)} de ${Baixados.gb(b.total)}" else "") + (if (b.velocidade > 0) " · ${"%.1f".format(b.velocidade / 1e6).replace('.', ',')} MB/s" else "")
                     "na fila" -> "Na fila (até 2 ao mesmo tempo)"
-                    "convertendo" -> "Convertendo para 4K ${b.progresso}%"; "erro" -> "Não terminou"; else -> "$q · ${Baixados.gb(b.tamanho)}" }, 11, C.muted)
-                if (b.aviso.isNotBlank()) T(b.aviso, 11, C.dim, maxLines = 2)
+                    "convertendo" -> "Convertendo para 4K ${b.progresso}%${if (b.resta.isNotBlank()) " · ${b.resta}" else ""}"; "erro" -> "Não terminou"; else -> "$q · ${Baixados.gb(b.tamanho)}" }, 11, C.muted)
+                if (b.aviso.isNotBlank()) T(b.aviso, 11, if (b.aviso.startsWith("Não virou")) C.warn else C.dim, maxLines = 3)
             }
             if (b.estado == "pronto" || b.estado == "baixando") Btn("▶ Assistir", locked = locked, primary = true) {
                 val motivo = Baixados.podeAssistirParcial(b)

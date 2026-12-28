@@ -282,6 +282,20 @@ for v in mpeg2 ac3; do
 done
 adb shell pidof $PKG > /dev/null || echo "conversor: o app fechou" >> teste/falhou.txt
 
+etapa "Baixar em 4K: baixar, ampliar no chip e gravar (no emulador, até 1280x720)"
+# ---- o caminho inteiro do "Baixar em 4K". O emulador não grava 3840x2160: o app de teste usa 1280x720 como teto ----
+ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=24 -f lavfi -i sine=frequency=440 -t 20 -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a aac cab/hls/k4_aac.mp4 || echo "sem k4_aac"
+ffmpeg -loglevel error -f lavfi -i testsrc=size=640x272:rate=24 -f lavfi -i sine=frequency=550 -t 20 -c:v libx264 -preset veryfast -pix_fmt yuv420p -c:a ac3 cab/hls/k4_ac3.mkv || echo "sem k4_ac3"
+for v in k4_aac.mp4 k4_ac3.mkv; do
+  limpa
+  abre --es baixar4k "http://127.0.0.1:8098/livre/$v"
+  for i in $(seq 1 60); do adb logcat -d | grep -qE "4k: (pronto|não deu)" && break; sleep 3; done
+  adb logcat -d | grep -E "LumeStar|Transformer|ExportException|MediaMuxer" | grep -iE "4k:|export|muxer|caused" | tail -30 > teste/quatro_$v.txt
+  if grep -q "4k: pronto 1280x" teste/quatro_$v.txt; then echo "ok   4K $v: $(grep -o '4k: .*' teste/quatro_$v.txt | tr '\n' ' ')" >> teste/resumo_extra.txt
+  else echo "FALHOU 4K $v" >> teste/resumo_extra.txt; echo "4K: $v não converteu" >> teste/falhou.txt; cat teste/quatro_$v.txt >> teste/falhou.txt; fi
+done
+adb shell pidof $PKG > /dev/null || echo "4K: o app fechou" >> teste/falhou.txt
+
 etapa "lista gigante (como a de um usuário real): 40 mil filmes/sér"
 # lista gigante (como a de um usuário real): 40 mil filmes/séries e 5 mil canais
 python3 - <<'PY'

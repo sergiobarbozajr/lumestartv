@@ -58,9 +58,9 @@ abstract class ComControle {
     protected fun registro() = ShadowLog.getLogsForTag("LumeStar").map { it.msg }
     protected fun focoEm() = registro().lastOrNull { it.startsWith("foco:") }?.removePrefix("foco: ") ?: ""
     /** Abre o app na aba, espera a abertura do menu terminar e pinta uma vez (a 1ª pintura mede a tela). */
-    protected fun abrir(pagina: String, preparar: () -> Unit): org.robolectric.android.controller.ActivityController<MainActivity> {
+    protected fun abrir(pagina: String, video: String? = null, preparar: () -> Unit): org.robolectric.android.controller.ActivityController<MainActivity> {
         fechar(); ShadowLog.clear(); ShadowChoreographer.setPaused(true); ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
-        val ctl = Robolectric.buildActivity(MainActivity::class.java, Intent(RuntimeEnvironment.getApplication(), MainActivity::class.java).putExtra("sem_abertura", true).putExtra("modo", "tv").putExtra("pagina", pagina))
+        val ctl = Robolectric.buildActivity(MainActivity::class.java, Intent(RuntimeEnvironment.getApplication(), MainActivity::class.java).putExtra("sem_abertura", true).putExtra("modo", "tv").putExtra("pagina", pagina).putExtra("abrir", video))
         aberta = ctl; ctl.create(); androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         preparar(); ctl.start().resume().visible(); dona = null; ate { focoEm() == "menu $pagina" }; espera(600); preparar(); espera(1500)
         espera(300)

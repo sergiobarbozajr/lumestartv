@@ -65,7 +65,18 @@ class MainActivity : ComponentActivity() {
         val args = LaunchArgs((intent?.getBooleanExtra("sem_abertura", false) ?: false) || Perf.lite, intent?.getStringExtra("pagina"), intent?.getStringExtra("abrir"))
         // trilhas da abertura só fazem sentido com a abertura; aberto sem ela (teste, atalho) não gasta processador gerando som
         if (!Perf.lite) Tracks.prepare(this, comAbertura = !args.skipIntro && prefs.intro)
+        // teste automático: baixa e converte (no app de teste o "4K" é 1280×720, o que o emulador grava)
+        if (BuildConfig.TESTE) intent?.getStringExtra("baixar4k")?.let { u -> Baixados.init(this); Baixados.baixar("teste4k:" + u.hashCode(), "Teste 4K", 2024, u, true).let { m -> if (m.isNotBlank()) android.util.Log.i("LumeStar", "4k: não deu: $m") } }
         setContent { if (phone) MobileApp(prefs, args) { finish() } else LumeApp(prefs, args) { finish() } }
+    }
+
+    /**
+     * Toque também é navegar. Só a tecla do controle avisava, e no celular nada parava: fundo animado e prévias escondidas
+     * de canais disputavam cada rolagem. Ao soltar o dedo, espera mais um pouco: a lista ainda desliza sozinha.
+     */
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        Thumbs.ultimaTecla = android.os.SystemClock.uptimeMillis() + if (ev.actionMasked == android.view.MotionEvent.ACTION_UP) 1200 else 0
+        return super.dispatchTouchEvent(ev)
     }
 
     private var createdAt = 0L

@@ -387,8 +387,9 @@ private fun BotaoHud(modifier: Modifier, solido: Boolean, locked: Boolean, onCli
 
 /** Temáticas da tela de reprodução (o cenário de fundo). */
 /** Temas da tela de reprodução (0.16.3): Férias e Salão clássico em vídeo; "Salão clássico" substituiu "Em casa". */
-class TemaRadio(val first: String, val second: String, val third: Int, val video: Int?)
-private val TEMAS = listOf(TemaRadio("ferias", "Férias", R.drawable.radio_ferias, R.raw.radio_ferias), TemaRadio("salao", "Salão clássico", R.drawable.radio_salao, R.raw.radio_salao), TemaRadio("noite", "Noite", R.drawable.radio_mundo, null))
+/** video: cena que fica repetindo; troca: cena que toca uma vez ao entrar e ao mudar de estação (mexer no rádio, pôr o disco). */
+class TemaRadio(val first: String, val second: String, val third: Int, val video: Int?, val troca: Int? = null)
+private val TEMAS = listOf(TemaRadio("ferias", "Férias", R.drawable.radio_ferias, R.raw.radio_ferias, R.raw.radio_ferias_troca), TemaRadio("salao", "Salão clássico", R.drawable.radio_salao, R.raw.radio_salao, R.raw.radio_salao_troca), TemaRadio("noite", "Noite", R.drawable.radio_mundo, null))
 
 /** Ícone da temática Férias: palmeira e sol, em traço. */
 @Composable
@@ -413,23 +414,36 @@ private fun IconeTema(id: String, modifier: Modifier) = Canvas(modifier) {
 }
 
 @Composable
-private fun MiniPlayer(modifier: Modifier, txt: Int) {
+private fun MiniPlayer(modifier: Modifier, txt: Int, locked: Boolean) {
     val e = Radio.tocando
     Moldura(modifier) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxSize().padding(start = 14.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(.38f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                 if (e != null && Radio.estado.startsWith("Conectando")) DesenhoEspera(Espera.RADIO, 32.dp)
                 else OndaMini(e != null && !Radio.pausado && Radio.estado.isBlank(), Modifier.fillMaxSize().padding(vertical = 10.dp))
             }
-            Column(Modifier.weight(.62f).padding(start = 14.dp)) {
+            Column(Modifier.weight(.62f).padding(horizontal = 14.dp)) {
                 if (e == null) T("Escolha uma rádio na lista", txt, APAGADO, maxLines = 1)
                 else {
                     Row { T(e.nome, txt + 1, NOME, FontWeight.Medium, maxLines = 1, modifier = Modifier.weight(1f, fill = false)); T(" [${e.pais}]", txt + 1, Color(0xFF9D8CFF), maxLines = 1) }
                     T(Radio.estado.ifBlank { if (Radio.pausado) "Pausada" else Radio.faixa.ifBlank { listOf(e.cidade, e.estado).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Ao vivo" } } }, txt - 3, APAGADO, maxLines = 1)
                 }
             }
+            // parar aqui mesmo, sem abrir a tela de reprodução (pedido do Sérgio, 27/12)
+            if (e != null) Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                BotaoMini(if (Radio.pausado) "play" else "pause", locked) { Radio.alternar() }
+                BotaoMini("stop", locked) { Radio.parar() }
+            }
         }
     }
+}
+
+@Composable
+private fun BotaoMini(icone: String, locked: Boolean, onClick: () -> Unit) {
+    var f by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxHeight().padding(vertical = 5.dp).width(46.dp).clip(RoundedCornerShape(8.dp)).background(if (f) Color.White else Color(0x33B48CFF)).border(1.dp, if (f) Color.White else LILAS, RoundedCornerShape(8.dp))
+        .focusProperties { canFocus = !locked }.onFocusChanged { val n = it.isFocused; if (n && !f) Sfx.tick(); f = n }
+        .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); onClick() }, contentAlignment = Alignment.Center) { Icon(icone, if (f) Color(0xFF0B1124) else Color.White, 18.dp) }
 }
 
 @Composable
@@ -514,7 +528,7 @@ fun RadioPage(st: AppState, locked: Boolean) {
     var tema by remember { mutableStateOf((try { PP.sp.getString("radioTema", "") } catch (e: Throwable) { "" }).let { id -> TEMAS.firstOrNull { it.first == (if (id == "casa") "salao" else id) } } ?: TEMAS[0]) }
     if (reproducao) {
         BackHandler { reproducao = false }
-        TelaReproducao(st, locked, tema.third, tema.video, tema.first) { reproducao = false }
+        TelaReproducao(st, locked, tema.third, tema.video, tema.troca, tema.first) { reproducao = false }
         return
     }
     var aba by remember { mutableStateOf(Aba.values().firstOrNull { it.name == pedido } ?: Aba.values().firstOrNull { it.name == (try { PP.sp.getString("radioAba", "") } catch (e: Throwable) { "" }) } ?: Aba.NACIONAL) }
@@ -710,7 +724,7 @@ fun RadioPage(st: AppState, locked: Boolean) {
                 Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { buscas(Modifier.weight(.4f), Modifier.weight(.6f)) }
                 mapa(Modifier.fillMaxWidth().height(mapaAlt))
                 listaUi(Modifier.fillMaxWidth().height(listaAlt))
-                MiniPlayer(Modifier.fillMaxWidth().height(h), txt)
+                MiniPlayer(Modifier.fillMaxWidth().height(h), txt, locked)
                 Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { temaBtn(Modifier.weight(1f)); abrir(Modifier.weight(1.6f)) }
             } else {
                 Box(Modifier.fillMaxWidth().then(if (naTv) Modifier.height(Medidas.faixaTitulo) else Modifier), contentAlignment = Alignment.CenterStart) { abas(Modifier.fillMaxWidth(if (naTv) .66f else 1f)) }
@@ -723,7 +737,7 @@ fun RadioPage(st: AppState, locked: Boolean) {
                     }
                     Column(Modifier.weight(.58f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(if (pequeno) 8.dp else 10.dp)) {
                         mapa(Modifier.fillMaxWidth().weight(1f))
-                        MiniPlayer(Modifier.fillMaxWidth().height(h), txt - 1)
+                        MiniPlayer(Modifier.fillMaxWidth().height(h), txt - 1, locked)
                         Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(if (pequeno) 8.dp else 12.dp)) { abrir(Modifier.weight(1f)); temaBtn(Modifier.weight(1f)) }
                     }
                 }
