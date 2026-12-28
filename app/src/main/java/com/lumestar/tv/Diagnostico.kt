@@ -55,6 +55,7 @@ object Diagnostico {
                 linha("Tela: %.0f Hz (quadro lento = mais de %d ms)".format(hz, limite) + " · tema ${C.pal.name}${if (Vidro.ativo) " com vidro" else ""}")
                 linha("Conta: " + (if (Conta.logado) "entrou" else if (Conta.convidado) "convidado" else "fora da conta") + " · sincronização ${Sincronia.quando()} · versão no painel conferida pelo app")
                 linha("Som: modo ${PP.audioMode}${if (PP.audioPcm) " (som direto já falhou nesta TV: usando PCM)" else ""} · vídeo ${PP.videoMode}${if (PP.diretoFalhou) " (direto já falhou)" else ""}")
+                linha("Ajuste de som: ${ajusteAtual().let { if (it.nada) "desligado" else "voz ${if (it.voz == VOZ_MANUAL) "manual +${it.vozDb}/-${it.fundoDb} dB" else "${it.voz} de 3"} · graves ${it.graves.toInt()} · agudos ${it.agudos.toInt()}" }}${if (VozSeparada.pesada) " · separação de voz desligada (aparelho sem folga)" else ""}")
                 val (vel, motivoVel) = velocidade()
                 if (vel == null) ruim("Internet: não consegui medir a velocidade" + (if (motivoVel.isNotBlank()) " (" + Reporter.limpar(motivoVel) + ")." else ".")) else { linha("Internet: %.1f Mbps".format(vel)); if (vel < 8) ruim("Internet abaixo de 8 Mbps: pode travar em HD.") }
                 linha("Listas: ${Catalog.items.size} itens (${Catalog.items.count { it.kind == LIVE }} canais, ${Catalog.items.count { it.kind == MOVIE }} filmes, ${Catalog.items.count { it.kind == SERIES }} episódios de série)")

@@ -157,12 +157,26 @@ fun AiImagePanel(st: AppState, locked: Boolean) {
 @Composable
 fun AiAudioPanel(st: AppState, locked: Boolean) {
     PP.rev.let { }
-    T("Ajusta o som de todos os vídeos. Diálogos nítidos destaca as vozes; Cinema reforça graves e agudos; Modo noturno segura explosões e comerciais altos.", 13, C.muted, lineHeight = 19)
+    T("Ajusta o som de todos os vídeos. Diálogos nítidos levanta a fala e abaixa música e efeitos enquanto alguém fala; Cinema reforça graves e agudos; Modo noturno segura explosões e comerciais altos.", 13, C.muted, lineHeight = 19)
     Opts("IA de áudio", AUDIO_AI, PP.audioAi, locked) { PP.audioAi = it }
     Opts("Equalizador", EQS, PP.eq, locked) { PP.eq = it }
+    ForcaDaVoz(locked)
+    T("O efeito é maior em filme 5.1, onde a voz vem separada. Com um ajuste ligado, o som Dolby é decodificado no app; para mandar o Dolby original à soundbar, desligue os ajustes ou escolha Direto em Saída de som.", 11, C.dim, lineHeight = 15)
     Stepper("Graves", PP.bass, " dB", locked) { d -> PP.bass = (PP.bass + d).coerceIn(-6, 6) }
     Stepper("Agudos", PP.treble, " dB", locked) { d -> PP.treble = (PP.treble + d).coerceIn(-6, 6) }
     Opts("Nivelar volume", linkedMapOf("1" to "Ligado", "0" to "Desligado"), if (PP.level) "1" else "0", locked) { PP.level = it == "1" }
+}
+
+/** Força da voz: três prontas ou manual, com a voz e o fundo em separado. Usada nas configurações e no painel do vídeo. */
+@Composable
+fun ForcaDaVoz(locked: Boolean) {
+    PP.rev.let { }
+    Opts("Força da voz", VOZ_FORCA, if (usaVoz()) PP.vozForca.toString() else "", locked) { escolherForca(it) }
+    if (!usaVoz()) { T("Escolher uma força liga os Diálogos nítidos.", 11, C.dim); return }
+    if (PP.vozForca != VOZ_MANUAL) return
+    Stepper("Voz", PP.vozDb, " dB", locked) { d -> PP.vozDb = (PP.vozDb + d).coerceIn(0, 12) }
+    Stepper("Música e efeitos", -PP.fundoDb, " dB", locked) { d -> PP.fundoDb = (PP.fundoDb - d).coerceIn(0, 18) }
+    T("Voz: de 0 a +12 dB. Música e efeitos: de 0 a −18 dB, só enquanto alguém fala. Os dois em 0 = som original. Para ouvir a diferença na hora, ajuste com um filme tocando, no botão ♪ Som.", 11, C.dim, lineHeight = 15)
 }
 
 // ---------------- Tema ----------------
