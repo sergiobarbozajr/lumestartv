@@ -412,7 +412,8 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
     val locked by remember { derivedStateOf { st.overlay || st.openT >= 0f } }
     Box(Modifier.fillMaxSize()) {
         // conteúdo (templates) — nasce depois que o buraco fecha
-        Box(Modifier.fillMaxSize().padding(start = 48.dp)) {
+        // reprodução do Rádio: o cenário vai de ponta a ponta e o menu só aparece quando recebe o foco
+        Box(Modifier.fillMaxSize().padding(start = if (st.telaCheia) 0.dp else 48.dp)) {
             Page(st, locked)
             TopBar(st)
         }
@@ -491,7 +492,7 @@ private fun Sidebar(st: AppState, locked: Boolean) {
     val d = LocalDensity.current
     val center = with(d) { Offset(480.dp.toPx(), 270.dp.toPx()) }
     Column(
-        Modifier.fillMaxHeight().width(w)
+        Modifier.fillMaxHeight().width(w).graphicsLayer { alpha = if (st.telaCheia && !st.navHasFocus) 0f else 1f }
             .then(if (Vidro.ativo) Modifier.vidro(androidx.compose.ui.graphics.RectangleShape, borda = C.a1.copy(alpha = .22f), alfa = { Opening.block(st.openT, 0) })
                 else Modifier.drawBehind { drawRect(Brush.horizontalGradient(if (st.navHasFocus) listOf(C.bg.copy(alpha = .96f), C.bg.copy(alpha = .90f)) else listOf(C.bg.copy(alpha = .55f), C.bg.copy(alpha = .30f))), alpha = Opening.block(st.openT, 0)) })
             .onFocusChanged { st.navHasFocus = it.hasFocus }

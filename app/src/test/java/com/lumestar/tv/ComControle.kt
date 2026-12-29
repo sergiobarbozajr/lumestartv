@@ -3,6 +3,8 @@ package com.lumestar.tv
 import android.content.Intent
 import android.view.KeyEvent
 import android.view.View
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -55,12 +57,18 @@ abstract class ComControle {
         val t = android.os.SystemClock.uptimeMillis()
         janelas().last().dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, k, 0)); janelas().last().dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, k, 0)); espera(depois)
     }
+    /** O que está escrito na tela agora (textos e nomes dos botões). */
+    protected fun naTela(): List<String> {
+        fun raizes(v: View): List<androidx.compose.ui.node.RootForTest> = (if (v is androidx.compose.ui.node.RootForTest) listOf(v) else emptyList()) + ((v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).flatMap { raizes(g.getChildAt(it)) } } ?: emptyList())
+        return janelas().flatMap { raizes(it) }.flatMap { r -> r.semanticsOwner.getAllSemanticsNodes(false) }.flatMap { n ->
+            (n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.map { it.text } ?: emptyList()) + (n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription) ?: emptyList()) }
+    }
     protected fun registro() = ShadowLog.getLogsForTag("LumeStar").map { it.msg }
     protected fun focoEm() = registro().lastOrNull { it.startsWith("foco:") }?.removePrefix("foco: ") ?: ""
     /** Abre o app na aba, espera a abertura do menu terminar e pinta uma vez (a 1ª pintura mede a tela). */
-    protected fun abrir(pagina: String, video: String? = null, preparar: () -> Unit): org.robolectric.android.controller.ActivityController<MainActivity> {
+    protected fun abrir(pagina: String, video: String? = null, radio: String? = null, preparar: () -> Unit): org.robolectric.android.controller.ActivityController<MainActivity> {
         fechar(); ShadowLog.clear(); ShadowChoreographer.setPaused(true); ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
-        val ctl = Robolectric.buildActivity(MainActivity::class.java, Intent(RuntimeEnvironment.getApplication(), MainActivity::class.java).putExtra("sem_abertura", true).putExtra("modo", "tv").putExtra("pagina", pagina).putExtra("abrir", video))
+        val ctl = Robolectric.buildActivity(MainActivity::class.java, Intent(RuntimeEnvironment.getApplication(), MainActivity::class.java).putExtra("sem_abertura", true).putExtra("modo", "tv").putExtra("pagina", pagina).putExtra("abrir", video).putExtra("radio", radio))
         aberta = ctl; ctl.create(); androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         preparar(); ctl.start().resume().visible(); dona = null; ate { focoEm() == "menu $pagina" }; espera(600); preparar(); espera(1500)
         espera(300)

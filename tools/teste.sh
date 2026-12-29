@@ -173,6 +173,8 @@ abre --es pagina radio --es radio MUNDO
 sleep 8; shot "radio_mundo_1"; sleep 2; shot "radio_mundo_2"
 abre --es pagina radio --es radio reproducao
 sleep 6; shot "radio_reproducao"
+# os blocos ficam escondidos: seta para a direita chega no botão Opções e OK mostra
+key KEYCODE_DPAD_RIGHT 1; key KEYCODE_DPAD_CENTER 2; shot "radio_reproducao_blocos"
 abre --es pagina modelos
 sleep 4; shot "modelos_galeria"
 abre --es pagina assistente
