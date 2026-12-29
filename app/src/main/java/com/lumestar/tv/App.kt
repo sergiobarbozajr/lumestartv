@@ -129,8 +129,15 @@ private val IC = mapOf(
     "pause" to "M8 5v14M16 5v14",
     "stop" to "M6 6h12v12H6z",
     "filtro" to "M4 6h16M7 12h10M10 18h4",
+    "voltar" to "M15 5l-7 7 7 7",
     "olho_off" to "M3 3l18 18M10.6 6.2A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a15 15 0 0 1-3.2 3.7M6.6 6.6C4.3 8.1 3 12 3 12s4 6 9 6c1.6 0 3-.4 4.3-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2",
     "lista" to "M4 6h16M4 12h16M4 18h16",
+    // painel do vídeo: imagem, tela, legendas, faixa de áudio e sincronia
+    "sol" to "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8",
+    "expandir" to "M4 9V5h5M15 5h5v4M20 15v4h-5M9 19H4v-4",
+    "cc" to "M3 6h18v12H3zM7 11h4M7 14.5h7M14 11h3",
+    "microfone" to "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4M9 21h6",
+    "relogio" to "M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16zM12 8v4.5l3 2",
     "vidro" to "M5 4h14v16H5zM8 8l3-3M8 13l7-7M11 17l7-7",
     "bell" to "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0",
     "volume" to "M4 9.5h3.5L12 6v12l-4.5-3.5H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11",
@@ -363,7 +370,7 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
         NewsState.load()
         Catalog.refresh(ctx)
         // com o app parado há um tempo, deixa a aba Rádio pronta (lista da cidade e mapa)
-        launch { delay(9000); while (VideoOut.tocando || !Ritmo.anda(android.os.SystemClock.uptimeMillis(), Thumbs.ultimaTecla + 1500, false)) delay(1500); prepararRadio(ctx) }
+        launch { delay(9000); while (Desempenho.pesado || !Ritmo.anda(android.os.SystemClock.uptimeMillis(), Thumbs.ultimaTecla + 1500, false)) delay(1500); prepararRadio(ctx) }
         Updater.check(ctx) { r ->
             st.update = r
             if (r.status == "new" && r.apkUrl != null && !BuildConfig.TESTE) st.updAsk = true   // obrigatória (fora da build de teste)
@@ -411,7 +418,8 @@ private fun Shell(st: AppState, args: LaunchArgs, finish: () -> Unit) {
     val locked by remember { derivedStateOf { st.overlay || st.openT >= 0f } }
     Box(Modifier.fillMaxSize()) {
         // conteúdo (templates) — nasce depois que o buraco fecha
-        Box(Modifier.fillMaxSize().padding(start = 48.dp)) {
+        // reprodução do Rádio: o cenário vai de ponta a ponta e o menu só aparece quando recebe o foco
+        Box(Modifier.fillMaxSize().padding(start = if (st.telaCheia) 0.dp else 48.dp)) {
             Page(st, locked)
             TopBar(st)
         }
@@ -490,7 +498,7 @@ private fun Sidebar(st: AppState, locked: Boolean) {
     val d = LocalDensity.current
     val center = with(d) { Offset(480.dp.toPx(), 270.dp.toPx()) }
     Column(
-        Modifier.fillMaxHeight().width(w)
+        Modifier.fillMaxHeight().width(w).graphicsLayer { alpha = if (st.telaCheia && !st.navHasFocus) 0f else 1f }
             .then(if (Vidro.ativo) Modifier.vidro(androidx.compose.ui.graphics.RectangleShape, borda = C.a1.copy(alpha = .22f), alfa = { Opening.block(st.openT, 0) })
                 else Modifier.drawBehind { drawRect(Brush.horizontalGradient(if (st.navHasFocus) listOf(C.bg.copy(alpha = .96f), C.bg.copy(alpha = .90f)) else listOf(C.bg.copy(alpha = .55f), C.bg.copy(alpha = .30f))), alpha = Opening.block(st.openT, 0)) })
             .onFocusChanged { st.navHasFocus = it.hasFocus }
@@ -704,6 +712,7 @@ private fun Settings(st: AppState, locked: Boolean) {
                 // ao voltar do painel para a lista, o foco vai para a opção aberta (não para a mais próxima na altura)
                 val reqs = remember { CFG.associate { it.id to FocusRequester() } }
                 val rolLista = rememberScrollState(); val esc = rememberCoroutineScope()
+                DisposableEffect(Unit) { Fluidez.focarOpcao = { id -> try { reqs[id]?.requestFocus() } catch (e: Exception) {} }; onDispose { Fluidez.focarOpcao = null } }
                 Column(Modifier.width(230.dp).fillMaxHeight().focusProperties { enter = { reqs[sel] ?: FocusRequester.Default } }.rolarComSetas(rolLista, esc).verticalScroll(rolLista).focusGroup().padding(bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     CFG.forEach { c -> Box(Modifier.focusRequester(reqs.getValue(c.id))) { CfgItem(c, sel == c.id, locked) { sel = c.id } } }
                 }
@@ -728,7 +737,7 @@ private fun CfgItem(c: Cfg, cur: Boolean, locked: Boolean, onSel: () -> Unit) {
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
             .background(if (f) Brush.horizontalGradient(listOf(C.a1, C.a2)) else Brush.horizontalGradient(listOf(if (cur) C.panel else Color.Transparent, if (cur) C.panel else Color.Transparent)))
             .focusProperties { canFocus = !locked }
-            .onFocusChanged { val n = it.isFocused; if (n && !f) Sfx.tick(); f = n }
+            .onFocusChanged { val n = it.isFocused; if (n && !f) Sfx.tick(); f = n; if (n) { Fluidez.opcao = c.id; android.util.Log.i("LumeStar", "foco: opção ${c.id}") } else if (Fluidez.opcao == c.id) Fluidez.opcao = "" }
             .clickable(remember { MutableInteractionSource() }, null) { Sfx.ok(); onSel() }
             .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
@@ -750,9 +759,9 @@ fun Compact(scale: Float = 0.8f, content: @Composable () -> Unit) {
 val LocalFundoBtn = androidx.compose.runtime.staticCompositionLocalOf<Color?> { null }
 
 @Composable
-fun Btn(label: String, on: Boolean = false, locked: Boolean, primary: Boolean = false, comeco: Boolean = false, onClick: () -> Unit) {
+fun Btn(label: String, on: Boolean = false, locked: Boolean, primary: Boolean = false, comeco: Boolean = false, req: FocusRequester? = null, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
-    val lugar = lembrarLugar("botão $label", comeco = comeco)
+    val lugar = lembrarLugar("botão $label", req, comeco = comeco).let { if (req != null) Modifier.focusRequester(req).then(it) else it }
     Box(
         lugar.then(Modifier.graphicsLayer { scaleX = if (f) 1.06f else 1f; scaleY = scaleX })
             .clip(RoundedCornerShape(11.dp))

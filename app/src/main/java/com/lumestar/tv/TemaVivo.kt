@@ -6,7 +6,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -39,8 +38,7 @@ fun TemaVivo(anim: Int) {
     LaunchedEffect(anim) {
         // até 30 quadros por segundo; para enquanto o usuário navega ou com vídeo por cima, e continua de onde parou
         while (true) {
-            kotlinx.coroutines.delay(33)
-            if (Ritmo.anda(android.os.SystemClock.uptimeMillis(), Thumbs.ultimaTecla, VideoOut.tocando)) { withFrameNanos { }; tempo.floatValue += .034f }
+            Ritmo.quadro(); tempo.floatValue += .034f
         }
     }
     val tubo = if (anim == ANIM_DNA) ImageBitmap.imageResource(R.drawable.tema_doutor_tubo) else null

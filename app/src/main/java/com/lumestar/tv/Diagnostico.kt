@@ -20,7 +20,8 @@ import kotlin.coroutines.resume
 /**
  * Diagnóstico completo pedido ao Assistente IA: o próprio app se movimenta (abre as abas e anda com o controle),
  * mede a fluidez, toca um canal ao vivo, um filme e uma rádio, junta erros de som/vídeo e o registro do app,
- * e monta o relatório. O relatório aparece no Assistente e vai para o serviço de erros (sem endereços nem senhas).
+ * e monta o relatório. O relatório aparece no Assistente e só vai para o diagnóstico do painel quando o usuário confirma.
+ * Também testa só uma parte ([Alvo]): a fluidez de uma aba ou a reprodução de um tipo.
  *
  * Roda fora da tela do Assistente (que sai da tela durante a volta pelo app); [estado] e [relatorio] guardam o andamento.
  */
@@ -36,14 +37,19 @@ object Diagnostico {
     @Volatile var automatico = false
     /** No celular a navegação é por abas próprias: o MobileShell registra aqui como abrir uma página. Null = TV/tablet. */
     var irPara: ((String) -> Unit)? = null
+    /** Celular: abre uma página por cima (opção de Configurações), volta uma e rola a lista de Configurações até a opção. */
+    var abrirPor: ((String) -> Unit)? = null
+    var voltarUma: (() -> Unit)? = null
+    var mostrarOpcao: (suspend (Int) -> Unit)? = null
 
-    fun iniciar(st: AppState, act: Activity) {
+    fun iniciar(st: AppState, act: Activity, alvo: Alvo = Alvo.Tudo) {
         if (rodando) return
         job = escopo.launch {
             val r = StringBuilder(); var prob = 0; var interrompido = false
             fun linha(t: String) { r.append(t).append('\n') }
             fun ruim(t: String) { prob++; linha("⚠ $t") }
             try {
+                if (alvo != Alvo.Tudo) linha("TESTE: " + (if (alvo is Alvo.Fluidez) "fluidez em " else "reprodução · ") + alvo.nome)
                 // ---- 1. aparelho, conta e internet ----
                 estado = "Conferindo o aparelho e a internet…"
                 val rt = Runtime.getRuntime()
@@ -52,41 +58,52 @@ object Diagnostico {
                 val hz = frequenciaDaTela(act)
                 // quadro "no tempo" = até 1,5 quadro da tela (mín. 34 ms, como era em 60 Hz): numa TV em 24/25 Hz todo quadro dura 40 ms e não é travamento
                 val limite = maxOf(34, kotlin.math.ceil(1500.0 / hz).toInt())
-                linha("Tela: %.0f Hz (quadro lento = mais de %d ms)".format(hz, limite) + " · tema ${C.pal.name}${if (Vidro.ativo) " com vidro" else ""}")
+                linha("Tela: %.0f Hz".format(hz) + TaxaTela.aceitas(act).let { if (it.isBlank()) "" else " de $it" } + " (quadro lento = mais de %d ms)".format(limite) + " · tema ${C.pal.name}${if (Vidro.ativo) " com vidro" else ""}")
+                linha("Desempenho: " + Desempenho.perfil())
                 linha("Conta: " + (if (Conta.logado) "entrou" else if (Conta.convidado) "convidado" else "fora da conta") + " · sincronização ${Sincronia.quando()} · versão no painel conferida pelo app")
                 linha("Som: modo ${PP.audioMode}${if (PP.audioPcm) " (som direto já falhou nesta TV: usando PCM)" else ""} · vídeo ${PP.videoMode}${if (PP.diretoFalhou) " (direto já falhou)" else ""}")
                 linha("Ajuste de som: ${ajusteAtual().let { if (it.nada) "desligado" else "voz ${if (it.voz == VOZ_MANUAL) "manual +${it.vozDb}/-${it.fundoDb} dB" else "${it.voz} de 3"} · graves ${it.graves.toInt()} · agudos ${it.agudos.toInt()}" }}${if (VozSeparada.pesada) " · separação de voz desligada (aparelho sem folga)" else ""}")
-                val (vel, motivoVel) = velocidade()
-                if (vel == null) ruim("Internet: não consegui medir a velocidade" + (if (motivoVel.isNotBlank()) " (" + Reporter.limpar(motivoVel) + ")." else ".")) else { linha("Internet: %.1f Mbps".format(vel)); if (vel < 8) ruim("Internet abaixo de 8 Mbps: pode travar em HD.") }
+                if (alvo !is Alvo.Fluidez) {
+                    val (vel, motivoVel) = velocidade()
+                    if (vel == null) ruim("Internet: não consegui medir a velocidade" + (if (motivoVel.isNotBlank()) " (" + Reporter.limpar(motivoVel) + ")." else ".")) else { linha("Internet: %.1f Mbps".format(vel)); if (vel < 8) ruim("Internet abaixo de 8 Mbps: pode travar em HD.") }
+                }
                 linha("Listas: ${Catalog.items.size} itens (${Catalog.items.count { it.kind == LIVE }} canais, ${Catalog.items.count { it.kind == MOVIE }} filmes, ${Catalog.items.count { it.kind == SERIES }} episódios de série)")
 
                 // ---- 2. fluidez: abre as abas e anda com o controle ----
-                linha("\nFLUIDEZ (o app andou sozinho pelas abas)")
-                for ((pg, nome) in listOf("inicio" to "Início", "filmes" to "Filmes", "series" to "Séries", "aovivo" to "TV ao vivo", "radio" to "Rádio")) {
+                val abas = when (alvo) { Alvo.Tudo -> ABAS_TESTE; is Alvo.Fluidez -> ABAS_TESTE.filter { it.first == alvo.pg }; else -> emptyList() }
+                val inteiro = alvo is Alvo.Fluidez   // uma aba só: anda por ela inteira; no teste completo, só um pedaço de cada
+                if (abas.isNotEmpty()) linha("\nFLUIDEZ (o app andou sozinho" + (if (inteiro) " pela aba inteira)" else " pelas abas)"))
+                for ((pg, nome) in abas) {
                     estado = "Testando a fluidez: $nome…"
                     val cel = irPara
-                    if (cel != null) cel(pg) else st.page = pg
+                    if (pg == "config") st.cfgSel = cfgList().first().first
+                    if (cel != null) cel(pg) else { st.page = pg; st.refocus++ }
                     delay(2500)
-                    val tremAntes = Fluidez.tremores
-                    val quadros = medirQuadros {
-                        if (cel != null) { repeat(4) { arrastar(act, .78f, .30f) }; repeat(3) { arrastar(act, .30f, .78f) } } // celular: rola com o dedo
-                        else {
-                            tecla(act, KeyEvent.KEYCODE_DPAD_RIGHT); repeat(6) { tecla(act, KeyEvent.KEYCODE_DPAD_DOWN, 280) }
-                            repeat(4) { tecla(act, KeyEvent.KEYCODE_DPAD_RIGHT, 220) }; repeat(6) { tecla(act, KeyEvent.KEYCODE_DPAD_UP, 280) }
-                        }
+                    val tremAntes = Fluidez.tremores; val m = Medida(limite)
+                    val anda = Percurso(act, m) { onde -> if (inteiro) estado = "Testando a fluidez: $nome · $onde" }
+                    var extra = ""; var certo = true
+                    if (pg == "config") {
+                        val nota: (String) -> Unit = { t -> if (t.startsWith("⚠")) ruim(t.removePrefix("⚠ ")) else linha(t) }
+                        if (!Conta.premium) { linha("Configurações: a conta está bloqueada, então só o aviso de conta aparece. Não testei."); continue }
+                        certo = if (cel != null) anda.configCelular(cfgList(), inteiro) else anda.configTv(cfgList(), inteiro, nota)
+                        extra = if (inteiro) " · ${cfgList().size} opções abertas" else ""
+                    } else {
+                        val v = if (cel != null) anda.celular(if (inteiro) 25 else 3, if (inteiro) 2 else 1) else anda.tv(if (inteiro) 40 else 5, if (inteiro) 6 else 3, pg == "aovivo")
+                        if (!v.entrou) { ruim("$nome: não consegui entrar no conteúdo da aba."); continue }
+                        if (inteiro) extra = " · ${v.blocos} ${if (cel != null) "telas" else "blocos"}" + if (v.chegouAoFim) " (até o fim)" else " (a aba tem mais; parei aí)"
                     }
-                    val lentos = quadros.count { it > limite }; val pior = quadros.maxOrNull() ?: 0
-                    val pct = if (quadros.isEmpty()) 0.0 else 100.0 * (quadros.size - lentos) / quadros.size
                     val trem = Fluidez.tremores - tremAntes
-                    val txt = "$nome: %.1f%% dos quadros no tempo · pior %d ms%s".format(pct, pior, if (trem > 0) " · $trem tremor(es) do cartão" else "")
-                    if (pct < 95 || pior > 250 || trem > 0) ruim(txt) else linha("✓ $txt")
+                    val txt = "$nome: ${m.resumo()}$extra" + if (trem > 0) " · $trem tremor(es) do cartão" else ""
+                    if (m.ruim || trem > 0) ruim(txt) else linha((if (certo && !m.vazia) "✓ " else "") + txt)
+                    m.lugares(if (inteiro) 8 else 2).forEach { linha(it) }
                 }
 
                 // ---- 3. reprodução: canal ao vivo, filme e rádio ----
-                linha("\nREPRODUÇÃO")
+                val tocar = when (alvo) { Alvo.Tudo -> setOf("canal", "filme", "radio"); is Alvo.Reproducao -> setOf(alvo.tipo); else -> emptySet() }
+                if (tocar.isNotEmpty()) linha("\nREPRODUÇÃO")
                 irPara?.invoke("assistente") ?: run { st.page = "assistente" }; delay(800)
-                val canal = Catalog.items.firstOrNull { it.kind == LIVE }
-                val filme = Catalog.items.firstOrNull { it.kind == MOVIE } ?: Catalog.items.firstOrNull { it.kind == SERIES }
+                val canal = if ("canal" in tocar) Catalog.items.firstOrNull { it.kind == LIVE } else null
+                val filme = if ("serie" in tocar) Catalog.items.firstOrNull { it.kind == SERIES } else if ("filme" in tocar) Catalog.items.firstOrNull { it.kind == MOVIE } ?: Catalog.items.firstOrNull { it.kind == SERIES }.takeIf { alvo == Alvo.Tudo } else null
                 for ((it, tipo) in listOfNotNull(canal?.let { c -> c to "Canal ao vivo" }, filme?.let { f -> f to "Filme/série" })) {
                     estado = "Tocando $tipo: ${it.title.take(40)}…"
                     PlayerDiag.zerar()
@@ -104,27 +121,29 @@ object Diagnostico {
                     if (d.rebuffers > 1) ruim("$cab: parou para carregar ${d.rebuffers}×")
                     st.closePlayer(); delay(1500)
                 }
-                if (canal == null && filme == null) ruim("Sem canais nem filmes carregados: não deu para testar a reprodução.")
+                if (canal == null && filme == null && tocar.any { it != "radio" }) ruim(if (alvo == Alvo.Tudo) "Sem canais nem filmes carregados: não deu para testar a reprodução." else "${alvo.nome}: nada carregado para tocar. Confira sua lista.")
                 // rádio: toca a primeira favorita (ou a primeira da lista) por alguns segundos
-                estado = "Tocando uma rádio…"
-                val radioTxt = try { testarRadio(act) } catch (e: Throwable) { "não deu para testar (${e.javaClass.simpleName})" }
-                if (radioTxt.startsWith("✓")) linha(radioTxt) else ruim("Rádio: $radioTxt")
+                if ("radio" in tocar) {
+                    estado = "Tocando uma rádio…"
+                    val radioTxt = try { testarRadio(act) } catch (e: Throwable) { "não deu para testar (${e.javaClass.simpleName})" }
+                    if (radioTxt.startsWith("✓")) linha(radioTxt) else ruim("Rádio: $radioTxt")
+                }
 
                 // ---- 4. registro do app (só as linhas de erro e aviso do próprio app) ----
                 estado = "Lendo o registro do app…"
                 val log = withContext(Dispatchers.IO) { registro() }
                 if (log.isNotBlank()) { linha("\nREGISTRO (últimos avisos e erros do app)"); linha(log) }
-            } catch (e: kotlinx.coroutines.CancellationException) { interrompido = true; linha("\n(diagnóstico interrompido)"); throw e
+            } catch (e: kotlinx.coroutines.CancellationException) { interrompido = true; linha("\n(interrompido em: ${estado.ifBlank { "início" }})"); throw e
             } catch (e: Throwable) { ruim("O diagnóstico parou: ${PlayerDiag.causas(e)}") }
             finally {
                 try { if (st.player != null) st.closePlayer() } catch (e: Throwable) {}
                 try { irPara?.invoke("assistente") ?: run { st.page = "assistente" } } catch (e: Throwable) {}
                 // parado no meio (tecla Voltar): não chamar de "completo", senão o relatório parcial parece um erro do app
-                val cab = if (interrompido) "Diagnóstico interrompido (tecla Voltar) antes do fim" + (if (prob > 0) ": $prob ponto(s) até ali." else ".")
-                    else if (prob == 0) "Diagnóstico completo: tudo certo." else "Diagnóstico completo: $prob ponto(s) para corrigir."
+                val oque = if (alvo == Alvo.Tudo) "Diagnóstico completo" else if (alvo is Alvo.Fluidez) "Teste de fluidez · ${alvo.nome}" else "Teste de reprodução · ${alvo.nome}"
+                val cab = if (interrompido) "$oque: interrompido (tecla Voltar) antes do fim" + (if (prob > 0) ", $prob ponto(s) até ali." else ".")
+                    else if (prob == 0) "$oque: tudo certo." else "$oque: $prob ponto(s) para corrigir."
                 relatorio = "$cab\n\n$r".trim(); problemas = prob; estado = ""; versao++
                 android.util.Log.i("LumeStar", "diagnóstico: pronto ($prob problema(s))\n$relatorio")
-                if (!BuildConfig.TESTE) try { Reporter.evento(act.applicationContext, "diagnostico", relatorio, null) } catch (e: Throwable) {} // o do teste automático não vai ao suporte
             }
         }
     }
@@ -141,33 +160,21 @@ object Diagnostico {
     private suspend fun velocidade(): Pair<Double?, String> = suspendCancellableCoroutine { c -> quickSpeed { m, por -> if (c.isActive) c.resume(m to por) } }
 
     /** Aperta uma tecla do controle dentro do app (como o usuário faria) e espera [ms]. */
-    private suspend fun tecla(act: Activity, codigo: Int, ms: Long = 400) {
+    internal suspend fun tecla(act: Activity, codigo: Int, ms: Long = 400) {
         try { act.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, codigo)); act.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, codigo)) } catch (e: Throwable) {}
         delay(ms)
     }
 
-    /** Arrasta o dedo na tela (de [de] a [ate] da altura) como o usuário faria no celular. */
-    private suspend fun arrastar(act: Activity, de: Float, ate: Float) {
-        try {
-            val v = act.window.decorView; val x = v.width / 2f; val h = v.height.toFloat(); val t0 = android.os.SystemClock.uptimeMillis()
-            fun ev(a: Int, t: Long, y: Float) = android.view.MotionEvent.obtain(t0, t, a, x, y, 0).also { e -> act.dispatchTouchEvent(e); e.recycle() }
-            ev(android.view.MotionEvent.ACTION_DOWN, t0, h * de)
-            for (i in 1..12) { delay(16); ev(android.view.MotionEvent.ACTION_MOVE, t0 + i * 16L, h * (de + (ate - de) * i / 12f)) }
-            ev(android.view.MotionEvent.ACTION_UP, t0 + 13 * 16L, h * ate)
-        } catch (e: Throwable) {}
-        delay(700)
-    }
-
     /** Mede o tempo de cada quadro (ms) enquanto [acao] roda. */
-    private suspend fun medirQuadros(acao: suspend () -> Unit): List<Int> {
+    internal suspend fun medirQuadros(teto: Int = 5000, acao: suspend () -> Unit): List<Int> {
         val l = ArrayList<Int>(); var ult = 0L; var ligado = true
         val cb = object : Choreographer.FrameCallback {
             override fun doFrame(t: Long) { if (ult != 0L) l.add(((t - ult) / 1_000_000).toInt()); ult = t; if (ligado) Choreographer.getInstance().postFrameCallback(this) }
         }
         Choreographer.getInstance().postFrameCallback(cb)
         try { acao() } finally { ligado = false }
-        // quadros de mais de 1 s são o app parado esperando a próxima tecla, não travamento
-        return l.filter { it in 1..1000 }
+        // o relógio pede quadro sem parar: um intervalo longo é tela parada de verdade. Acima do teto é o aparelho que dormiu.
+        return l.filter { it in 1..teto }
     }
 
     private suspend fun testarRadio(act: Activity): String {

@@ -67,6 +67,7 @@ fun IntroScreen(soundOn: Boolean, onDone: () -> Unit) {
     val ctx = LocalContext.current
     val done by rememberUpdatedState(onDone)
     var reserva by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { Desempenho.abertura = true; onDispose { Desempenho.abertura = false } }
     if (reserva) { IntroCanvas(soundOn, onDone); return }
     var comecou by remember { mutableStateOf(false) }
     val video = remember { videoAbertura(ctx) }

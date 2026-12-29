@@ -129,6 +129,11 @@ object Entender {
         val comum = pw.count { w -> q.any { x -> x == w || (w.length > 4 && x.startsWith(w.take(5))) } }
         return comum.toDouble() / maxOf(pw.size, q.size)
     }
+    /** "testar o aplicativo", "teste de fluidez"… e não "testar minha internet". */
+    fun pedeTeste(frase: String): Boolean {
+        val f = tira(frase); if (Regex("internet|velocidade|canal|canais").containsMatchIn(f)) return false
+        return Regex("\\b(test\\w*|diagnostic\\w*)\\b").containsMatchIn(f) && Regex("\\b(app|aplicativo|aba|abas|fluidez|filmes|series|inicio|radio|configurac\\w*|reproducao|diagnostic\\w*|travamento\\w*)\\b").containsMatchIn(f) || Regex("\\bfluidez\\b").containsMatchIn(f)
+    }
     fun <T> melhor(itens: List<Pair<T, List<String>>>, frase: String): T? {
         var best: T? = null; var n = 0.0
         for ((item, ps) in itens) for (p in ps) { val k = nota(frase, p); if (k > n) { n = k; best = item } }

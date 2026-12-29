@@ -39,14 +39,10 @@ object FundoStudio {
     }
     /** Tema Cósmico · fundo das abas (aprovado em 13/12). */
     val COSMICO_ABAS = Malha(listOf(hsl(74f, .70f, .30f), hsl(119f, .75f, .30f), hsl(284f, .65f, .28f), hsl(134f, .55f, .06f)), 276)
-    /** Tema Neon · fundo da tela de reprodução da Rádio (aprovado em 13/12). */
-    val NEON_REPRODUCAO = Malha(listOf(hsl(276f, .80f, .40f), hsl(36f, .75f, .34f), hsl(156f, .80f, .38f), hsl(276f, .50f, .06f)), 77)
     /** Configurações › Tema do app (aprovado em 13/12). */
     val APARENCIA = Malha(listOf(Color(0xFF6D3CFF), Color(0xFFFF4FD8), Color(0xFF0A0418)), 135)
     /** Rádio · tela inicial: radial roxo com estrelas (aprovado em 13/12). */
     val RADIO = listOf(0f to hsl(257f, .55f, .25f), .5f to hsl(272f, .60f, .08f), 1f to hsl(257f, .40f, .03f))
-    /** Tema Cósmico · tela de reprodução: a paisagem "Mundo" escurecida em 40%. */
-    const val COSMICO_REPRODUCAO_ESCURECER = .40f
 
     class Malha(val cores: List<Color>, val angulo: Int)
     private val POS = listOf(18f to 22f, 82f to 18f, 70f to 82f, 22f to 78f, 50f to 50f)
@@ -89,13 +85,4 @@ fun EstrelasStudio(alpha: Float = .75f) {
     var estrelas by remember { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(Unit) { estrelas = withContext(Dispatchers.Default) { try { Fundos.estrelas() } catch (e: Throwable) { null } } }
     estrelas?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = alpha) }
-}
-
-/** Imagem de cenário escurecida (fundo "imagem" do Studio com "Escurecer"). */
-@Composable
-fun FundoImagemEscura(img: Int, escurecer: Float, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize()) {
-        Image(painterResource(img), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        Box(Modifier.fillMaxSize().background(Color(0xFF050210).copy(alpha = escurecer)))
-    }
 }

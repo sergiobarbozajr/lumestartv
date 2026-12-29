@@ -389,7 +389,8 @@ private fun BotaoHud(modifier: Modifier, solido: Boolean, locked: Boolean, onCli
 /** Temas da tela de reprodução (0.16.3): Férias e Salão clássico em vídeo; "Salão clássico" substituiu "Em casa". */
 /** video: cena que fica repetindo; troca: cena que toca uma vez ao entrar e ao mudar de estação (mexer no rádio, pôr o disco). */
 class TemaRadio(val first: String, val second: String, val third: Int, val video: Int?, val troca: Int? = null)
-private val TEMAS = listOf(TemaRadio("ferias", "Férias", R.drawable.radio_ferias, R.raw.radio_ferias, R.raw.radio_ferias_troca), TemaRadio("salao", "Salão clássico", R.drawable.radio_salao, R.raw.radio_salao, R.raw.radio_salao_troca), TemaRadio("noite", "Noite", R.drawable.radio_mundo, null))
+/** Só as Férias têm vídeo; Salão clássico e Noite são cenas em pixel art ([CenaPixel]). */
+internal val TEMAS = listOf(TemaRadio("ferias", "Férias", R.drawable.radio_ferias, R.raw.radio_ferias, R.raw.radio_ferias_troca), TemaRadio("salao", "Salão clássico", R.drawable.cena_salao, null), TemaRadio("noite", "Noite", R.drawable.cena_noite_sala, null))
 
 /** Ícone da temática Férias: palmeira e sol, em traço. */
 @Composable

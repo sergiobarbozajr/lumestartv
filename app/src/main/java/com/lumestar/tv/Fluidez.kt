@@ -19,7 +19,14 @@ object Fluidez {
     @Volatile var app: android.content.Context? = null
 
     /** Novo cartão em foco: começa a vigiar do zero. */
-    fun novoFoco() { pos = null }
+    fun novoFoco() { pos = null; passoDoCartao = Sfx.passos + 1 }
+    private var passoDoCartao = -1
+    /** O foco está num cartão (capa ou canal), e não num botão? */
+    val emCartao get() = passoDoCartao == Sfx.passos
+    /** Opção de Configurações em foco na lista ("" = fora da lista). */
+    @Volatile var opcao = ""
+    /** Configurações na TV registra aqui como devolver o foco à opção aberta (o teste usa se a seta não voltar). */
+    var focarOpcao: ((String) -> Unit)? = null
 
     /** Posição (na tela) do cartão em foco, a cada vez que ele é posicionado. */
     fun posicao(p: Offset, pagina: String) {

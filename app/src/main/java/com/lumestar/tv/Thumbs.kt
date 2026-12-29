@@ -110,7 +110,7 @@ fun ThumbHost(ocupado: () -> Boolean) {
     LaunchedEffect(Unit) {
         while (true) {
             delay(1500)
-            if (ocupado() || !Thumbs.ligado) { if (player.isPlaying) player.stop(); continue }
+            if (ocupado() || Desempenho.pesado || !Thumbs.ligado) { if (player.isPlaying) player.stop(); continue }
             // usuário navegando: espera 4 s parado antes de abrir outro canal escondido (não disputa com a navegação)
             if (android.os.SystemClock.uptimeMillis() - Thumbs.ultimaTecla < 4000) continue
             val it = Thumbs.proximo() ?: continue

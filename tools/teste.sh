@@ -123,21 +123,23 @@ key KEYCODE_DPAD_CENTER 3
 shot "filme_detalhe"
 key KEYCODE_BACK 1.5
 abre --es abrir "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_1MB.mp4"
-sleep 5
+sleep 4
 shot "reproduzindo_filme"
 key KEYCODE_DPAD_CENTER 1.5
 shot "filme_pausado"
-for i in 1 2 3 4; do key KEYCODE_DPAD_RIGHT 0.4; done
-key KEYCODE_DPAD_CENTER 1.5
-shot "player_painel_imagem"
-key KEYCODE_BACK 1
-for i in 1 2 3; do key KEYCODE_DPAD_RIGHT 0.4; done
-key KEYCODE_DPAD_CENTER 1.5
-shot "player_painel_som"
-key KEYCODE_BACK 1
-key KEYCODE_DPAD_RIGHT 0.4
-key KEYCODE_DPAD_CENTER 1.5
+# ▼ chega na linha do tempo; ▶ ▶ escolhe o momento (o balão mostra) e o vídeo vai para lá sozinho
+key KEYCODE_DPAD_DOWN 0.4; key KEYCODE_DPAD_LEFT 0.1; key KEYCODE_DPAD_RIGHT 0.2; shot "player_escolhendo_momento"
+sleep 1; key KEYCODE_DPAD_UP 0.4
+# ◀ ◀ sai da barra para o trilho (cai em Sair, o mais perto); ▲ sobe pelas ferramentas
+for i in 1 2 3 4 5 6 7; do key KEYCODE_DPAD_LEFT 0.3; done
+for i in 1 2 3; do key KEYCODE_DPAD_UP 0.3; done; key KEYCODE_DPAD_CENTER 1.5
 shot "player_painel_legendas"
+key KEYCODE_BACK 0.6; key KEYCODE_DPAD_UP 0.3; key KEYCODE_DPAD_CENTER 1.5
+shot "player_painel_som"
+key KEYCODE_BACK 0.6; key KEYCODE_DPAD_UP 0.3; key KEYCODE_DPAD_UP 0.3; key KEYCODE_DPAD_CENTER 1.5
+shot "player_painel_imagem"
+sleep 9; shot "player_painel_sumiu"
+key KEYCODE_DPAD_UP 1; shot "player_painel_voltou"
 key KEYCODE_BACK 1; key KEYCODE_BACK 1; key KEYCODE_BACK 1.5
 etapa "configurações novas da entrega 3"
 # configurações novas da entrega 3
@@ -173,6 +175,8 @@ abre --es pagina radio --es radio MUNDO
 sleep 8; shot "radio_mundo_1"; sleep 2; shot "radio_mundo_2"
 abre --es pagina radio --es radio reproducao
 sleep 6; shot "radio_reproducao"
+# os blocos ficam escondidos: seta para a direita chega no botão Opções e OK mostra
+key KEYCODE_DPAD_RIGHT 1; key KEYCODE_DPAD_CENTER 2; shot "radio_reproducao_blocos"
 abre --es pagina modelos
 sleep 4; shot "modelos_galeria"
 abre --es pagina assistente
@@ -465,7 +469,7 @@ for modo in tv celular; do
 etapa "diagnóstico completo do Assistente IA no modo $modo (o app anda sozinho e gera o relatório)"
 limpa
 adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity --ez sem_abertura true --es modo $modo --ez diagnostico true > /dev/null
-for i in $(seq 1 60); do adb logcat -d | grep -q "diagnóstico: pronto" && break; sleep 5; done
+for i in $(seq 1 96); do adb logcat -d | grep -q "diagnóstico: pronto" && break; sleep 5; done
 adb logcat -d -v raw -s LumeStar | sed -n '/diagnóstico: pronto/,$p' > teste/diagnostico_$modo.txt
 shot "diagnostico_assistente_$modo"
 if grep -q "diagnóstico: pronto" teste/diagnostico_$modo.txt && grep -q "FLUIDEZ" teste/diagnostico_$modo.txt && grep -q "REPRODUÇÃO" teste/diagnostico_$modo.txt; then
@@ -473,7 +477,7 @@ if grep -q "diagnóstico: pronto" teste/diagnostico_$modo.txt && grep -q "FLUIDE
   grep -E "^(⚠|✓)" teste/diagnostico_$modo.txt | head -12 | sed 's/^/     /' >> teste/resumo_extra.txt
 else
   adb logcat -d -v time -s LumeStar AndroidRuntime | tail -40 > teste/diagnostico_${modo}_log.txt
-  echo "FALHOU diagnóstico completo do Assistente ($modo) não terminou" >> teste/resumo_extra.txt; echo "diagnóstico do Assistente ($modo) não terminou em 5 min" >> teste/falhou.txt
+  echo "FALHOU diagnóstico completo do Assistente ($modo) não terminou" >> teste/resumo_extra.txt; echo "diagnóstico do Assistente ($modo) não terminou em 8 min" >> teste/falhou.txt
 fi
 done
 

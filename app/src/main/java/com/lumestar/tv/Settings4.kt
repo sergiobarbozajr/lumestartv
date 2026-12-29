@@ -103,7 +103,8 @@ fun AiImagePanel(st: AppState, locked: Boolean) {
         T("✦ Aplicado só a Filmes e Séries", 12, Color(0xFFD7C6FF), FontWeight.SemiBold)
     }
     T("A IA observa a cena e ajusta a cor na hora: identifica pessoas, paisagem, objetos e ambiente, e realça com cores vivas mantendo os tons reais. A análise usa uma amostra pequena da imagem a cada 2 segundos, somada ao hardware da TV, por isso é instantânea. A TV ao vivo vai direto para a TV, leve e com troca de canal na hora.", 13, C.muted, lineHeight = 19)
-    Opts("IA de imagem", AI_UP, if (PP.aiUp == "off") "off" else "auto", locked) { PP.aiUp = it }
+    Opts("IA de imagem", Desempenho.opcoesIa, Desempenho.opcaoIa, locked) { PP.aiUp = it }
+    if (Desempenho.celular && !BuildConfig.TIER_FULL) T("Versão Lite no celular: no Automático o vídeo vai direto para a tela, com a maior fluidez e menos aquecimento. A versão Full já usa a IA de imagem.", 12, C.muted, lineHeight = 17)
     T(ImageAi.resumoAuto() + " Se a TV perder quadros ou esquentar, a IA desce sozinha e sobe de novo quando estabiliza.", 12, C.ok, lineHeight = 17)
     KV(listOf(
         "Cena detectada agora" to if (SceneAi.on && SceneAi.scene.isNotBlank()) SceneAi.scene else "abra um filme ou série",

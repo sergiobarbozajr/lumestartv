@@ -19,6 +19,7 @@ class MainActivity : ComponentActivity() {
         @Suppress("DEPRECATION")
         // atalho de teste: --es modo tv | celular
         phone = when (intent?.getStringExtra("modo")) { "tv" -> false; "celular" -> true; else -> isPhone(this) }
+        Desempenho.celular = phone
         if (phone) {
             // celular: em pé, com as barras do sistema; o conteúdo desenha por baixo delas (padding nas telas)
             // gira sozinho; já abre deitado, para a abertura e os filmes
@@ -44,7 +45,7 @@ class MainActivity : ComponentActivity() {
             if (GpuProbe.result == null) {
                 // com vídeo aberto, espera: o teste ocupa a placa por alguns segundos e travava o vídeo em TVs fracas
                 val h = android.os.Handler(mainLooper)
-                val sonda = object : Runnable { override fun run() { if (VideoOut.tocando) h.postDelayed(this, 60_000) else GpuProbe.run(PP.sp, BuildConfig.VERSION_NAME) } }
+                val sonda = object : Runnable { override fun run() { if (Desempenho.pesado) h.postDelayed(this, 60_000) else GpuProbe.run(PP.sp, BuildConfig.VERSION_NAME) } }
                 h.postDelayed(sonda, 20_000)
             }
         }

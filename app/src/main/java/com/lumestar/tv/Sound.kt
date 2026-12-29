@@ -521,7 +521,9 @@ object Sfx {
         try { if (tick == null) tick = make(Synth.tickPcm()); if (ok == null) ok = make(Synth.okPcm()); if (kbT == null) kbT = make(Synth.kbPcm()) } catch (e: Throwable) {}
     }
 
-    fun tick() { if (enabled && gain > 0f) exec.execute { tick?.let { replay(it) } } }
+    /** Sobe a cada mudança de foco (todo elemento focável avisa aqui), mesmo com os sons desligados: o teste da assistente sabe se a tecla andou. */
+    @Volatile var passos = 0
+    fun tick() { passos++; if (enabled && gain > 0f) exec.execute { tick?.let { replay(it) } } }
     fun ok() { if (enabled && gain > 0f) exec.execute { ok?.let { replay(it) } } }
     fun kb() { if (enabled && gain > 0f) exec.execute { kbT?.let { replay(it) } } }
 
