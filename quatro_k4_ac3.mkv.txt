@@ -1,0 +1,7 @@
+12-29 14:58:42.288  8536  8581 I LumeStar: 4k: pronto 1280x720
+12-29 14:58:44.341  9253  9298 I LumeStar: 4k: 640x272 -> 1280x544 video/avc 9000 kbps
+12-29 14:58:45.989  9253  9253 W LumeStar: 4k: falhou
+12-29 14:58:45.989  9253  9253 W LumeStar: androidx.media3.transformer.ExportException: AudioDecoder error: format=Format(2, null, null, audio/ac3, null, -1, und, [-1, -1, -1.0, null], [1, 44100])
+12-29 14:58:45.989  9253  9253 W LumeStar: 	at androidx.media3.transformer.DefaultDecoderFactory.createExportException(DefaultDecoderFactory.java:260)
+12-29 14:58:45.989  9253  9253 W LumeStar: Caused by: java.lang.IllegalArgumentException: No decoders for format
+12-29 14:59:13.471  9253  9298 I LumeStar: 4k: pronto 1280x544

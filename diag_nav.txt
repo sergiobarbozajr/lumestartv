@@ -1,0 +1,17 @@
+menu inicio  →  botão ▶ Assistir  ←  menu inicio
+menu pesquisa  →  saiu do menu (pesquisa)  ←  menu pesquisa
+menu aovivo  →  botão ▶ Assistir ao vivo  ←  menu aovivo
+menu lista  →  lupa  ←  menu lista
+menu streaming  →  saiu do menu (streaming)  ←  menu streaming
+menu lancamentos  →  botão ▶ Assistir  ←  menu lancamentos
+menu filmes  →  botão ▶ Assistir  ←  menu filmes
+menu series  →  botão ▶ Assistir  ←  menu series
+menu novelas  →  lupa  ←  menu novelas
+menu infantil  →  botão ▶ Assistir  ←  menu infantil
+menu documentarios  →  botão ▶ Assistir  ←  menu documentarios
+menu esportes  →  botão ▶ Assistir ao vivo  ←  menu esportes
+menu noticias  →  botão ▶ Assistir ao vivo  ←  menu noticias
+menu musicas  →  cartão  ←  menu musicas
+menu radio  →  rádio 1  ←  menu radio
+menu assistente  →  botão Testar o aplicativo  ←  menu assistente
+menu config  →  opção contas  ←  menu config

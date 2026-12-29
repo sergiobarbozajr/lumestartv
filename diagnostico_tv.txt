@@ -1,0 +1,74 @@
+diagnóstico: pronto (2 problema(s))
+Diagnóstico completo: 2 ponto(s) para corrigir.
+
+LumeStarTV 0.16.8-lite · unknown Android SDK built for x86_64 · Android 11 (API 30) · chip ranchu
+Memória do app: 18 de 576 MB · modo Modo completo automático · 2986 MB de RAM
+Tela: 60 Hz de 60 (quadro lento = mais de 34 ms) · tema Cosmos
+Desempenho: telas leves (enfeites até 30 quadros/s) · vídeo: com IA de imagem · versão Lite
+Conta: fora da conta · sincronização ainda não sincronizou · versão no painel conferida pelo app
+Som: modo auto · vídeo auto
+Ajuste de som: desligado
+Internet: 389.1 Mbps
+Listas: 409 itens (383 canais, 24 filmes, 2 episódios de série)
+
+FLUIDEZ (o app andou sozinho pelas abas)
+⚠ Início: 99.5% dos quadros no tempo · quadro mais lento 266 ms (descendo do bloco 5) · 1 travada(s)
+   travou descendo do bloco 5: 266 ms
+✓ TV ao vivo: 99.7% dos quadros no tempo · quadro mais lento 133 ms (descendo do bloco 2) · nenhuma travada
+✓ Filmes: 100.0% dos quadros no tempo · quadro mais lento 33 ms · nenhuma travada
+✓ Séries: 99.2% dos quadros no tempo · quadro mais lento 166 ms (descendo do bloco 3) · nenhuma travada
+✓ Rádio: 100.0% dos quadros no tempo · quadro mais lento 16 ms · nenhuma travada
+✓ Configurações: 99.1% dos quadros no tempo · quadro mais lento 83 ms (descendo a lista de Configurações) · nenhuma travada
+
+REPRODUÇÃO
+✓ Canal ao vivo "Adesso TV" tocou
+   vídeo: video/avc · avc1.42C01F · 1280x720 · decodificador OMX.android.goldfish.h264.decoder · 0 quadros perdidos
+   som: audio/mp4a-latm · mp4a.40.2 · 2 canais · 48000 Hz · decodificador c2.android.aac.decoder
+✓ Filme/série "Big Buck Bunny (2008)" tocou
+   vídeo: video/avc · avc1.42C01E · 640x360 · decodificador OMX.android.goldfish.h264.decoder · 0 quadros perdidos
+   som: audio/mp4a-latm · mp4a.40.2 · 2 canais · 44100 Hz · decodificador c2.android.aac.decoder
+⚠ Rádio: sem rádio favorita para testar (marque uma com ♥ que eu testo ela)
+
+REGISTRO (últimos avisos e erros do app)
+12-29 15:11:03.605 W/Codec2Client(16629): query -- param skipped: index = 1342179345.
+12-29 15:11:03.605 W/Codec2Client(16629): query -- param skipped: index = 2415921170.
+12-29 15:11:03.605 W/Codec2Client(16629): query -- param skipped: index = 1610614798.
+12-29 15:11:03.606 E/FMQ     (16629): grantorIdx must be less than 3
+12-29 15:11:03.606 E/FMQ     (16629): grantorIdx must be less than 3
+12-29 15:11:03.607 E/ion     (16629): ioctl c0044901 failed with code -1: Inappropriate ioctl for device
+12-29 15:11:03.607 E/FMQ     (16629): grantorIdx must be less than 3
+12-29 15:11:03.609 E/FMQ     (16629): grantorIdx must be less than 3
+12-29 15:11:17.979 E/EGL_emulation(16629): eglQueryContext 32c0  EGL_BAD_ATTRIBUTE
+12-29 15:11:17.979 E/EGL_emulation(16629): tid 16816: eglQueryContext(2019): error 0x3004 (EGL_BAD_ATTRIBUTE)
+12-29 15:11:17.983 W/Codec2Client(16629): query -- param skipped: index = 1342179345.
+12-29 15:11:17.983 W/Codec2Client(16629): query -- param skipped: index = 2415921170.
+12-29 15:11:17.983 W/Codec2Client(16629): query -- param skipped: index = 1610614798.
+12-29 15:11:18.814 E/ACodec  (16629): [OMX.google.hevc.decoder] setPortMode on output to DynamicANWBuffer failed w/ err -1010
+12-29 15:11:18.827 W/Codec2Client(16629): query -- param skipped: index = 1107298332.
+12-29 15:11:18.828 W/Codec2Client(16629): query -- param skipped: index = 1342179345.
+12-29 15:11:18.828 W/Codec2Client(16629): query -- param skipped: index = 2415921170.
+12-29 15:11:18.828 W/Codec2Client(16629): query -- param skipped: index = 1610614798.
+12-29 15:11:18.829 E/FMQ     (16629): grantorIdx must be less than 3
+12-29 15:11:18.829 E/FMQ     (16629): grantorIdx must be less than 3
+12-29 15:11:18.830 E/FMQ     (16629): grantorIdx must be less than 3
+12-29 15:11:18.831 E/FMQ     (16629): grantorIdx must be less than 3
+12-29 15:11:19.824 W/Codec2Client(16629): query -- param skipped: index = 1342179345.
+12-29 15:11:19.824 W/Codec2Client(16629): query -- param skipped: index = 2415921170.
+12-29 15:11:19.824 W/Codec2Client(16629): query -- param skipped: index = 1610614798.
+12-29 15:11:20.983 E/ACodec  (16629): [OMX.android.goldfish.h264.decoder] setPortMode on output to DynamicANWBuffer failed w/ err -1010
+12-29 15:11:21.043 W/Codec2Client(16629): query -- param skipped: index = 1107298332.
+12-29 15:11:21.043 W/CCodec  (16629): This behavior is subject to change. It is recommended that app developers double check whether the requested max input size is in reasonable range.
+12-29 15:11:21.044 W/Codec2Client(16629): query -- param skipped: index = 1342179345.
+12-29 15:11:21.044 W/Codec2Client(16629): query -- param skipped: index = 2415921170.
+12-29 15:11:21.044 W/Codec2Client(16629): query -- param skipped: index = 1610614798.
+12-29 15:11:21.044 E/FMQ     (16629): grantorIdx must be less than 3
+12-29 15:11:21.044 E/FMQ     (16629): grantorIdx must be less than 3
+12-29 15:11:21.045 E/FMQ     (16629): grantorIdx must be less than 3
+12-29 15:11:21.047 E/FMQ     (16629): grantorIdx must be less than 3
+12-29 15:11:35.476 E/EGL_emulation(16629): eglQueryContext 32c0  EGL_BAD_ATTRIBUTE
+12-29 15:11:35.476 E/EGL_emulation(16629): tid 16898: eglQueryContext(2019): error 0x3004 (EGL_BAD_ATTRIBUTE)
+12-29 15:11:35.483 W/Codec2Client(16629): query -- param skipped: index = 1342179345.
+12-29 15:11:35.483 W/Codec2Client(16629): query -- param skipped: index = 2415921170.
+12-29 15:11:35.483 W/Codec2Client(16629): query -- param skipped: index = 1610614798.
+foco: saiu do menu (assistente)
+foco: botão Sim, enviar
