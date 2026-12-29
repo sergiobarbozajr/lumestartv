@@ -1,0 +1,10 @@
+12-29 15:02:18.980 10662 10662 I LumeStar: foco: saiu do menu (config)
+12-29 15:02:18.980 10662 10662 I LumeStar: foco: menu sair
+12-29 15:02:24.697 11641 11641 I LumeStar: foco: menu filmes
+12-29 15:02:28.691 11641 11641 I LumeStar: foco: saiu do menu (filmes)
+12-29 15:02:28.692 11641 11641 I LumeStar: foco: botão ▶ Assistir
+12-29 15:02:30.537 11641 11641 I LumeStar: foco: chip ▾  Todos · 7
+12-29 15:02:31.992 11641 11641 I LumeStar: filtro: aberto
+12-29 15:02:32.029 11641 11641 I LumeStar: foco: filtro Todos
+12-29 15:02:33.727 11641 11641 I LumeStar: foco: filtro Outros
+12-29 15:02:35.994 11641 11641 I LumeStar: filtro: escolhido Outros

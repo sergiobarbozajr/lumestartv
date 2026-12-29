@@ -1,0 +1,27 @@
+12-29 14:56:37.322  8319  8319 I ffmpeg-kit: Loading ffmpeg-kit.
+12-29 14:56:37.329  8319  8319 I ffmpeg-kit: Loaded ffmpeg-kit-min-x86_64-6.0-20261111.
+12-29 14:56:37.329  8319  8319 I LumeStar: conversor: oferta video (trilha de vídeo sem suporte)
+12-29 14:56:37.372  8319  8406 D ffmpeg-kit: Async callback block started.
+12-29 14:56:37.448  8319  8319 I LumeStar: conversor: oferta video (trilha de vídeo sem suporte)
+12-29 14:56:37.525  8319  8319 I LumeStar: conversor: oferta video (trilha de vídeo sem suporte)
+12-29 14:56:48.950  8319  8436 I LumeStar: conversor: começando com mpeg4
+12-29 14:56:49.008  8319  8438 W LumeStar: proxy local: Connection reset
+12-29 14:56:49.348  8319  8406 I ffmpeg-kit: [hls @ 0x7835cea35fc0] Opening '/data/user/0/com.lumestar.tv/cache/conversao/p00000.m4s' for writing
+12-29 14:56:49.348  8319  8406 I ffmpeg-kit: [hls @ 0x7835cea35fc0] Opening '/data/user/0/com.lumestar.tv/cache/conversao/saida.m3u8.tmp' for writing
+12-29 14:56:49.621  8319  8406 I ffmpeg-kit: [hls @ 0x7835cea35fc0] Opening '/data/user/0/com.lumestar.tv/cache/conversao/p00001.m4s' for writing
+12-29 14:56:49.621  8319  8406 I ffmpeg-kit: [hls @ 0x7835cea35fc0] Opening '/data/user/0/com.lumestar.tv/cache/conversao/saida.m3u8.tmp' for writing
+12-29 14:56:49.765  8319  8406 I ffmpeg-kit: [hls @ 0x7835cea35fc0] Opening '/data/user/0/com.lumestar.tv/cache/conversao/p00002.m4s' for writing
+12-29 14:56:49.765  8319  8406 I ffmpeg-kit: [hls @ 0x7835cea35fc0] Opening '/data/user/0/com.lumestar.tv/cache/conversao/saida.m3u8.tmp' for writing
+12-29 14:56:50.000  8319  8406 I ffmpeg-kit: [hls @ 0x7835cea35fc0] Opening '/data/user/0/com.lumestar.tv/cache/conversao/p00003.m4s' for writing
+12-29 14:56:50.001  8319  8406 I ffmpeg-kit: [hls @ 0x7835cea35fc0] Opening '/data/user/0/com.lumestar.tv/cache/conversao/saida.m3u8.tmp' for writing
+12-29 14:56:50.248  8319  8406 I ffmpeg-kit: [hls @ 0x7835cea35fc0] Opening '/data/user/0/com.lumestar.tv/cache/conversao/p00004.m4s' for writing
+12-29 14:56:50.249  8319  8406 I ffmpeg-kit: [hls @ 0x7835cea35fc0] Opening '/data/user/0/com.lumestar.tv/cache/conversao/saida.m3u8.tmp' for writing
+12-29 14:56:50.365  8319  8406 I ffmpeg-kit: [hls @ 0x7835cea35fc0] Opening '/data/user/0/com.lumestar.tv/cache/conversao/p00005.m4s' for writing
+12-29 14:56:50.366  8319  8406 I ffmpeg-kit: [hls @ 0x7835cea35fc0] Opening '/data/user/0/com.lumestar.tv/cache/conversao/saida.m3u8.tmp' for writing
+12-29 14:56:50.661  8319  8406 I ffmpeg-kit: [hls @ 0x7835cea35fc0] Opening '/data/user/0/com.lumestar.tv/cache/conversao/p00006.m4s' for writing
+12-29 14:56:50.661  8319  8406 I ffmpeg-kit: [hls @ 0x7835cea35fc0] Opening '/data/user/0/com.lumestar.tv/cache/conversao/saida.m3u8.tmp' for writing
+12-29 14:56:50.896  8319  8406 I ffmpeg-kit: [hls @ 0x7835cea35fc0] Opening '/data/user/0/com.lumestar.tv/cache/conversao/p00007.m4s' for writing
+12-29 14:56:50.896  8319  8406 I ffmpeg-kit: [hls @ 0x7835cea35fc0] Opening '/data/user/0/com.lumestar.tv/cache/conversao/saida.m3u8.tmp' for writing
+12-29 14:56:51.013  8319  8406 I ffmpeg-kit: [hls @ 0x7835cea35fc0] Opening '/data/user/0/com.lumestar.tv/cache/conversao/p00008.m4s' for writing
+12-29 14:56:51.013  8319  8406 I ffmpeg-kit: [hls @ 0x7835cea35fc0] Opening '/data/user/0/com.lumestar.tv/cache/conversao/saida.m3u8.tmp' for writing
+12-29 14:57:21.724  8319  8319 I LumeStar: conversor: tocando o vídeo convertido

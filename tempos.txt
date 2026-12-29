@@ -1,0 +1,14 @@
+abertura_01 1462 ms
+abertura_02 2652 ms
+abertura_03 3682 ms
+abertura_04 4697 ms
+abertura_05 5731 ms
+abertura_06 6756 ms
+abertura_07 7792 ms
+abertura_08 8823 ms
+abertura_09 9854 ms
+abertura_10 10879 ms
+abertura_11 11909 ms
+abertura_12 13001 ms
+abertura_13 14131 ms
+abertura_14 15224 ms

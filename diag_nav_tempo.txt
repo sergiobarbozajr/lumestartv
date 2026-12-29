@@ -1,0 +1,86 @@
+12-29 15:00:51.805 I/LumeStar(10662): versões agrupadas: 44 títulos em 409 itens
+12-29 15:00:55.439 I/LumeStar(10662): foco: menu inicio
+12-29 15:00:55.757 I/LumeStar(10662): versões agrupadas: 44 títulos em 409 itens
+12-29 15:00:57.402 I/LumeStar(10662): foco: saiu do menu (inicio)
+12-29 15:00:57.402 I/LumeStar(10662): foco: botão ▶ Assistir
+12-29 15:00:59.291 I/LumeStar(10662): foco: menu inicio
+12-29 15:01:00.840 I/LumeStar(10662): foco: saiu do menu (inicio)
+12-29 15:01:00.840 I/LumeStar(10662): foco: menu pesquisa
+12-29 15:01:02.282 I/LumeStar(10662): foco: saiu do menu (pesquisa)
+12-29 15:01:04.136 I/LumeStar(10662): foco: menu pesquisa
+12-29 15:01:05.683 I/LumeStar(10662): foco: saiu do menu (pesquisa)
+12-29 15:01:05.683 I/LumeStar(10662): foco: menu aovivo
+12-29 15:01:07.136 I/LumeStar(10662): foco: saiu do menu (aovivo)
+12-29 15:01:07.136 I/LumeStar(10662): foco: botão ▶ Assistir ao vivo
+12-29 15:01:08.995 I/LumeStar(10662): foco: menu aovivo
+12-29 15:01:10.541 I/LumeStar(10662): foco: saiu do menu (aovivo)
+12-29 15:01:10.542 I/LumeStar(10662): foco: menu lista
+12-29 15:01:11.988 I/LumeStar(10662): foco: saiu do menu (lista)
+12-29 15:01:11.988 I/LumeStar(10662): foco: lupa
+12-29 15:01:13.850 I/LumeStar(10662): foco: menu lista
+12-29 15:01:15.408 I/LumeStar(10662): foco: saiu do menu (lista)
+12-29 15:01:15.408 I/LumeStar(10662): foco: menu streaming
+12-29 15:01:16.861 I/LumeStar(10662): foco: saiu do menu (streaming)
+12-29 15:01:18.713 I/LumeStar(10662): foco: menu streaming
+12-29 15:01:20.261 I/LumeStar(10662): foco: saiu do menu (streaming)
+12-29 15:01:20.262 I/LumeStar(10662): foco: menu lancamentos
+12-29 15:01:21.721 I/LumeStar(10662): foco: saiu do menu (lancamentos)
+12-29 15:01:21.721 I/LumeStar(10662): foco: botão ▶ Assistir
+12-29 15:01:23.569 I/LumeStar(10662): foco: menu lancamentos
+12-29 15:01:25.121 I/LumeStar(10662): foco: saiu do menu (lancamentos)
+12-29 15:01:25.121 I/LumeStar(10662): foco: menu filmes
+12-29 15:01:26.566 I/LumeStar(10662): foco: saiu do menu (filmes)
+12-29 15:01:26.567 I/LumeStar(10662): foco: botão ▶ Assistir
+12-29 15:01:28.433 I/LumeStar(10662): foco: menu filmes
+12-29 15:01:29.998 I/LumeStar(10662): foco: saiu do menu (filmes)
+12-29 15:01:29.998 I/LumeStar(10662): foco: menu series
+12-29 15:01:31.448 I/LumeStar(10662): foco: saiu do menu (series)
+12-29 15:01:31.448 I/LumeStar(10662): foco: botão ▶ Assistir
+12-29 15:01:33.313 I/LumeStar(10662): foco: menu series
+12-29 15:01:34.857 I/LumeStar(10662): foco: saiu do menu (series)
+12-29 15:01:34.857 I/LumeStar(10662): foco: menu novelas
+12-29 15:01:36.318 I/LumeStar(10662): foco: saiu do menu (novelas)
+12-29 15:01:36.318 I/LumeStar(10662): foco: lupa
+12-29 15:01:38.184 I/LumeStar(10662): foco: menu novelas
+12-29 15:01:39.745 I/LumeStar(10662): foco: saiu do menu (novelas)
+12-29 15:01:39.745 I/LumeStar(10662): foco: menu infantil
+12-29 15:01:41.198 I/LumeStar(10662): foco: saiu do menu (infantil)
+12-29 15:01:41.199 I/LumeStar(10662): foco: botão ▶ Assistir
+12-29 15:01:43.057 I/LumeStar(10662): foco: menu infantil
+12-29 15:01:44.619 I/LumeStar(10662): foco: saiu do menu (infantil)
+12-29 15:01:44.619 I/LumeStar(10662): foco: menu documentarios
+12-29 15:01:46.080 I/LumeStar(10662): foco: saiu do menu (documentarios)
+12-29 15:01:46.080 I/LumeStar(10662): foco: botão ▶ Assistir
+12-29 15:01:47.939 I/LumeStar(10662): foco: menu documentarios
+12-29 15:01:49.493 I/LumeStar(10662): foco: saiu do menu (documentarios)
+12-29 15:01:49.493 I/LumeStar(10662): foco: menu esportes
+12-29 15:01:50.940 I/LumeStar(10662): foco: saiu do menu (esportes)
+12-29 15:01:50.940 I/LumeStar(10662): foco: botão ▶ Assistir ao vivo
+12-29 15:01:52.805 I/LumeStar(10662): foco: menu esportes
+12-29 15:01:54.358 I/LumeStar(10662): foco: saiu do menu (esportes)
+12-29 15:01:54.358 I/LumeStar(10662): foco: menu noticias
+12-29 15:01:55.956 I/LumeStar(10662): foco: saiu do menu (noticias)
+12-29 15:01:55.956 I/LumeStar(10662): foco: botão ▶ Assistir ao vivo
+12-29 15:01:57.808 I/LumeStar(10662): foco: menu noticias
+12-29 15:01:59.363 I/LumeStar(10662): foco: saiu do menu (noticias)
+12-29 15:01:59.363 I/LumeStar(10662): foco: menu musicas
+12-29 15:02:00.843 I/LumeStar(10662): foco: saiu do menu (musicas)
+12-29 15:02:00.844 I/LumeStar(10662): foco: cartão
+12-29 15:02:02.697 I/LumeStar(10662): foco: menu musicas
+12-29 15:02:04.255 I/LumeStar(10662): foco: saiu do menu (musicas)
+12-29 15:02:04.255 I/LumeStar(10662): foco: menu radio
+12-29 15:02:05.728 I/LumeStar(10662): foco: saiu do menu (radio)
+12-29 15:02:05.728 I/LumeStar(10662): foco: rádio 1
+12-29 15:02:07.591 I/LumeStar(10662): foco: menu radio
+12-29 15:02:09.164 I/LumeStar(10662): foco: saiu do menu (radio)
+12-29 15:02:09.164 I/LumeStar(10662): foco: menu assistente
+12-29 15:02:10.641 I/LumeStar(10662): foco: saiu do menu (assistente)
+12-29 15:02:10.641 I/LumeStar(10662): foco: botão Testar o aplicativo
+12-29 15:02:12.509 I/LumeStar(10662): foco: menu assistente
+12-29 15:02:14.067 I/LumeStar(10662): foco: saiu do menu (assistente)
+12-29 15:02:14.067 I/LumeStar(10662): foco: menu config
+12-29 15:02:15.555 I/LumeStar(10662): foco: saiu do menu (config)
+12-29 15:02:15.555 I/LumeStar(10662): foco: opção contas
+12-29 15:02:17.412 I/LumeStar(10662): foco: menu config
+12-29 15:02:18.980 I/LumeStar(10662): foco: saiu do menu (config)
+12-29 15:02:18.980 I/LumeStar(10662): foco: menu sair
