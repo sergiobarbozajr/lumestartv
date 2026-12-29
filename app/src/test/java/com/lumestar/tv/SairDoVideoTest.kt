@@ -13,7 +13,8 @@ class SairDoVideoTest : ComControle() {
     @Test fun oControleChegaNoSairESaiDoVideo() {
         assumeTrue("rodar com -Pteste", BuildConfig.TESTE)
         val a = abrir("filmes", "http://127.0.0.1:9/a.mp4") { filmes() }.get(); assertTrue("o vídeo tem de estar aberto", temVideo(a.window.decorView))
-        tecla(KeyEvent.KEYCODE_DPAD_DOWN, 300); repeat(4) { if ("Sair" !in focoEm()) tecla(KeyEvent.KEYCODE_DPAD_UP, 400) }
+        ate { naTela().none { it == "Sair" } }; tecla(KeyEvent.KEYCODE_DPAD_DOWN, 300) // o painel já sumiu: o botão traz de volta
+        repeat(4) { if (!focoEm().startsWith("trilho")) tecla(KeyEvent.KEYCODE_DPAD_LEFT, 300) }; repeat(4) { if ("Sair" !in focoEm()) tecla(KeyEvent.KEYCODE_DPAD_DOWN, 300) }
         assertTrue("foco em: ${registro().filter { it.startsWith("foco") }.takeLast(6)}", "Sair" in focoEm())
         tecla(KeyEvent.KEYCODE_DPAD_CENTER, 1200); assertTrue("o vídeo tem de fechar", !temVideo(a.window.decorView))
     }

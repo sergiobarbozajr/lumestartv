@@ -132,6 +132,12 @@ private val IC = mapOf(
     "voltar" to "M15 5l-7 7 7 7",
     "olho_off" to "M3 3l18 18M10.6 6.2A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a15 15 0 0 1-3.2 3.7M6.6 6.6C4.3 8.1 3 12 3 12s4 6 9 6c1.6 0 3-.4 4.3-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2",
     "lista" to "M4 6h16M4 12h16M4 18h16",
+    // painel do vídeo: imagem, tela, legendas, faixa de áudio e sincronia
+    "sol" to "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8",
+    "expandir" to "M4 9V5h5M15 5h5v4M20 15v4h-5M9 19H4v-4",
+    "cc" to "M3 6h18v12H3zM7 11h4M7 14.5h7M14 11h3",
+    "microfone" to "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4M9 21h6",
+    "relogio" to "M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16zM12 8v4.5l3 2",
     "vidro" to "M5 4h14v16H5zM8 8l3-3M8 13l7-7M11 17l7-7",
     "bell" to "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0",
     "volume" to "M4 9.5h3.5L12 6v12l-4.5-3.5H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11",

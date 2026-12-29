@@ -56,6 +56,10 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
@@ -295,8 +299,9 @@ private class Engine(ctx: android.content.Context, cacheMs: Int, live: Boolean =
 }
 
 /**
- * Reprodutor completo. Com os botões escondidos: OK pausa, ◀ ▶ voltam/avançam 10 s, ▲ ▼ mostram os botões.
- * Com os botões à mostra: navegue e abra os painéis Imagem, Tela, Som, Legendas e Áudio. Voltar fecha painel, botões e depois o vídeo.
+ * Reprodutor completo. O painel (trilho, bloco e barra) some sozinho e volta com qualquer botão ou, no celular, tocando na tela.
+ * Escondido: OK também pausa e ◀ ▶ já começam a escolher o momento na barra; ao vivo, ▲ ▼ trocam de canal.
+ * Voltar: desiste da escolha na barra, fecha o bloco, esconde o painel e depois sai do vídeo.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -322,6 +327,9 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
     var showUi by remember { mutableStateOf(true) }
     var touch by remember { mutableIntStateOf(0) }
     var panel by remember { mutableStateOf<String?>(null) }
+    var alvo by remember { mutableLongStateOf(-1L) }        // momento que está sendo escolhido na barra (-1 = nenhum)
+    var alvoId by remember { mutableIntStateOf(0) }
+    var dedo by remember { mutableStateOf(false) }          // dedo na tela: o painel não some no meio do gesto
     var attempt by remember { mutableIntStateOf(0) }
     var startAt by remember { mutableLongStateOf(req.start) }
     var vol by remember { mutableFloatStateOf(1f) }
@@ -365,6 +373,9 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
     val rootFocus = remember { FocusRequester() }
     val playFocus = remember { FocusRequester() }
     val panelFocus = remember { FocusRequester() }
+    val barraFocus = remember { FocusRequester() }
+    val trilho = remember { HashMap<String, FocusRequester>() }
+    var querFoco by remember { mutableStateOf<FocusRequester?>(null) }
     val holder = remember { arrayOfNulls<Any>(4) } // [container, textureView, subtitleView, audioFx]
     fun say(m: String) { osd = m; osdId++ }
     fun tv() = holder[1] as? TextureView
@@ -751,21 +762,35 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
         Reporter.evento(ctx, "teste-desempenho", res, null)
         testeMsg = "$res\n\nAperte Voltar para sair."
     }
-    LaunchedEffect(showUi, touch, panel) {
-        if (showUi && panel == null) { delay(5000); showUi = false; try { rootFocus.requestFocus() } catch (e: Exception) {} }
+    // o painel some sozinho (com um bloco aberto, um pouco depois: dá tempo de ler as opções). Volta como estava.
+    LaunchedEffect(showUi, touch, panel, dedo, alvo, st.kb) {
+        if (showUi && !dedo && alvo < 0 && st.kb == null) { delay(if (panel == null) 5000 else 8000); showUi = false; try { rootFocus.requestFocus() } catch (e: Exception) {} }
     }
+    LaunchedEffect(querFoco) { val q = querFoco ?: return@LaunchedEffect; for (i in 0 until 3) { delay(60); try { q.requestFocus(); break } catch (e: Exception) {} }; querFoco = null }
     LaunchedEffect(wantPlay) { repeat(3) { delay(60); try { playFocus.requestFocus(); return@LaunchedEffect } catch (e: Exception) {} } }
     LaunchedEffect(panel) { if (panel != null) { delay(60); try { panelFocus.requestFocus() } catch (e: Exception) {} } }
     LaunchedEffect(osdId) { if (osdId > 0) { delay(2200); osd = "" } }
     LaunchedEffect(PP.rev) { applyPicture(); applySubStyle(); fx()?.apply(); eng.som.ajuste = ajusteAtual(); applyAi() }
 
-    BackHandler {
+    // Barra de reprodução: escolher primeiro, ir depois. Pular a cada aperto recarregava o vídeo várias vezes até chegar no ponto.
+    fun mirar(t: Long) { if (!req.live) { alvo = if (dur > 0) t.coerceIn(0L, maxOf(0L, dur - 1000)) else t.coerceAtLeast(0L); alvoId++ } }
+    fun irParaAlvo() {
+        val t = alvo; if (t < 0) return
+        alvo = -1L; player.seekTo(t); pos = t; touch++
+        android.util.Log.i("LumeStar", "barra: foi para ${fmt(t)}")
+    }
+    fun andarNaBarra(sentido: Int, repeticoes: Int) = mirar((if (alvo >= 0) alvo else player.currentPosition) + sentido * passoDaBarra(repeticoes, dur))
+    LaunchedEffect(alvoId) { if (alvo >= 0 && !touchMode) { delay(900); irParaAlvo() } }
+
+    fun voltar() {
         when {
-            panel != null -> { panel = null; wantPlay++ }
+            alvo >= 0 -> { alvo = -1L; touch++ }
+            showUi && panel != null -> { querFoco = trilho[panel!!] ?: playFocus; panel = null }
             showUi -> { showUi = false; try { rootFocus.requestFocus() } catch (e: Exception) {} }
             else -> { save(); st.closePlayer() }
         }
     }
+    BackHandler { voltar() }
 
     // canais vizinhos para trocar sem sair do vídeo: mesma categoria; se ela tiver só um, todos os ao vivo
     val chans = remember(req.id) {
@@ -788,10 +813,20 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
     Box(
         Modifier.fillMaxSize().background(Color.Black)
             .then(if (touchMode) touchGestures(ctx, live = req.live && chans.size > 1, zap = { d -> zap(d) }, playerToggle = { if (player.isPlaying) player.pause() else player.play(); showControls() }, tap = { if (showUi) showUi = false else showControls() }, seek = { d -> seek(d) }, fill = { on -> PP.fit = if (on) 1 else 0; layoutVideo(); say(if (on) "⛶ Preencher a tela" else "▭ Original") }, say = { m -> say(m) }) else Modifier)
+            .then(if (touchMode) Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) {
+                val agora = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.any { it.pressed }
+                if (agora != dedo) { dedo = agora; touch++ }
+            } } } else Modifier)
             .focusRequester(rootFocus).focusable()
+            .onPreviewKeyEvent { ev ->
+                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                touch++
+                // o Voltar é tratado aqui: o Compose o usa para sair do botão em foco para a tela, e o primeiro aperto se perdia
+                if (ev.key.nativeKeyCode != AKey.KEYCODE_BACK) return@onPreviewKeyEvent false
+                if (ev.nativeKeyEvent.repeatCount == 0) voltar(); true
+            }
             .onKeyEvent { ev ->
                 if (ev.type != KeyEventType.KeyDown) return@onKeyEvent false
-                touch++
                 val kc = ev.key.nativeKeyCode
                 if (convOferta != null && (kc == AKey.KEYCODE_DPAD_CENTER || kc == AKey.KEYCODE_ENTER || kc == AKey.KEYCODE_NUMPAD_ENTER)) { converter(); return@onKeyEvent true }
                 if (kc == AKey.KEYCODE_CHANNEL_UP || kc == AKey.KEYCODE_PAGE_UP) { zap(1); return@onKeyEvent true }
@@ -804,10 +839,14 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
                 }
                 when (kc) {
                     AKey.KEYCODE_DPAD_CENTER, AKey.KEYCODE_ENTER, AKey.KEYCODE_NUMPAD_ENTER, AKey.KEYCODE_MEDIA_PLAY_PAUSE -> { if (player.isPlaying) player.pause() else player.play(); showControls(); wantPlay++; true }
-                    AKey.KEYCODE_DPAD_LEFT, AKey.KEYCODE_MEDIA_REWIND -> { seek(-10_000); true }
-                    AKey.KEYCODE_DPAD_RIGHT, AKey.KEYCODE_MEDIA_FAST_FORWARD -> { seek(10_000); true }
-                    AKey.KEYCODE_DPAD_UP, AKey.KEYCODE_DPAD_DOWN, AKey.KEYCODE_INFO, AKey.KEYCODE_MENU -> { showControls(); wantPlay++; true }
-                    else -> false
+                    AKey.KEYCODE_DPAD_LEFT, AKey.KEYCODE_MEDIA_REWIND, AKey.KEYCODE_DPAD_RIGHT, AKey.KEYCODE_MEDIA_FAST_FORWARD -> {
+                        showControls()
+                        if (req.live) wantPlay++ else { querFoco = barraFocus; andarNaBarra(if (kc == AKey.KEYCODE_DPAD_LEFT || kc == AKey.KEYCODE_MEDIA_REWIND) -1 else 1, ev.nativeKeyEvent.repeatCount) }
+                        true
+                    }
+                    // volume e Voltar são do aparelho; qualquer outro botão traz o painel de volta
+                    AKey.KEYCODE_BACK, AKey.KEYCODE_ESCAPE, AKey.KEYCODE_VOLUME_UP, AKey.KEYCODE_VOLUME_DOWN, AKey.KEYCODE_VOLUME_MUTE -> false
+                    else -> { showControls(); wantPlay++; true }
                 }
             }
     ) { Compact {
@@ -859,71 +898,79 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
         if (osd.isNotEmpty()) Box(Modifier.align(Alignment.TopCenter).padding(top = 90.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xDD050816)).border(1.dp, C.line, RoundedCornerShape(12.dp)).padding(horizontal = 16.dp, vertical = 9.dp)) { T(osd, 13, C.fg, FontWeight.Bold) }
 
         androidx.compose.runtime.CompositionLocalProvider(LocalSombraTexto provides SOMBRA_PAINEL, LocalFundoBtn provides Color(0x52101830)) {
-        if (showUi || !playing) {
-            Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0x99000000), Color.Transparent))).padding(start = 28.dp, end = 28.dp, top = 20.dp, bottom = 36.dp), verticalAlignment = Alignment.Top) {
-                // sair sempre à vista: antes era um ✕ no fim da fileira de baixo, que ficava fora da tela
-                if (showUi) { Btn("‹  Sair", locked = false) { save(); st.closePlayer() }; Spacer(Modifier.width(16.dp)) }
-                Column(Modifier.weight(1f)) {
-                    T((if (req.live) "AO VIVO · " else "") + req.group.uppercase() + (if (req.live && chanIdx >= 0 && chans.size > 1) "  ·  CANAL ${chanIdx + 1} DE ${chans.size}" else ""), 10, if (req.live) C.bad else C.a1, FontWeight.Bold, maxLines = 1)
-                    T(req.title, 21, C.fg, FontWeight.ExtraBold, maxLines = 1)
+        // episódio: a série dele, para o bloco Episódios, o próximo e o favorito
+        val serie = remember(req.id) { if (req.live) null else Catalog.byId[req.id.substringBeforeLast(":e", "")]?.takeIf { it.kind == SERIES } }
+        var eps by remember(req.id) { mutableStateOf<List<Episode>>(emptyList()) }
+        LaunchedEffect(serie) { if (serie != null) Catalog.loadEpisodes(serie) { l -> if (l.any { it.id == req.id }) eps = l } }
+        val proximo = remember(eps) { eps.getOrNull(eps.indexOfFirst { it.id == req.id } + 1) }
+        fun tocarEpisodio(e: Episode) { if (serie != null && e.id != req.id) { save(); st.play(PlayReq(e.id, "${serie.title} · T${e.season} E${e.num}", e.url, false, Store.progress[e.id]?.pos ?: 0L, serie.group)) } }
+        androidx.compose.animation.AnimatedVisibility(showUi, enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(160)), exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(220))) { Box(Modifier.fillMaxSize().padding(16.dp)) {
+        val bloco = panel?.takeIf { it != "episodios" || eps.isNotEmpty() }
+        val esquerda = if (bloco == null) 100.dp else 460.dp // trilho (88) + bloco (360) + folga
+        val recuo = with(androidx.compose.ui.platform.LocalDensity.current) { 18.dp.toPx() }
+        val barraX = remember { mutableFloatStateOf(0f) }; val barraW = remember { mutableFloatStateOf(0f) }
+        val badges = listOfNotNull(
+            if (vsize.height > 0) "${vsize.height}p" else null,
+            if (inicioMs >= 0) "⏱ " + String.format(java.util.Locale("pt", "BR"), "%.1f s", inicioMs / 1000f) else null,
+            aiLabel.ifBlank { null }?.let { "✦ $it" },
+            if (PP.enhance != "off") "Realce ${ENHANCE[PP.enhance]}" else null,
+            if (PP.preset != "padrao") "☀ ${PRESETS[PP.preset]}" else null,
+            if (PP.audioAi != "off") "♪ ${AUDIO_AI[PP.audioAi]}" else null,
+            if (tracksOf(tracks, MC.TRACK_TYPE_TEXT).any { it.selected }) "CC" else null,
+        )
+        Row(Modifier.align(Alignment.TopEnd).padding(start = esquerda), horizontalArrangement = Arrangement.spacedBy(6.dp)) { badges.forEach { b -> Box(Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0x99080C1E)).padding(horizontal = 10.dp, vertical = 4.dp)) { T(b, 11, C.fg, FontWeight.Bold, maxLines = 1) } } }
+        // barra de reprodução
+        Column(Modifier.align(Alignment.BottomEnd).fillMaxWidth().padding(start = esquerda)) {
+            if (alvo >= 0) Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(((barraX.floatValue + barraW.floatValue * (if (dur > 0) alvo.toFloat() / dur else 0f)) - 60.dp.toPx()).toInt().coerceIn(0, maxOf(0, (barraX.floatValue * 2 + barraW.floatValue - 120.dp.toPx()).toInt())), 0) }.width(120.dp).padding(bottom = 8.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.clip(RoundedCornerShape(12.dp)).background(VIDEO_CLARO).padding(horizontal = 14.dp, vertical = 5.dp)) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalSombraTexto provides null) { T(fmt(alvo), 24, VIDEO_ESCURO, FontWeight.ExtraBold, maxLines = 1) }
                 }
-                val v = vsize
-                val badges = listOfNotNull(
-                    if (v.height > 0) "${v.height}p" else null,
-                    if (inicioMs >= 0) "⏱ " + String.format(java.util.Locale("pt", "BR"), "%.1f s", inicioMs / 1000f) else null,
-                    aiLabel.ifBlank { null }?.let { "✦ $it" },
-                    if (PP.enhance != "off") "Realce ${ENHANCE[PP.enhance]}" else null,
-                    if (PP.preset != "padrao") "☀ ${PRESETS[PP.preset]}" else null,
-                    if (PP.audioAi != "off") "♪ ${AUDIO_AI[PP.audioAi]}" else null,
-                    if (tracksOf(tracks, MC.TRACK_TYPE_TEXT).any { it.selected }) "CC" else null,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { badges.forEach { b -> Box(Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0x33FFFFFF)).padding(horizontal = 10.dp, vertical = 4.dp)) { T(b, 10, C.fg, FontWeight.Bold) } } }
             }
-        }
-        if (showUi) {
-            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))).padding(start = 28.dp, end = 28.dp, top = 40.dp, bottom = 18.dp).focusGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    T(if (req.live) "AO VIVO" else fmt(pos), 12, C.fg, FontWeight.Bold)
-                    var bf by remember { mutableStateOf(false) }
-                    Box(Modifier.weight(1f).height(if (bf) 10.dp else 6.dp).clip(RoundedCornerShape(5.dp)).background(Color(0x38FFFFFF))
-                        .border(if (bf) 2.dp else 0.dp, if (bf) C.a1 else Color.Transparent, RoundedCornerShape(5.dp))
-                        .onFocusChanged { bf = it.isFocused }
-                        .onKeyEvent { ev ->
-                            if (ev.type == KeyEventType.KeyDown && !req.live && (ev.key.nativeKeyCode == AKey.KEYCODE_DPAD_LEFT || ev.key.nativeKeyCode == AKey.KEYCODE_DPAD_RIGHT)) {
-                                seek(if (ev.key.nativeKeyCode == AKey.KEYCODE_DPAD_RIGHT) maxOf(10_000L, dur / 40) else -maxOf(10_000L, dur / 40)); true
-                            } else false
-                        }.focusable(!req.live)) {
-                        val fr = if (req.live) 1f else if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
-                        Box(Modifier.fillMaxWidth(fr).fillMaxHeight().background(if (req.live) Brush.horizontalGradient(listOf(C.bad, C.bad)) else Brush.horizontalGradient(listOf(C.a1, C.a2))))
+            Box(Modifier.fillMaxWidth().vidroVideo(24.dp, .72f)) { SeguraFundo(); Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 9.dp, bottom = if (touchMode) 4.dp else 8.dp).focusGroup()) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Column(Modifier.weight(1f).padding(end = 6.dp)) {
+                        T(req.title, 19, C.fg, FontWeight.ExtraBold, maxLines = 1)
+                        T((if (req.live) "AO VIVO · " else "") + req.group + (if (req.live && chanIdx >= 0 && chans.size > 1) " · Canal ${chanIdx + 1} de ${chans.size}" else ""), 13, if (req.live) C.bad else Color(0xFFDBE5FA), FontWeight.SemiBold, maxLines = 1)
                     }
-                    if (!req.live) T(fmt(dur), 12, C.fg, FontWeight.Bold)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (!req.live) Btn("⟲10", locked = false) { seek(-10_000) }
-                    if (req.live && chans.size > 1) Btn("◀ Canal", locked = false) { zap(-1) }
-                    Box(Modifier.focusRequester(playFocus)) { Btn(if (playing) "❚❚" else "▶", locked = false, primary = true) { if (player.isPlaying) player.pause() else player.play(); touch++ } }
-                    if (!req.live) Btn("10⟳", locked = false) { seek(10_000) }
-                    if (req.live && chans.size > 1) Btn("Canal ▶", locked = false) { zap(1) }
-                    Btn("−", locked = false) { vol = (vol - .1f).coerceAtLeast(0f); player.volume = vol; say("Volume ${(vol * 100).toInt()}") }
-                    Box(Modifier.width(44.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x33FFFFFF))) { Box(Modifier.fillMaxWidth(vol).fillMaxHeight().background(Color.White)) }
-                    Btn("+", locked = false) { vol = (vol + .1f).coerceAtMost(1f); player.volume = vol; say("Volume ${(vol * 100).toInt()}") }
-                    Spacer(Modifier.width(4.dp))
-                    listOf("imagem" to "☀ Imagem", "tela" to "⛶ Tela", "som" to "♪ Som", "legendas" to "CC Legendas", "audio" to "🗣 Áudio", "sync" to "⏱ Sincronia").forEach { (k, l) ->
-                        Btn(if (Conta.premium) l else "🔒 " + l, on = panel == k, locked = false) { if (!Conta.premium) say("Entre com a sua conta para mudar os ajustes") else panel = if (panel == k) null else k }
-                    }
-                    Spacer(Modifier.weight(1f))
-                    val favId = remember(req.id) { Catalog.byId[req.id]?.let { (Catalog.versoes[it.id]?.firstOrNull() ?: it).id } ?: req.id }
+                    if (!req.live) BotaoVideo("Voltar 10 segundos", texto = "−10") { alvo = -1L; seek(-10_000); touch++ }
+                    if (req.live && chans.size > 1) BotaoVideo("Canal anterior", "prev") { zap(-1) }
+                    BotaoVideo(if (playing) "Pausar" else "Tocar", if (playing) "pause" else "play", lado = 50.dp, cheio = true, req = playFocus) { if (player.isPlaying) player.pause() else player.play(); touch++ }
+                    if (!req.live) BotaoVideo("Avançar 10 segundos", texto = "+10") { alvo = -1L; seek(10_000); touch++ }
+                    if (req.live && chans.size > 1) BotaoVideo("Próximo canal", "next") { zap(1) }
+                    proximo?.let { e -> BotaoVideo("Próximo episódio", "next") { tocarEpisodio(e) } }
+                    BotaoVideo("Volume menos", "vol_menos") { vol = (vol - .1f).coerceAtLeast(0f); player.volume = vol; say("Volume ${(vol * 100).toInt()}") }
+                    if (bloco == null) Box(Modifier.width(56.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x4DFFFFFF))) { Box(Modifier.fillMaxWidth(vol).fillMaxHeight().background(VIDEO_CLARO)) }
+                    BotaoVideo("Volume mais", "vol_mais") { vol = (vol + .1f).coerceAtMost(1f); player.volume = vol; say("Volume ${(vol * 100).toInt()}") }
+                    val favId = remember(req.id, serie) { (Catalog.byId[req.id] ?: serie)?.let { (Catalog.versoes[it.id]?.firstOrNull() ?: it).id } ?: req.id }
                     val fav = remember(Store.rev, favId) { Store.favs.contains(favId) }
-                    Btn(if (fav) "♥ Favorito" else "♡ Favoritar", on = fav, locked = false) { val on = Store.toggleFav(favId); say(if (on) "♥ Adicionado aos favoritos" else "Removido dos favoritos") }
+                    BotaoVideo(if (fav) "Favoritar: já está nos favoritos" else "Favoritar", "heart", cor = if (fav) Color(0xFFFF8FB8) else Color.White) { val on = Store.toggleFav(favId); say(if (on) "♥ Adicionado aos favoritos" else "Removido dos favoritos") }
                 }
-            }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    T(if (req.live) "AO VIVO" else fmt(if (alvo >= 0) alvo else pos), 14, C.fg, FontWeight.Bold)
+                    LinhaDoTempo(pos, dur, alvo, req.live, Modifier.weight(1f).onGloballyPositioned { barraX.floatValue = it.positionInParent().x + recuo; barraW.floatValue = it.size.width.toFloat() }, touchMode, barraFocus,
+                        passo = { s, n -> andarNaBarra(s, n) }, ok = { if (alvo >= 0) irParaAlvo() else { if (player.isPlaying) player.pause() else player.play() } }, mirar = { t -> mirar(t) }, soltar = { t -> mirar(t); irParaAlvo() })
+                    if (!req.live) T(fmt(dur), 14, C.fg, FontWeight.Bold)
+                }
+            } }
         }
-        // painel translúcido: a sombra nas letras segura a leitura sobre cena clara
-        panel?.let { p ->
+        // trilho com todas as ferramentas e, ao lado, o bloco da ferramenta aberta
+        Box(Modifier.align(Alignment.TopStart).fillMaxHeight().vidroVideo(26.dp, .80f)) { SeguraFundo(); Row(Modifier.fillMaxHeight()) {
+            Column(Modifier.width(88.dp).fillMaxHeight().padding(6.dp).focusGroup()) {
+                val item: @Composable (String, String, String, Boolean, String?, () -> Unit) -> Unit = { k, icone, nome, fechado, rotulo, acao -> BotaoTrilho(icone, nome, bloco == k, fechado, trilho.getOrPut(k) { FocusRequester() }, Modifier.weight(1f), rotulo, acao) }
+                // no celular, tocar no filme já esconde
+                if (!touchMode) item("esconder", "olho_off", "Esconder painel", false, null) { showUi = false; try { rootFocus.requestFocus() } catch (e: Exception) {} }
+                if (eps.isNotEmpty()) item("episodios", "series", "Episódios", false, "Episódios") { panel = if (panel == "episodios") null else "episodios" }
+                listOf(Triple("imagem", "sol", "Imagem"), Triple("tela", "expandir", "Tela"), Triple("som", "volume", "Som"), Triple("legendas", "cc", "Legendas"), Triple("audio", "microfone", "Áudio"), Triple("sync", "relogio", "Sincronia")).forEach { (k, icone, nome) ->
+                    item(k, icone, nome, !Conta.premium, nome) { if (!Conta.premium) say("Entre com a sua conta para mudar os ajustes") else panel = if (panel == k) null else k }
+                }
+                item("sair", "voltar", "Sair", false, "Sair") { save(); st.closePlayer() }
+            }
+        if (bloco == "episodios") Box(Modifier.width(360.dp).fillMaxHeight().padding(start = 6.dp, end = 14.dp, top = 14.dp, bottom = 12.dp).focusGroup()) { BlocoEpisodios(eps, req.id, panelFocus) { e -> tocarEpisodio(e) } }
+        // a sombra nas letras segura a leitura sobre cena clara
+        else bloco?.let { p ->
             Column(
-                Modifier.align(Alignment.CenterEnd).padding(end = 18.dp, bottom = 60.dp).width(360.dp).height(330.dp)
-                    .clip(RoundedCornerShape(16.dp)).background(Color(0x8A0A0E28)).border(1.dp, Color(0x40FFFFFF), RoundedCornerShape(16.dp))
-                    .verticalScroll(rememberScrollState()).padding(16.dp).focusGroup(),
+                Modifier.width(360.dp).fillMaxHeight().padding(start = 6.dp).clip(RoundedCornerShape(topEnd = 26.dp, bottomEnd = 26.dp))
+                    .verticalScroll(rememberScrollState()).padding(start = 2.dp, end = 10.dp, top = 14.dp, bottom = 14.dp).focusGroup(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 val r = PP.rev // relê os ajustes quando mudam
@@ -936,8 +983,8 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
                             Stepper("Brilho", PP.bright, "") { d -> PP.bright = (PP.bright + d * 5).coerceIn(-50, 50) }
                             Stepper("Contraste", PP.contrast, "") { d -> PP.contrast = (PP.contrast + d * 5).coerceIn(-50, 50) }
                             Stepper("Cor (saturação)", PP.sat, "") { d -> PP.sat = (PP.sat + d * 5).coerceIn(-50, 50) }
-                        } else T("Escolha \"Personalizado\" para ajustar brilho, contraste e cor.", 11, C.dim)
-                        if (req.live) T("TV ao vivo: a imagem vai direto para a TV (IA e movimento da própria TV), para trocar de canal na hora. A IA do app atua em filmes e séries.", 11, C.dim, lineHeight = 15)
+                        } else T("Escolha \"Personalizado\" para ajustar brilho, contraste e cor.", 11, VIDEO_APOIO)
+                        if (req.live) T("TV ao vivo: a imagem vai direto para a TV (IA e movimento da própria TV), para trocar de canal na hora. A IA do app atua em filmes e séries.", 11, VIDEO_APOIO, lineHeight = 15)
                         else {
                             Opts("IA de imagem", Desempenho.opcoesIa, Desempenho.opcaoIa) { v -> PP.aiUp = v; ai.cap = 2; ai.key = "-"; applyAi(); say("IA de imagem: ${Desempenho.opcoesIa[v]}") }
                             Btn(if (cmpOn) "◐ Comparar: ligado (original | IA)" else "◐ Comparar: tela dividida", on = cmpOn, locked = false) { ai.compare = !ai.compare; cmpOn = ai.compare; ai.key = "-"; applyAi(); say(if (cmpOn) "Esquerda: original · Direita: com IA" else "Comparação desligada") }
@@ -954,7 +1001,7 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
                         ).joinToString(" · ") + if (aiLabel.isNotBlank()) "\nAgora: $aiLabel" else "", 11, C.a1, FontWeight.SemiBold, lineHeight = 15)
                         Opts("Realce de imagem", ENHANCE, PP.enhance) { v -> PP.enhance = v }
                         Opts("Qualidade máxima", QUALITY, PP.quality) { v -> PP.quality = v; eng.applyQuality(); say("Qualidade: ${QUALITY[v]}") }
-                        T("Vale para todos os vídeos e fica salvo. O realce aumenta contraste e cor de forma leve, sem pesar o aparelho.", 11, C.dim)
+                        T("Vale para todos os vídeos e fica salvo. O realce aumenta contraste e cor de forma leve, sem pesar o aparelho.", 11, VIDEO_APOIO)
                     }
                     "tela" -> {
                         T("⛶ Ajuste de tela", 16, C.fg, FontWeight.Bold)
@@ -977,7 +1024,7 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
                             faixasAuto = !faixasAuto; PP.faixasAuto = faixasAuto
                             if (faixasAuto) { faixasManual = false; say("Faixas automáticas ligadas: medindo em alguns segundos") } else say("Faixas automáticas desligadas")
                         }
-                        T("Nível 1 tira 1/3 das faixas, o 2 tira 2/3 e o 3 tira tudo. A imagem nunca é esticada: amplia igual nos dois sentidos e, se houver legenda dentro da faixa, o corte para antes dela. No automático, mede quando o vídeo começa e confere a cada 30 s.", 11, C.dim, lineHeight = 15)
+                        T("Nível 1 tira 1/3 das faixas, o 2 tira 2/3 e o 3 tira tudo. A imagem nunca é esticada: amplia igual nos dois sentidos e, se houver legenda dentro da faixa, o corte para antes dela. No automático, mede quando o vídeo começa e confere a cada 30 s.", 11, VIDEO_APOIO, lineHeight = 15)
                     }
                     "som" -> {
                         T("♪ Som", 16, C.fg, FontWeight.Bold)
@@ -1005,7 +1052,7 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
                                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(MC.TRACK_TYPE_TEXT, false).setOverrideForType(TrackSelectionOverride(o.group.mediaTrackGroup, o.index)).build(); say("Legenda: ${o.label}")
                             }
         }
-                            if (subs.isEmpty()) T("Este vídeo não traz legendas.", 11, C.dim)
+                            if (subs.isEmpty()) T("Este vídeo não traz legendas.", 11, VIDEO_APOIO)
                         }
                         Btn("Carregar legenda por endereço (.srt / .vtt)", locked = false) {
                             st.kb = KbTarget("Legenda (.srt ou .vtt)", subUrl ?: "", hint = "https://site.com/legenda.srt") { v -> if (v.contains("://")) { startAt = player.currentPosition; subUrl = v.trim(); say("Carregando legenda…") } }
@@ -1014,7 +1061,7 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
                             legBusca = emptyList(); legAviso = "Buscando…"
                             LegendasOnline.buscar(req.title) { l, erro -> legBusca = l; legAviso = erro.ifBlank { if (l.isEmpty()) "Nenhuma legenda encontrada." else "" } }
                         }
-                        if (legAviso.isNotBlank()) T(legAviso, 11, C.dim)
+                        if (legAviso.isNotBlank()) T(legAviso, 11, VIDEO_APOIO)
                         legBusca?.take(6)?.forEach { lg -> Btn("${lg.nome.take(42)} · ${lg.idioma}", locked = false) {
                             legAviso = "Baixando a legenda…"
                             LegendasOnline.link(lg.id) { u, erro -> if (u != null) { startAt = player.currentPosition; subUrl = u; legAviso = ""; say("Carregando legenda…") } else legAviso = erro }
@@ -1022,7 +1069,7 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
                         Opts("Tamanho", linkedMapOf("0" to "Pequena", "1" to "Média", "2" to "Grande", "3" to "Muito grande"), PP.subSize.toString()) { v -> PP.subSize = v.toInt() }
                         Opts("Cor", linkedMapOf("0" to "Branca", "1" to "Amarela"), PP.subColor.toString()) { v -> PP.subColor = v.toInt() }
                         Opts("Fundo", linkedMapOf("0" to "Sem fundo", "1" to "Sombra", "2" to "Caixa escura"), PP.subBg.toString()) { v -> PP.subBg = v.toInt() }
-                        T("Legenda da internet: OpenSubtitles, pelo painel LumeStar (idioma em Configurações › Legendas).", 11, C.dim)
+                        T("Legenda da internet: OpenSubtitles, pelo painel LumeStar (idioma em Configurações › Legendas).", 11, VIDEO_APOIO)
                     }
                     "sync" -> {
                         T("⏱ Sincronia de som e imagem", 16, C.fg, FontWeight.Bold)
@@ -1037,7 +1084,7 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
                         val auds = tracksOf(tracks, MC.TRACK_TYPE_AUDIO)
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             T("FAIXA DE ÁUDIO", 10, C.muted, FontWeight.Bold)
-                            if (auds.isEmpty()) Box(Modifier.focusRequester(panelFocus).focusable()) { T("Carregando faixas…", 12, C.dim) }
+                            if (auds.isEmpty()) Box(Modifier.focusRequester(panelFocus).focusable()) { T("Carregando faixas…", 12, VIDEO_APOIO) }
                             auds.forEachIndexed { i, o ->
                                 Box(if (i == 0) Modifier.focusRequester(panelFocus) else Modifier) {
                                     Btn(o.label, on = o.selected, locked = false) {
@@ -1050,11 +1097,14 @@ fun PlayerScreen(st: AppState, req: PlayReq, touchMode: Boolean = false) {
                             st.kb = KbTarget("Áudio externo (.aac, .ac3, .m4a, .mp3)", audioUrl ?: "", hint = "https://site.com/dublagem.m4a") { v -> if (v.contains("://")) { startAt = player.currentPosition; audioUrl = v.trim(); say("Carregando áudio…") } }
                         }
                         if (audioUrl != null) Btn("Remover áudio externo", locked = false) { startAt = player.currentPosition; audioUrl = null }
-                        T("Dublagens avulsas quase nunca existem para baixar. Quando o servidor da sua lista manda mais de um áudio, as faixas aparecem acima.", 11, C.dim)
+                        T("Dublagens avulsas quase nunca existem para baixar. Quando o servidor da sua lista manda mais de um áudio, as faixas aparecem acima.", 11, VIDEO_APOIO)
                     }
                 }
             }
-        } }
+        }
+        } } // trilho e bloco
+        } } // painel
+        }
     } }
 }
 

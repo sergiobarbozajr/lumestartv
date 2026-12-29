@@ -123,21 +123,23 @@ key KEYCODE_DPAD_CENTER 3
 shot "filme_detalhe"
 key KEYCODE_BACK 1.5
 abre --es abrir "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_1MB.mp4"
-sleep 5
+sleep 4
 shot "reproduzindo_filme"
 key KEYCODE_DPAD_CENTER 1.5
 shot "filme_pausado"
-for i in 1 2 3 4; do key KEYCODE_DPAD_RIGHT 0.4; done
-key KEYCODE_DPAD_CENTER 1.5
-shot "player_painel_imagem"
-key KEYCODE_BACK 1
-for i in 1 2 3; do key KEYCODE_DPAD_RIGHT 0.4; done
-key KEYCODE_DPAD_CENTER 1.5
-shot "player_painel_som"
-key KEYCODE_BACK 1
-key KEYCODE_DPAD_RIGHT 0.4
-key KEYCODE_DPAD_CENTER 1.5
+# ▼ chega na linha do tempo; ▶ ▶ escolhe o momento (o balão mostra) e o vídeo vai para lá sozinho
+key KEYCODE_DPAD_DOWN 0.4; key KEYCODE_DPAD_LEFT 0.1; key KEYCODE_DPAD_RIGHT 0.2; shot "player_escolhendo_momento"
+sleep 1; key KEYCODE_DPAD_UP 0.4
+# ◀ ◀ sai da barra para o trilho (cai em Sair, o mais perto); ▲ sobe pelas ferramentas
+for i in 1 2 3 4 5 6 7; do key KEYCODE_DPAD_LEFT 0.3; done
+for i in 1 2 3; do key KEYCODE_DPAD_UP 0.3; done; key KEYCODE_DPAD_CENTER 1.5
 shot "player_painel_legendas"
+key KEYCODE_BACK 0.6; key KEYCODE_DPAD_UP 0.3; key KEYCODE_DPAD_CENTER 1.5
+shot "player_painel_som"
+key KEYCODE_BACK 0.6; key KEYCODE_DPAD_UP 0.3; key KEYCODE_DPAD_UP 0.3; key KEYCODE_DPAD_CENTER 1.5
+shot "player_painel_imagem"
+sleep 9; shot "player_painel_sumiu"
+key KEYCODE_DPAD_UP 1; shot "player_painel_voltou"
 key KEYCODE_BACK 1; key KEYCODE_BACK 1; key KEYCODE_BACK 1.5
 etapa "configurações novas da entrega 3"
 # configurações novas da entrega 3
