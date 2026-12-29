@@ -284,7 +284,7 @@ fun quickSpeed(done: (Double?, String) -> Unit) {
     thread {
         val r: Pair<Double?, String> = try {
             val t0 = System.currentTimeMillis()
-            val c = Net.open("https://speed.cloudflare.com/__down?bytes=15000000", 15000)
+            val c = Net.open("https://speed.cloudflare.com/__down?bytes=25000000", 15000) // 15000000 exato recebe 403 do Cloudflare (12/2026); 25 MB é o mesmo das Configurações
             var bytes = 0L; val buf = ByteArray(65536)
             c.inputStream.use { s -> while (true) { val k = s.read(buf); if (k < 0 || System.currentTimeMillis() - t0 > 8000) break; bytes += k } }
             c.disconnect()
